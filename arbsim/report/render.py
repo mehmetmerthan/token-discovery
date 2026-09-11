@@ -1,0 +1,467 @@
+"""Console tables and file output for a run."""
+
+from __future__ import annotations
+
+import csv
+import json
+import logging
+from pathlib import Path
+
+from ..sim.engine import SimulationResult
+from .aggregate import RunSummary, TokenSummary
+
+logger = logging.getLogger(__name__)
+
+
+def render_table(rows: list[list[str]], headers: list[str]) -> str:
+    """Render a fixed-width table without external dependencies."""
+    if not rows:
+        return "(no rows)"
+    widths = [len(header) for header in headers]
+    for row in rows:
+        for index, cell in enumerate(row):
+            widths[index] = max(widths[index], len(cell))
+
+    def line(cells: list[str], filler: str = " ") -> str:
+        return "  ".join(cell.ljust(widths[index], filler) for index, cell in enumerate(cells))
+
+    separator = "  ".join("-" * width for width in widths)
+    body = "\n".join(line(row) for row in rows)
+    return f"{line(headers)}\n{separator}\n{body}"
+
+
+def render_summary(summary: RunSummary, top: int = 25) -> str:
+    """Human-readable report for the terminal."""
+    config = summary.config
+    ranked = summary.ranked()
+    viable = summary.viable_tokens
+    traded = [token for token in ranked if token.trades > 0]
+
+    sections: list[str] = []
+    sections.append(_header(summary))
+
+    sections.append("\nDISCOVERY FUNNEL")
+    funnel = summary.discovery or {}
+    if funnel:
+        sections.append(
+            "\n".join(
+                f"  {key.replace('_', ' '):<24} {value:>12,}"
+                if isinstance(value, (int, float))
+                else f"  {key.replace('_', ' '):<24} {value:>12}"
+                for key, value in funnel.items()
+            )
+        )
+
+    sections.append(f"\nTOP TOKENS BY SUITABILITY (showing {min(top, len(ranked))})")
+    sections.append(_token_table(ranked[:top]))
+
+    if traded:
+        sections.append(f"\nTOKENS THAT ACTUALLY TRADED ({len(traded)})")
+        sections.append(
+            _trade_table(traded, summary.duration_seconds / 3600.0)
+        )
+    else:
+        sections.append(
+            "\nNo simulated fills in this window. Rankings above rest on the\n"
+            "structural measures (headroom over break-even, how often the gap\n"
+            "appeared, and the size the venues could absorb). Run for longer\n"
+            "to convert those into realised trades."
+        )
+
+    sections.append("\nCOST STRUCTURE OF THE LEADERS")
+    sections.append(_cost_table(ranked[:10], config))
+
+    quality = _data_quality(summary)
+    if quality:
+        sections.append(quality)
+
+    sections.append(_verdict(summary, viable, traded))
+    return "\n".join(sections)
+
+
+def _data_quality(summary: RunSummary) -> str:
+    """Report cycles discarded as bad data rather than dropping them silently.
+
+    Believing a bad price is the main way a simulation like this manufactures
+    profit, so the filtering has to be auditable. These counts are what stand
+    between the ranking and a feed artefact.
+    """
+    totals = {"mismatch": 0, "implausible": 0, "stale": 0, "old": 0}
+    for token in summary.tokens:
+        for route in token.routes:
+            totals["mismatch"] += route.rejected_reference_mismatch
+            totals["implausible"] += route.rejected_implausible_edge
+            totals["stale"] += route.rejected_stale_repeat
+            totals["old"] += route.rejected_stale_pool
+    if not any(totals.values()):
+        return ""
+
+    return (
+        "\nDATA QUALITY (cycles discarded, never traded)"
+        f"\n  rebuilt price disagreed with the feed   {totals['mismatch']:>8,}"
+        f"\n  gap too large to be a real opportunity  {totals['implausible']:>8,}"
+        f"\n  price unmoved since this route traded   {totals['stale']:>8,}"
+        f"\n  pool snapshot too old to trust          {totals['old']:>8,}"
+    )
+
+
+def _header(summary: RunSummary) -> str:
+    config = summary.config
+    return (
+        "=" * 100
+        + "\nCEX-DEX ARBITRAGE SIMULATION - TOKEN SUITABILITY REPORT"
+        + "\n"
+        + "=" * 100
+        + f"\n  capital per route     ${config.capital.total_usd:,.2f}"
+        + f"\n  max trade size        ${config.capital.resolved_max_trade_usd():,.2f}"
+        + f"\n  run duration          {summary.duration_seconds / 60:.1f} min"
+        + f" over {summary.tick_count} monitoring cycles"
+        + f"\n  tokens analysed       {len(summary.tokens)}"
+        + f"  ({len(summary.viable_tokens)} structurally viable)"
+        + f"\n  simulated trades      {summary.total_trades}"
+        + f"\n  simulated net profit  ${summary.total_profit_usd:,.4f}"
+    )
+
+
+def _token_table(tokens: list[TokenSummary]) -> str:
+    headers = [
+        "#",
+        "TOKEN",
+        "STRAT",
+        "SCORE",
+        "TRADES",
+        "PROFIT$",
+        "$/HR",
+        "PROJ$/HR",
+        "EDGE p90",
+        "B/EVEN",
+        "HEAD",
+        "OPP%",
+        "CAP$",
+    ]
+    rows = []
+    for index, token in enumerate(tokens, start=1):
+        rows.append(
+            [
+                str(index),
+                token.token,
+                {"two_point": "2pt", "triangular": "tri", "both": "2pt+tri"}[
+                    token.strategies
+                ],
+                f"{token.score():.3f}",
+                str(token.trades),
+                f"{token.profit_usd:,.3f}",
+                f"{token.realised_usd_per_hour:,.3f}",
+                f"{token.projected_usd_per_hour:,.3f}",
+                f"{token.edge_p90_bps:,.1f}",
+                f"{token.breakeven_bps:,.1f}",
+                f"{token.headroom_bps:,.1f}",
+                f"{token.opportunity_rate * 100:.1f}",
+                f"{token.capacity_usd:,.0f}",
+            ]
+        )
+    return render_table(rows, headers)
+
+
+MIN_HOURS_FOR_MONTHLY_PROJECTION = 6.0
+"""Shortest run from which a monthly return is worth printing at all.
+
+Scaling a seven-minute window to thirty days multiplies it by roughly six
+thousand, which turns a handful of trades into a headline percentage that
+means nothing. Below this threshold the column is suppressed rather than
+filled with a number no one should act on.
+"""
+
+
+def _trade_table(tokens: list[TokenSummary], duration_hours: float) -> str:
+    show_monthly = duration_hours >= MIN_HOURS_FOR_MONTHLY_PROJECTION
+    headers = [
+        "TOKEN",
+        "TRADES",
+        "WIN%",
+        "PROFIT$",
+        "VOLUME$",
+        "ROI%",
+        "MONTHLY%" if show_monthly else "$/HR",
+        "CHAIN",
+        "DEX",
+    ]
+    rows = []
+    for token in tokens:
+        best = token.best_route
+        rows.append(
+            [
+                token.token,
+                str(token.trades),
+                f"{token.win_rate * 100:.0f}",
+                f"{token.profit_usd:,.3f}",
+                f"{token.volume_usd:,.0f}",
+                f"{token.roi * 100:.3f}",
+                (
+                    f"{token.monthly_roi * 100:.2f}"
+                    if show_monthly
+                    else f"{token.realised_usd_per_hour:,.2f}"
+                ),
+                best.route.pool.chain_id if best else "-",
+                best.route.pool.dex_id if best else "-",
+            ]
+        )
+    table = render_table(rows, headers)
+    if not show_monthly:
+        table += (
+            f"\n\n  ROI% is the return over this {duration_hours * 60:.0f}-minute"
+            " window on the capital assigned to each token."
+            f"\n  A monthly projection is withheld below"
+            f" {MIN_HOURS_FOR_MONTHLY_PROJECTION:.0f}h of observation:"
+            " extrapolating this window to 30 days"
+            "\n  would multiply it roughly"
+            f" {30 * 24 / max(duration_hours, 1e-9):,.0f}x and say more about the"
+            " window than about the strategy."
+        )
+    return table
+
+
+def _cost_table(tokens: list[TokenSummary], config) -> str:
+    from ..core.costs import kucoin_fees, to_bps
+
+    maker, taker = kucoin_fees(
+        config.fees.cex_maker_fee,
+        config.fees.cex_taker_fee,
+        kcs_discount=config.fees.kcs_discount,
+        holds_kcs=config.fees.holds_kcs,
+    )
+    cex_fee_label = f"{to_bps(maker):.0f}/{to_bps(taker):.0f}bp"
+
+    headers = [
+        "TOKEN",
+        "CHAIN",
+        "DEX",
+        "POOL TVL$",
+        "DEXFEE",
+        "CEXFEE",
+        "GAS$",
+        "DEXSLIP",
+        "B/EVEN",
+        "DEPTH",
+    ]
+    rows = []
+    for token in tokens:
+        best = token.best_route
+        if best is None:
+            continue
+        route = best.route
+        rows.append(
+            [
+                token.token,
+                route.pool.chain_id,
+                route.pool.dex_id,
+                f"{route.pool.liquidity_usd:,.0f}",
+                f"{route.pool.fee * 10_000:.0f}bp",
+                cex_fee_label,
+                f"{route.gas_usd:.3f}",
+                f"{_dex_slippage_bps(best):.1f}bp",
+                f"{best.breakeven_bps:.1f}bp",
+                route.pool.reserve_source,
+            ]
+        )
+    return render_table(rows, headers)
+
+
+def _dex_slippage_bps(route_summary) -> float:
+    from ..core.amm import Side, slippage_exact
+
+    pool = route_summary.route.pool.to_pool()
+    price = route_summary.route.pool.price_usd or 1.0
+    notional = route_summary.capacity_usd or 0.0
+    if price <= 0 or notional <= 0:
+        return 0.0
+    return slippage_exact(pool, notional / price, Side.SELL_BASE) * 10_000
+
+
+def _verdict(
+    summary: RunSummary, viable: list[TokenSummary], traded: list[TokenSummary]
+) -> str:
+    lines = ["\n" + "=" * 100, "VERDICT", "=" * 100]
+    profitable = [token for token in summary.ranked() if token.profit_usd > 0]
+
+    if profitable:
+        names = ", ".join(token.token for token in profitable[:12])
+        lines.append(
+            f"  {len(profitable)} token(s) turned a simulated net profit: {names}"
+        )
+    if viable:
+        names = ", ".join(token.token for token in viable[:12])
+        lines.append(
+            f"  {len(viable)} token(s) show a structural edge over costs: {names}"
+        )
+    if not profitable and not viable:
+        lines.append(
+            "  No token cleared its round-trip cost in this window. That is a"
+        )
+        lines.append(
+            "  result, not a failure: it is what the paper predicts for liquid,"
+        )
+        lines.append(
+            "  heavily contested pairs, where competition compresses spreads"
+        )
+        lines.append(
+            "  below the cost of capturing them. Widen the universe to thinner"
+        )
+        lines.append("  mid-cap pairs, or run for longer.")
+
+    lines.append("")
+    lines.append("  Reading the columns:")
+    lines.append(
+        "    EDGE p90  90th-percentile observed CEX-vs-DEX gap, in bps"
+    )
+    lines.append(
+        "    B/EVEN    round-trip cost: fees + slippage + gas, in bps"
+    )
+    lines.append("    HEAD      EDGE p90 - B/EVEN; must be positive to trade")
+    lines.append("    OPP%      share of cycles where the gap cleared cost")
+    lines.append("    CAP$      trade size the venues absorb within slippage budget")
+    return "\n".join(lines)
+
+
+def write_outputs(
+    summary: RunSummary,
+    result: SimulationResult,
+    output_dir: str | Path,
+) -> dict[str, Path]:
+    """Write JSON, CSV and the text report; return the paths written."""
+    directory = Path(output_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    written: dict[str, Path] = {}
+
+    report_path = directory / "report.json"
+    report_path.write_text(
+        json.dumps(summary.as_dict(), indent=2, default=str), encoding="utf-8"
+    )
+    written["report"] = report_path
+
+    tokens_path = directory / "tokens.csv"
+    _write_tokens_csv(summary, tokens_path)
+    written["tokens"] = tokens_path
+
+    routes_path = directory / "routes.csv"
+    _write_routes_csv(summary, routes_path)
+    written["routes"] = routes_path
+
+    trades_path = directory / "trades.csv"
+    _write_trades_csv(result, trades_path)
+    written["trades"] = trades_path
+
+    text_path = directory / "report.txt"
+    text_path.write_text(render_summary(summary, top=50), encoding="utf-8")
+    written["text"] = text_path
+
+    return written
+
+
+def _write_tokens_csv(summary: RunSummary, path: Path) -> None:
+    fields = [
+        "rank",
+        "token",
+        "score",
+        "viable",
+        "strategies",
+        "routes",
+        "trades",
+        "win_rate",
+        "profit_usd",
+        "volume_usd",
+        "roi",
+        "monthly_roi",
+        "realised_usd_per_hour",
+        "projected_usd_per_hour",
+        "breakeven_bps",
+        "edge_p90_bps",
+        "edge_max_bps",
+        "headroom_bps",
+        "opportunity_rate",
+        "capacity_usd",
+    ]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for rank, token in enumerate(summary.ranked(), start=1):
+            row = token.as_dict()
+            row["rank"] = rank
+            writer.writerow(row)
+
+
+def _write_routes_csv(summary: RunSummary, path: Path) -> None:
+    fields = [
+        "token",
+        "strategy",
+        "chain",
+        "dex",
+        "pair",
+        "cex_symbol",
+        "bridge_symbol",
+        "pool_liquidity_usd",
+        "pool_volume_24h_usd",
+        "reserve_source",
+        "fee_bps",
+        "gas_usd",
+        "trades",
+        "profit_usd",
+        "breakeven_bps",
+        "edge_p90_bps",
+        "headroom_bps",
+        "opportunity_rate",
+        "capacity_usd",
+        "withdrawable",
+    ]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for token in summary.ranked():
+            for route_summary in token.routes:
+                pool = route_summary.route.pool
+                writer.writerow(
+                    {
+                        "token": token.token,
+                        "strategy": route_summary.route.strategy.value,
+                        "chain": pool.chain_id,
+                        "dex": pool.dex_id,
+                        "pair": f"{pool.base_symbol}/{pool.quote_symbol}",
+                        "cex_symbol": route_summary.route.cex_symbol,
+                        "bridge_symbol": route_summary.route.bridge_symbol,
+                        "pool_liquidity_usd": round(pool.liquidity_usd, 2),
+                        "pool_volume_24h_usd": round(pool.volume_24h_usd, 2),
+                        "reserve_source": pool.reserve_source,
+                        "fee_bps": round(pool.fee * 10_000, 2),
+                        "gas_usd": route_summary.route.gas_usd,
+                        "trades": route_summary.trades,
+                        "profit_usd": round(route_summary.profit_usd, 4),
+                        "breakeven_bps": round(route_summary.breakeven_bps, 2),
+                        "edge_p90_bps": round(route_summary.edge_p90_bps, 2),
+                        "headroom_bps": round(route_summary.headroom_bps, 2),
+                        "opportunity_rate": round(route_summary.opportunity_rate, 4),
+                        "capacity_usd": round(route_summary.capacity_usd, 2),
+                        "withdrawable": route_summary.route.is_withdrawable,
+                    }
+                )
+
+
+def _write_trades_csv(result: SimulationResult, path: Path) -> None:
+    fields = [
+        "timestamp",
+        "token",
+        "route_id",
+        "strategy",
+        "style",
+        "side",
+        "notional_usd",
+        "profit_usd",
+        "realised_spread_bps",
+        "configured_spread_bps",
+        "dex_drift_bps",
+        "cex_drift_bps",
+    ]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for trade in result.trades:
+            writer.writerow(trade.as_dict())

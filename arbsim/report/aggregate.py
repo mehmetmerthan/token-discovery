@@ -1,0 +1,446 @@
+"""Aggregate simulation output into a per-token suitability ranking.
+
+The question the run exists to answer is which tokens are worth arbitraging.
+Two independent answers are produced for each one and both are reported,
+because either alone is misleading over a short window:
+
+*Realised* -- what the simulated bots actually earned.  Authoritative when
+trades occurred, but a short run can easily observe zero fills on a token
+that is genuinely tradeable, simply because no counterparty crossed the
+quote during the window.
+
+*Structural* -- how far the observed cross-exchange gap exceeded the route's
+break-even cost, how often, and at what size the venues could absorb.  This
+is available from the first tick and does not depend on a fill arriving, but
+it projects rather than measures.
+
+A token that scores well on both is a genuine candidate.  One that scores
+well structurally but realises nothing is a candidate whose opportunities
+were not captured in this window.  One that scores well only on realised
+profit is likely a small-sample artefact, which the trade count exposes.
+"""
+
+from __future__ import annotations
+
+import statistics
+from dataclasses import dataclass, field
+
+from ..config import Config
+from ..core.costs import CostLedger
+from ..core.models import Route, Strategy
+from ..core.profit import monthly_equivalent, return_on_investment
+from ..sim.bot import RouteBot, TradeRecord
+from ..sim.engine import SimulationResult
+from ..sim.quoting import breakeven_spread_bps
+
+
+@dataclass
+class RouteSummary:
+    """Per-route outcome, structural and realised."""
+
+    route: Route
+    trades: int = 0
+    winning_trades: int = 0
+    losing_trades: int = 0
+    profit_usd: float = 0.0
+    notional_usd: float = 0.0
+    realised_spread_bps: float = 0.0
+    breakeven_bps: float = 0.0
+    edge_mean_bps: float = 0.0
+    edge_p90_bps: float = 0.0
+    edge_max_bps: float = 0.0
+    opportunity_rate: float = 0.0
+    capacity_usd: float = 0.0
+    ticks: int = 0
+    quotes_placed: int = 0
+    requotes: int = 0
+    aborted_cycles: int = 0
+    rotations: int = 0
+    rejected_reference_mismatch: int = 0
+    rejected_implausible_edge: int = 0
+    rejected_stale_repeat: int = 0
+    rejected_stale_pool: int = 0
+    costs: CostLedger = field(default_factory=CostLedger)
+
+    @property
+    def headroom_bps(self) -> float:
+        """How far the typical good gap clears the cost of capturing it."""
+        return self.edge_p90_bps - self.breakeven_bps
+
+    @property
+    def win_rate(self) -> float:
+        if self.trades == 0:
+            return 0.0
+        return self.winning_trades / self.trades
+
+    def as_dict(self) -> dict:
+        return {
+            **self.route.as_dict(),
+            "trades": self.trades,
+            "winning_trades": self.winning_trades,
+            "losing_trades": self.losing_trades,
+            "win_rate": round(self.win_rate, 4),
+            "profit_usd": round(self.profit_usd, 4),
+            "notional_usd": round(self.notional_usd, 2),
+            "avg_realised_spread_bps": round(self.realised_spread_bps, 2),
+            "breakeven_bps": round(self.breakeven_bps, 2),
+            "edge_mean_bps": round(self.edge_mean_bps, 2),
+            "edge_p90_bps": round(self.edge_p90_bps, 2),
+            "edge_max_bps": round(self.edge_max_bps, 2),
+            "headroom_bps": round(self.headroom_bps, 2),
+            "opportunity_rate": round(self.opportunity_rate, 4),
+            "capacity_usd": round(self.capacity_usd, 2),
+            "ticks": self.ticks,
+            "quotes_placed": self.quotes_placed,
+            "requotes": self.requotes,
+            "aborted_cycles": self.aborted_cycles,
+            "rotations": self.rotations,
+            "rejected_reference_mismatch": self.rejected_reference_mismatch,
+            "rejected_implausible_edge": self.rejected_implausible_edge,
+            "rejected_stale_repeat": self.rejected_stale_repeat,
+            "rejected_stale_pool": self.rejected_stale_pool,
+            "costs": self.costs.as_dict(),
+        }
+
+
+@dataclass
+class TokenSummary:
+    """Every route for one token, rolled up and scored."""
+
+    token: str
+    routes: list[RouteSummary] = field(default_factory=list)
+    duration_hours: float = 0.0
+    capital_usd: float = 0.0
+
+    @property
+    def trades(self) -> int:
+        return sum(route.trades for route in self.routes)
+
+    @property
+    def winning_trades(self) -> int:
+        return sum(route.winning_trades for route in self.routes)
+
+    @property
+    def losing_trades(self) -> int:
+        return sum(route.losing_trades for route in self.routes)
+
+    @property
+    def profit_usd(self) -> float:
+        return sum(route.profit_usd for route in self.routes)
+
+    @property
+    def volume_usd(self) -> float:
+        return sum(route.notional_usd for route in self.routes)
+
+    @property
+    def win_rate(self) -> float:
+        if self.trades == 0:
+            return 0.0
+        return self.winning_trades / self.trades
+
+    @property
+    def best_route(self) -> RouteSummary | None:
+        if not self.routes:
+            return None
+        return max(
+            self.routes,
+            key=lambda route: (route.profit_usd, route.headroom_bps),
+        )
+
+    @property
+    def strategies(self) -> str:
+        kinds = {route.route.strategy for route in self.routes}
+        if kinds == {Strategy.TWO_POINT}:
+            return "two_point"
+        if kinds == {Strategy.TRIANGULAR}:
+            return "triangular"
+        return "both"
+
+    @property
+    def breakeven_bps(self) -> float:
+        """Cheapest route's break-even: the best cost structure available."""
+        if not self.routes:
+            return float("inf")
+        return min(route.breakeven_bps for route in self.routes)
+
+    @property
+    def edge_p90_bps(self) -> float:
+        return max((route.edge_p90_bps for route in self.routes), default=0.0)
+
+    @property
+    def edge_max_bps(self) -> float:
+        return max((route.edge_max_bps for route in self.routes), default=0.0)
+
+    @property
+    def headroom_bps(self) -> float:
+        return max((route.headroom_bps for route in self.routes), default=0.0)
+
+    @property
+    def opportunity_rate(self) -> float:
+        return max((route.opportunity_rate for route in self.routes), default=0.0)
+
+    @property
+    def capacity_usd(self) -> float:
+        return max((route.capacity_usd for route in self.routes), default=0.0)
+
+    @property
+    def realised_usd_per_hour(self) -> float:
+        if self.duration_hours <= 0:
+            return 0.0
+        return self.profit_usd / self.duration_hours
+
+    @property
+    def projected_usd_per_hour(self) -> float:
+        """Structural estimate of hourly profit, independent of fills.
+
+        Opportunity frequency times the size the venues can absorb times the
+        margin left after costs.  It answers "if the observed gaps had been
+        traded every time they appeared, what would that be worth per hour?"
+        """
+        best = self.best_route
+        if best is None or self.duration_hours <= 0:
+            return 0.0
+        headroom = max(0.0, self.headroom_bps)
+        if headroom <= 0 or best.ticks == 0:
+            return 0.0
+        opportunities = best.opportunity_rate * best.ticks
+        per_hour = opportunities / self.duration_hours
+        return per_hour * self.capacity_usd * headroom / 10_000.0
+
+    @property
+    def roi(self) -> float:
+        return return_on_investment(self.profit_usd, self.capital_usd)
+
+    @property
+    def monthly_roi(self) -> float:
+        return monthly_equivalent(self.roi, self.duration_hours / 24.0)
+
+    @property
+    def is_viable(self) -> bool:
+        """Whether the structural case for this token holds at all.
+
+        Requires a positive margin over costs, a gap that appeared more than
+        once, and enough depth to clear the minimum trade size.
+        """
+        return (
+            self.headroom_bps > 0
+            and self.opportunity_rate > 0
+            and self.capacity_usd > 0
+        )
+
+    def score(self) -> float:
+        """Composite suitability score, higher is better.
+
+        Realised profit dominates when the run produced trades, because it is
+        a measurement rather than a projection.  The structural term carries
+        the ranking when the window was too short for fills to land, and the
+        capacity term breaks ties toward tokens that can absorb real size --
+        a 200 bps gap on $40 of depth is not a business.
+        """
+        if not self.is_viable and self.profit_usd <= 0:
+            return 0.0
+        realised = max(0.0, self.realised_usd_per_hour)
+        projected = max(0.0, self.projected_usd_per_hour)
+        capacity_weight = min(1.0, self.capacity_usd / max(1.0, self.capital_usd))
+        return (2.0 * realised + projected) * (0.5 + 0.5 * capacity_weight)
+
+    def as_dict(self) -> dict:
+        best = self.best_route
+        return {
+            "token": self.token,
+            "score": round(self.score(), 4),
+            "viable": self.is_viable,
+            "strategies": self.strategies,
+            "routes": len(self.routes),
+            "trades": self.trades,
+            "winning_trades": self.winning_trades,
+            "losing_trades": self.losing_trades,
+            "win_rate": round(self.win_rate, 4),
+            "profit_usd": round(self.profit_usd, 4),
+            "volume_usd": round(self.volume_usd, 2),
+            "roi": round(self.roi, 6),
+            "monthly_roi": round(self.monthly_roi, 6),
+            "realised_usd_per_hour": round(self.realised_usd_per_hour, 4),
+            "projected_usd_per_hour": round(self.projected_usd_per_hour, 4),
+            "breakeven_bps": round(self.breakeven_bps, 2),
+            "edge_p90_bps": round(self.edge_p90_bps, 2),
+            "edge_max_bps": round(self.edge_max_bps, 2),
+            "headroom_bps": round(self.headroom_bps, 2),
+            "opportunity_rate": round(self.opportunity_rate, 4),
+            "capacity_usd": round(self.capacity_usd, 2),
+            "best_route": best.as_dict() if best else None,
+            "all_routes": [route.as_dict() for route in self.routes],
+        }
+
+
+@dataclass
+class RunSummary:
+    """The complete result set for one run."""
+
+    tokens: list[TokenSummary]
+    config: Config
+    duration_seconds: float
+    tick_count: int
+    discovery: dict = field(default_factory=dict)
+
+    @property
+    def total_profit_usd(self) -> float:
+        return sum(token.profit_usd for token in self.tokens)
+
+    @property
+    def total_trades(self) -> int:
+        return sum(token.trades for token in self.tokens)
+
+    @property
+    def viable_tokens(self) -> list[TokenSummary]:
+        return [token for token in self.tokens if token.is_viable]
+
+    def ranked(self, limit: int | None = None) -> list[TokenSummary]:
+        ordered = sorted(
+            self.tokens,
+            key=lambda token: (token.score(), token.profit_usd),
+            reverse=True,
+        )
+        return ordered[:limit] if limit else ordered
+
+    def as_dict(self) -> dict:
+        return {
+            "generated_at": __import__("datetime").datetime.now().isoformat(
+                timespec="seconds"
+            ),
+            "duration_seconds": round(self.duration_seconds, 1),
+            "ticks": self.tick_count,
+            "capital_usd": self.config.capital.total_usd,
+            "total_profit_usd": round(self.total_profit_usd, 4),
+            "total_trades": self.total_trades,
+            "tokens_analysed": len(self.tokens),
+            "tokens_viable": len(self.viable_tokens),
+            "discovery": self.discovery,
+            "config": self.config.as_dict(),
+            "tokens": [token.as_dict() for token in self.ranked()],
+        }
+
+
+def summarise(
+    result: SimulationResult, config: Config, discovery: dict | None = None
+) -> RunSummary:
+    """Roll a simulation up into per-token summaries."""
+    duration_hours = max(result.duration_seconds, 1e-9) / 3600.0
+    by_token: dict[str, TokenSummary] = {}
+
+    for bot in result.bots.values():
+        summary = _summarise_route(bot, config)
+        token = by_token.setdefault(
+            bot.route.token_symbol,
+            TokenSummary(
+                token=bot.route.token_symbol,
+                duration_hours=duration_hours,
+                capital_usd=config.capital.total_usd,
+            ),
+        )
+        token.routes.append(summary)
+
+    return RunSummary(
+        tokens=list(by_token.values()),
+        config=config,
+        duration_seconds=result.duration_seconds,
+        tick_count=len(result.ticks),
+        discovery=discovery or {},
+    )
+
+
+def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
+    """Collapse one bot's history into a route summary."""
+    route = bot.route
+    summary = RouteSummary(route=route)
+    summary.ticks = bot.stats.ticks
+    summary.quotes_placed = bot.stats.quotes_placed
+    summary.requotes = bot.stats.requotes
+    summary.aborted_cycles = bot.stats.aborted_cycles
+    summary.rotations = bot.stats.rotations
+    summary.rejected_reference_mismatch = bot.stats.rejected_reference_mismatch
+    summary.rejected_implausible_edge = bot.stats.rejected_implausible_edge
+    summary.rejected_stale_repeat = bot.stats.rejected_stale_repeat
+    summary.rejected_stale_pool = bot.stats.rejected_stale_pool
+    summary.costs = bot.ledger
+
+    notional = config.capital.resolved_max_trade_usd()
+    summary.breakeven_bps = _route_breakeven(bot, config, notional)
+    summary.capacity_usd = _route_capacity(bot, config, notional)
+
+    ceiling = config.strategy.max_tradeable_edge_bps
+    edges = [edge for edge in bot.spread_samples if -1e6 < edge <= ceiling]
+    if edges:
+        summary.edge_mean_bps = statistics.fmean(edges)
+        summary.edge_max_bps = max(edges)
+        summary.edge_p90_bps = _percentile(edges, 0.90)
+        summary.opportunity_rate = sum(
+            1 for edge in edges if edge >= summary.breakeven_bps
+        ) / len(edges)
+
+    _fold_trades(summary, bot.trades)
+    return summary
+
+
+def _fold_trades(summary: RouteSummary, trades: list[TradeRecord]) -> None:
+    if not trades:
+        return
+    summary.trades = len(trades)
+    summary.profit_usd = sum(trade.profit_usd for trade in trades)
+    summary.notional_usd = sum(trade.notional_usd for trade in trades)
+    summary.winning_trades = sum(1 for trade in trades if trade.profit_usd > 0)
+    summary.losing_trades = sum(1 for trade in trades if trade.profit_usd < 0)
+    summary.realised_spread_bps = statistics.fmean(
+        trade.realised_spread_bps for trade in trades
+    )
+
+
+def _route_breakeven(bot: RouteBot, config: Config, notional: float) -> float:
+    """Break-even spread at the route's nominal trade size."""
+    from ..core.amm import Side, slippage_exact
+
+    pool = bot.route.pool.to_pool()
+    price = bot.route.pool.price_usd or 1.0
+    token_quantity = notional / price if price > 0 else 0.0
+    dex_slippage = (
+        slippage_exact(pool, token_quantity, Side.SELL_BASE)
+        if token_quantity > 0
+        else 0.0
+    )
+    cex_slippage = 0.0
+    if bot.last_book is not None and bot.route.strategy is Strategy.TRIANGULAR:
+        probe = bot.last_book.sell_base(token_quantity)
+        if not probe.is_empty:
+            cex_slippage = abs(probe.slippage)
+    return breakeven_spread_bps(
+        bot.route, config, notional, dex_slippage, cex_slippage
+    )
+
+
+def _route_capacity(bot: RouteBot, config: Config, notional: float) -> float:
+    """Largest trade the venues absorb inside the slippage budget."""
+    from ..sim.quoting import cex_depth_cap_usd, dex_depth_cap_usd
+
+    pool = bot.route.pool.to_pool()
+    price = bot.route.pool.price_usd or 1.0
+    dex_cap = dex_depth_cap_usd(pool, price, config.strategy.max_dex_slippage)
+    cex_cap = (
+        cex_depth_cap_usd(bot.last_book, config.strategy.max_cex_slippage)
+        if bot.last_book is not None
+        else float("inf")
+    )
+    return min(notional, dex_cap, cex_cap)
+
+
+def _percentile(values: list[float], fraction: float) -> float:
+    """Linear-interpolated percentile; stable for very small samples."""
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    position = fraction * (len(ordered) - 1)
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    weight = position - lower
+    return ordered[lower] * (1.0 - weight) + ordered[upper] * weight

@@ -1,0 +1,222 @@
+"""Quote construction: spread selection, limit prices and depth caps.
+
+Implements steps 1-2 of the bot design in Fig. 2 and Eq. (26)-(29)::
+
+    two-point   P_bid = P^DEX_TOKEN-USDT * (1 - rho)          (26)
+                P_ask = P^DEX_TOKEN-USDT * (1 + rho)          (27)
+    triangular  P_bid = P^DEX_TOKEN-QUOTE * P^CEX_QUOTE-USDT
+                        * (1 - rho)                           (28)
+                P_ask = P^DEX_TOKEN-QUOTE * P^CEX_QUOTE-USDT
+                        * (1 + rho)                           (29)
+
+The reference price is always the DEX price, converted to USDT through the
+CEX market that will later execute the balancing trade.  That is what makes
+the strategy an arbitrage rather than a directional bet: the quote is
+anchored to the venue the position will be unwound against.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..config import Config
+from ..core.amm import Pool, Side, max_amount_in_for_impact, spot_price
+from ..core.costs import (
+    VenueFees,
+    kucoin_fees,
+    to_bps,
+    triangular_trade_cost,
+    two_point_trade_cost,
+)
+from ..core.models import Route, Strategy
+from ..core.orderbook import OrderBook
+
+
+@dataclass(frozen=True)
+class Quote:
+    """A two-sided quote in the ``TOKEN-USDT`` market."""
+
+    bid_price: float
+    ask_price: float
+    bid_usd: float
+    ask_usd: float
+    reference_price_usd: float
+    bid_spread_bps: float
+    ask_spread_bps: float
+    placed_at: float
+
+    @property
+    def has_bid(self) -> bool:
+        return self.bid_usd > 0 and self.bid_price > 0
+
+    @property
+    def has_ask(self) -> bool:
+        return self.ask_usd > 0 and self.ask_price > 0
+
+
+def venue_fees(route: Route, config: Config) -> VenueFees:
+    """Assemble the fee schedule that applies to one route."""
+    maker, taker = kucoin_fees(
+        config.fees.cex_maker_fee,
+        config.fees.cex_taker_fee,
+        kcs_discount=config.fees.kcs_discount,
+        holds_kcs=config.fees.holds_kcs,
+    )
+    return VenueFees(
+        cex_limit_fee=maker,
+        cex_market_fee=taker,
+        dex_fee=route.pool.fee,
+        gas_usd=route.gas_usd,
+        stable_conversion_fee=config.fees.stable_conversion_fee,
+    )
+
+
+def breakeven_spread_bps(
+    route: Route,
+    config: Config,
+    notional_usd: float,
+    dex_slippage: float,
+    cex_slippage: float,
+) -> float:
+    """Spread at which a cycle of ``notional_usd`` exactly covers its costs.
+
+    Includes gas amortised over the notional, which is what makes small
+    trades on expensive chains structurally unviable regardless of spread.
+    """
+    fees = venue_fees(route, config)
+    if route.strategy is Strategy.TWO_POINT:
+        cost = two_point_trade_cost(
+            fees,
+            dex_slippage=dex_slippage,
+            cex_slippage=cex_slippage,
+            include_stable_conversion=route.needs_stable_conversion,
+        )
+    else:
+        cost = triangular_trade_cost(
+            fees,
+            dex_slippage=dex_slippage,
+            cex_slippage=cex_slippage,
+            include_stable_conversion=route.needs_stable_conversion,
+        )
+    return cost.breakeven_spread_bps(notional_usd)
+
+
+def choose_spread_bps(
+    route: Route,
+    config: Config,
+    notional_usd: float,
+    dex_slippage: float,
+    cex_slippage: float,
+) -> float:
+    """Pick ``rho`` for a route.
+
+    The paper hand-tunes one spread per deployment from that environment's
+    cost structure -- 120 bps on DeFiChain, reduced to 75 bps on SEI once
+    fees fell.  Scanning hundreds of heterogeneous routes makes a single
+    constant meaningless: 120 bps is unreachable on a liquid major and far
+    too thin on a high-gas chain.  With ``auto_spread`` each route instead
+    quotes at its own break-even plus a target margin, which is the same
+    reasoning applied per route rather than per deployment.
+    """
+    strategy = config.strategy
+    if not strategy.auto_spread:
+        return strategy.spread_bps
+    breakeven = breakeven_spread_bps(
+        route, config, notional_usd, dex_slippage, cex_slippage
+    )
+    spread = breakeven + strategy.target_margin_bps
+    return max(strategy.min_spread_bps, min(strategy.max_spread_bps, spread))
+
+
+def dex_depth_cap_usd(pool: Pool, price_usd: float, max_slippage: float) -> float:
+    """Largest USD trade whose DEX price impact stays inside the budget.
+
+    Evaluated on the base-selling direction and converted to USD.  Keeping
+    impact small is not only a cost control: Section 2.3 shows the profit
+    available to a sandwich attacker scales with the victim's price impact,
+    so a small ``s_DEX`` is also the defence against being sandwiched.
+    """
+    if price_usd <= 0:
+        return 0.0
+    max_base = max_amount_in_for_impact(pool, max_slippage, Side.SELL_BASE)
+    return max_base * price_usd
+
+
+def cex_depth_cap_usd(book: OrderBook, max_slippage: float) -> float:
+    """Largest USD market order the visible book absorbs inside the budget.
+
+    Uses the thinner of the two sides, since a cycle may need to cross
+    either.  The visible book understates true depth where hidden orders are
+    supported, so this cap is conservative.
+    """
+    if not book.is_valid:
+        return 0.0
+    bps = to_bps(max_slippage)
+    return min(book.depth_quote_within(bps, "bid"), book.depth_quote_within(bps, "ask"))
+
+
+def reference_price_usd(route: Route, pool: Pool, bridge_price_usd: float) -> float:
+    """DEX price of the token in USDT terms.
+
+    Two-point routes read the pool price directly (the quote asset is a
+    dollar stablecoin).  Triangular routes multiply the pool's native price
+    by the bridge asset's CEX price, per Eq. (28)/(29).
+    """
+    native = spot_price(pool)
+    if route.strategy is Strategy.TWO_POINT:
+        return native
+    return native * bridge_price_usd
+
+
+def build_quote(
+    route: Route,
+    pool: Pool,
+    bridge_price_usd: float,
+    bid_usd: float,
+    ask_usd: float,
+    spread_bps: float,
+    now: float,
+    bid_spread_bps: float | None = None,
+    ask_spread_bps: float | None = None,
+) -> Quote:
+    """Eq. (26)-(29): place a two-sided quote around the DEX reference price.
+
+    ``bid_spread_bps``/``ask_spread_bps`` allow one side to be narrowed
+    independently, which is how autorebalancing refills a depleted bucket.
+    """
+    reference = reference_price_usd(route, pool, bridge_price_usd)
+    bid_bps = spread_bps if bid_spread_bps is None else bid_spread_bps
+    ask_bps = spread_bps if ask_spread_bps is None else ask_spread_bps
+    return Quote(
+        bid_price=reference * (1.0 - bid_bps / 10_000.0),
+        ask_price=reference * (1.0 + ask_bps / 10_000.0),
+        bid_usd=bid_usd,
+        ask_usd=ask_usd,
+        reference_price_usd=reference,
+        bid_spread_bps=bid_bps,
+        ask_spread_bps=ask_bps,
+        placed_at=now,
+    )
+
+
+def quote_is_marketable(quote: Quote, book: OrderBook) -> tuple[bool, bool]:
+    """Whether each side of a quote would execute immediately on placement.
+
+    A bid at or above the best ask -- or an ask at or below the best bid --
+    is not a resting maker order at all; it crosses the spread and takes
+    liquidity.  That situation is a live, immediately executable arbitrage
+    rather than a quote to be monitored, and the engine routes it to the
+    taker path instead of pretending it rests in the book.
+    """
+    if not book.is_valid:
+        return False, False
+    bid_marketable = quote.has_bid and quote.bid_price >= book.best_ask
+    ask_marketable = quote.has_ask and quote.ask_price <= book.best_bid
+    return bid_marketable, ask_marketable
+
+
+def deviation_bps(old_price: float, new_price: float) -> float:
+    """Signed price change in basis points, used by steps 3b and 3c."""
+    if old_price <= 0:
+        return 0.0
+    return (new_price / old_price - 1.0) * 10_000.0

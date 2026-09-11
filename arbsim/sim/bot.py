@@ -1,0 +1,667 @@
+"""Per-route arbitrage bot: the state machine of Fig. 2.
+
+One instance runs the paper's six-step loop for a single route::
+
+    1 set volume      -> Eq. (22)-(25)
+    2 set price       -> Eq. (26)-(29), then place the limit orders
+    3 monitor markets -> 3a fill test, 3b CEX drift, 3c DEX drift
+    4 cancel orders   -> requote when 3b or 3c trips
+    5 execute trades  -> 5a DEX swap, 5b CEX market order
+    6 restart
+
+Fill detection deserves its statement of assumptions, since it is where a
+simulation can most easily flatter itself.  A resting bid is treated as
+filled only when the visible book actually crosses it -- the best ask has
+come down to or below the bid price -- and only for the notional resting at
+crossing prices.  That reproduces partial fills, which the paper calls out
+as the common case (step 4).  What it cannot reproduce is queue position:
+between two snapshots other makers may have been filled first.  The
+simulation therefore assumes the bot is at the front of the queue at its
+price, which is optimistic; it is offset by pricing every leg against the
+*visible* book only, which is pessimistic where hidden orders exist.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+
+from ..config import Config
+from ..core.amm import Pool
+from ..core.costs import CostLedger
+from ..core.models import Direction, Route, Strategy
+from ..core.orderbook import OrderBook
+from ..core.profit import RoundTrip
+from .execution import MarketView, execute_maker_cycle, execute_taker_cycle
+from .portfolio import (
+    Inventory,
+    assess_inventory,
+    compute_quote_sizes,
+    initial_inventory,
+    rotate_liquidity,
+)
+from .quoting import (
+    Quote,
+    build_quote,
+    cex_depth_cap_usd,
+    choose_spread_bps,
+    deviation_bps,
+    dex_depth_cap_usd,
+    quote_is_marketable,
+    reference_price_usd,
+)
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class TradeRecord:
+    """One completed simulated cycle."""
+
+    route_id: str
+    token: str
+    strategy: str
+    style: str
+    side: str
+    timestamp: float
+    notional_usd: float
+    profit_usd: float
+    realised_spread_bps: float
+    spread_bps: float
+    dex_drift_bps: float
+    cex_drift_bps: float
+    aborted_reason: str
+    costs: dict
+    legs: list
+
+    def as_dict(self) -> dict:
+        return {
+            "route_id": self.route_id,
+            "token": self.token,
+            "strategy": self.strategy,
+            "style": self.style,
+            "side": self.side,
+            "timestamp": round(self.timestamp, 3),
+            "notional_usd": round(self.notional_usd, 2),
+            "profit_usd": round(self.profit_usd, 6),
+            "realised_spread_bps": round(self.realised_spread_bps, 3),
+            "configured_spread_bps": round(self.spread_bps, 3),
+            "dex_drift_bps": round(self.dex_drift_bps, 3),
+            "cex_drift_bps": round(self.cex_drift_bps, 3),
+            "aborted_reason": self.aborted_reason,
+            "costs": self.costs,
+        }
+
+
+@dataclass
+class RouteSignal:
+    """What a cheap top-of-book pass concluded about a route this tick."""
+
+    route_id: str
+    needs_execution: bool
+    reason: str = ""
+    edge_bps: float = 0.0
+
+
+@dataclass
+class BotStats:
+    """Accumulated behaviour of one route's bot over a run."""
+
+    ticks: int = 0
+    quotes_placed: int = 0
+    requotes: int = 0
+    fills: int = 0
+    taker_executions: int = 0
+    aborted_cycles: int = 0
+    rotations: int = 0
+    best_edge_bps: float = 0.0
+    rejected_reference_mismatch: int = 0
+    """Cycles where the rebuilt price disagreed with the feed's own."""
+    rejected_implausible_edge: int = 0
+    """Cycles showing a gap too large to be a real, capturable opportunity."""
+    rejected_stale_repeat: int = 0
+    """Cycles skipped because the reference price had not moved since a trade."""
+    rejected_stale_pool: int = 0
+    """Cycles skipped because the pool snapshot was too old to trust."""
+
+
+class RouteBot:
+    """Runs the Fig. 2 loop for one route against live market snapshots."""
+
+    def __init__(self, route: Route, config: Config) -> None:
+        self.route = route
+        self.config = config
+        self.inventory: Inventory = initial_inventory(route, config)
+        self.ledger = CostLedger()
+        self.quote: Quote | None = None
+        self.quote_reference_price: float = 0.0
+        self.quote_bridge_price: float = 0.0
+        self.last_book: OrderBook | None = None
+        self.trades: list[TradeRecord] = []
+        self.stats = BotStats()
+        self.realised_profit_usd: float = 0.0
+        self.started_at: float = time.time()
+        self.spread_samples: list[float] = []
+        self.last_trade_reference: float = 0.0
+
+    # -- data-quality guards ------------------------------------------------
+
+    def _pool_is_fresh(self, now: float) -> bool:
+        """Reject a pool snapshot too old to still describe the live price."""
+        age = now - self.route.pool.fetched_at
+        if age > self.config.strategy.max_pool_age_seconds:
+            self.stats.rejected_stale_pool += 1
+            logger.debug(
+                "%s: pool snapshot is %.0fs old", self.route.route_id, age
+            )
+            return False
+        return True
+
+    def _reference_is_trustworthy(self, reference: float) -> bool:
+        """Cross-check the rebuilt reference against the feed's own USD price.
+
+        ``reference`` is reconstructed as the pool's spot price converted to
+        USD through the bridge market.  The feed publishes its own USD price
+        for the same token, arrived at independently.  Agreement is the
+        invariant the whole model rests on; disagreement means the pool
+        snapshot, the bridge quote, or the pair orientation is wrong, and the
+        difference would otherwise be read as free money.
+        """
+        feed_price = self.route.pool.price_usd
+        if feed_price <= 0 or reference <= 0:
+            return False
+        divergence = abs(reference / feed_price - 1.0)
+        if divergence > self.config.strategy.max_reference_divergence:
+            self.stats.rejected_reference_mismatch += 1
+            logger.debug(
+                "%s: rebuilt price %.8g disagrees with feed %.8g (%.2f%%)",
+                self.route.route_id,
+                reference,
+                feed_price,
+                divergence * 100.0,
+            )
+            return False
+        return True
+
+    def _edge_is_plausible(self, edge_bps: float) -> bool:
+        """Reject gaps too large to be a real, capturable opportunity."""
+        if edge_bps > self.config.strategy.max_tradeable_edge_bps:
+            self.stats.rejected_implausible_edge += 1
+            logger.debug(
+                "%s: implausible edge %.0f bps treated as bad data",
+                self.route.route_id,
+                edge_bps,
+            )
+            return False
+        return True
+
+    def _reference_has_moved(self, reference: float) -> bool:
+        """True when the pool has re-priced since this route last traded.
+
+        A real trade moves the pool it executes against, so the identical gap
+        cannot be captured again at the identical price. Requiring the feed
+        to show movement first stops a lagging snapshot from being banked
+        once per cycle.
+        """
+        if not self.config.strategy.require_reference_move:
+            return True
+        if self.last_trade_reference <= 0:
+            return True
+        moved = abs(deviation_bps(self.last_trade_reference, reference))
+        if moved < self.config.strategy.deviation_threshold_bps:
+            self.stats.rejected_stale_repeat += 1
+            return False
+        return True
+
+    # -- cheap pass ---------------------------------------------------------
+
+    def screen(
+        self,
+        pool: Pool,
+        top_bid: float,
+        top_ask: float,
+        bridge_price_usd: float,
+        now: float,
+    ) -> RouteSignal:
+        """Decide from top-of-book alone whether this tick needs a deep look.
+
+        Full depth is only fetched for routes that might actually trade,
+        which keeps a tick's request budget bounded no matter how many routes
+        are under simulation.
+        """
+        self.stats.ticks += 1
+        if top_bid <= 0 or top_ask <= 0 or top_ask <= top_bid:
+            return RouteSignal(self.route.route_id, False, "no top of book")
+
+        reference = reference_price_usd(self.route, pool, bridge_price_usd)
+        if reference <= 0:
+            return RouteSignal(self.route.route_id, False, "no dex price")
+        if not self._pool_is_fresh(now):
+            return RouteSignal(self.route.route_id, False, "stale pool")
+        if not self._reference_is_trustworthy(reference):
+            return RouteSignal(self.route.route_id, False, "reference mismatch")
+
+        # Edge available to a taker in either direction, before costs.
+        sell_cex_edge = (top_bid / reference - 1.0) * 10_000.0
+        buy_cex_edge = (1.0 - top_ask / reference) * 10_000.0
+        edge = max(sell_cex_edge, buy_cex_edge)
+        self.stats.best_edge_bps = max(self.stats.best_edge_bps, edge)
+        self.spread_samples.append(edge)
+
+        if not self._edge_is_plausible(edge):
+            return RouteSignal(self.route.route_id, False, "implausible edge")
+
+        threshold = self._screening_threshold(pool, reference)
+        if edge >= threshold:
+            if not self._reference_has_moved(reference):
+                return RouteSignal(self.route.route_id, False, "stale repeat", edge)
+            return RouteSignal(self.route.route_id, True, "taker edge", edge)
+
+        resting = self.quote
+        if resting is not None:
+            if resting.has_bid and top_ask <= resting.bid_price:
+                return RouteSignal(self.route.route_id, True, "bid crossed", edge)
+            if resting.has_ask and top_bid >= resting.ask_price:
+                return RouteSignal(self.route.route_id, True, "ask crossed", edge)
+            drift = abs(deviation_bps(self.quote_reference_price, reference))
+            if drift > self.config.strategy.deviation_threshold_bps:
+                self._requote(pool, bridge_price_usd, reference, now)
+                return RouteSignal(self.route.route_id, False, "requoted", edge)
+            return RouteSignal(self.route.route_id, False, "resting", edge)
+
+        self._place(pool, bridge_price_usd, reference, now)
+        return RouteSignal(self.route.route_id, False, "quoted", edge)
+
+    def _screening_threshold(self, pool: Pool, reference: float) -> float:
+        """Edge that justifies spending a request on full depth.
+
+        Deliberately below the true break-even: the cheap pass sees only top
+        of book, so it must not discard a route that a precise evaluation
+        might still find profitable.
+        """
+        strategy = self.config.strategy
+        if not strategy.auto_spread:
+            return strategy.spread_bps * 0.5
+        return max(strategy.min_spread_bps * 0.5, 10.0)
+
+    # -- expensive pass -----------------------------------------------------
+
+    def evaluate(
+        self,
+        pool: Pool,
+        token_book: OrderBook,
+        bridge_book: OrderBook | None,
+        bridge_price_usd: float,
+        now: float,
+    ) -> list[TradeRecord]:
+        """Price and settle whatever this tick makes executable.
+
+        Runs steps 3a-5: test the resting quote for a fill, or cross the
+        spread when the gap is wide enough to pay for a taker round trip.
+        """
+        self.last_book = token_book
+        view = MarketView(
+            route=self.route,
+            pool=pool,
+            token_book=token_book,
+            bridge_book=bridge_book,
+            bridge_price_usd=bridge_price_usd,
+        )
+        if not view.usable():
+            return []
+
+        reference = reference_price_usd(self.route, pool, bridge_price_usd)
+        if reference <= 0 or not self._pool_is_fresh(now):
+            return []
+        if not self._reference_is_trustworthy(reference):
+            return []
+
+        dex_depth = dex_depth_cap_usd(
+            pool, reference, self.config.strategy.max_dex_slippage
+        )
+        cex_depth = cex_depth_cap_usd(
+            token_book, self.config.strategy.max_cex_slippage
+        )
+        sizes = compute_quote_sizes(
+            self.route, self.inventory, self.config, dex_depth, cex_depth
+        )
+
+        spread = self._spread_for(pool, reference, sizes, token_book)
+        rebalance = assess_inventory(self.route, self.inventory, self.config)
+        bid_spread, ask_spread = self._apply_autorebalance(spread, rebalance)
+
+        candidate = build_quote(
+            route=self.route,
+            pool=pool,
+            bridge_price_usd=bridge_price_usd,
+            bid_usd=sizes.bid_usd,
+            ask_usd=sizes.ask_usd,
+            spread_bps=spread,
+            now=now,
+            bid_spread_bps=bid_spread,
+            ask_spread_bps=ask_spread,
+        )
+
+        records: list[TradeRecord] = []
+
+        # Step 3a comes first. An order already resting in the book when the
+        # market trades through it fills as a maker -- it cannot retroactively
+        # decide to cross the spread instead. Checking marketability first
+        # would misattribute those fills to the taker path, overstating taker
+        # costs and understating the maker strategy the paper actually runs.
+        record = self._try_fill(
+            view, token_book, reference, bridge_price_usd, now
+        )
+        if record is not None:
+            records.append(record)
+            self.quote = None
+            return records
+
+        # Nothing was resting at a crossed price. If a freshly computed quote
+        # would be immediately marketable, the gap is open right now and can
+        # be taken without waiting for a counterparty.
+        bid_marketable, ask_marketable = quote_is_marketable(candidate, token_book)
+        if bid_marketable and not self._reference_has_moved(reference):
+            bid_marketable = False
+        if ask_marketable and not self._reference_has_moved(reference):
+            ask_marketable = False
+        if bid_marketable or ask_marketable:
+            record = self._execute_taker(
+                view,
+                candidate,
+                bid_marketable,
+                token_book,
+                reference,
+                bridge_price_usd,
+                spread,
+                now,
+            )
+            if record is not None:
+                records.append(record)
+            self.quote = None
+            return records
+
+        self.quote = candidate
+        self.quote_reference_price = reference
+        self.quote_bridge_price = bridge_price_usd
+        self.stats.quotes_placed += 1
+        return records
+
+    # -- internals ----------------------------------------------------------
+
+    def _spread_for(
+        self,
+        pool: Pool,
+        reference: float,
+        sizes,
+        token_book: OrderBook | None,
+    ) -> float:
+        """Choose ``rho`` at the size this route can actually trade.
+
+        ``token_book`` is optional because the cheap screening pass has not
+        fetched depth yet.  Its only use is estimating the taker slippage a
+        triangular cycle pays, so when it is missing the last known book is
+        used and, failing that, the term is simply omitted -- the spread is
+        recomputed exactly before anything executes.
+        """
+        from ..core.amm import Side, slippage_exact
+
+        notional = max(sizes.bid_usd, sizes.ask_usd, self.config.capital.min_trade_usd)
+        token_quantity = notional / reference if reference > 0 else 0.0
+        dex_slippage = (
+            slippage_exact(pool, token_quantity, Side.SELL_BASE)
+            if token_quantity > 0
+            else 0.0
+        )
+        cex_slippage = 0.0
+        if self.route.strategy is Strategy.TRIANGULAR:
+            book = token_book if token_book is not None else self.last_book
+            if book is not None and token_quantity > 0:
+                probe = book.sell_base(token_quantity)
+                if not probe.is_empty:
+                    cex_slippage = abs(probe.slippage)
+        return choose_spread_bps(
+            self.route, self.config, notional, dex_slippage, cex_slippage
+        )
+
+    def _apply_autorebalance(self, spread: float, rebalance) -> tuple[float, float]:
+        """Narrow one side's spread to refill a depleted bucket.
+
+        Section 2.2's trade-off: a thinner spread raises fill probability on
+        the side that restores inventory, avoiding ``C_travel`` at the cost
+        of a slimmer margin.  The paper's SEI system reduces by 30 bps and
+        accepts trades worth "around 0 basis points"; with the default
+        30 bps target margin that lands exactly at break-even.  The floor
+        stops a larger configured reduction from quoting arbitrarily deep
+        into a loss.
+        """
+        if rebalance.side == "none":
+            return spread, spread
+        reduction = self.config.strategy.autorebalance_bps
+        floor = self.config.strategy.min_spread_bps
+        if rebalance.side == "bid":
+            return max(floor, spread - reduction), spread
+        return spread, max(floor, spread - reduction)
+
+    def _place(
+        self, pool: Pool, bridge_price_usd: float, reference: float, now: float
+    ) -> None:
+        """Cheap-pass placement, sized from inventory and pool depth.
+
+        The spread must be derived from this route's own break-even exactly
+        as it is on the execution path.  A quote resting inside its own cost
+        is not a conservative quote -- it is a standing offer to lose money,
+        because the only orders that ever cross it are the ones that make it
+        unprofitable.
+        """
+        cex_depth = (
+            cex_depth_cap_usd(self.last_book, self.config.strategy.max_cex_slippage)
+            if self.last_book is not None
+            else float("inf")
+        )
+        sizes = compute_quote_sizes(
+            self.route,
+            self.inventory,
+            self.config,
+            dex_depth_cap_usd(pool, reference, self.config.strategy.max_dex_slippage),
+            cex_depth,
+        )
+        if not sizes.any_quotable:
+            return
+
+        spread = self._spread_for(pool, reference, sizes, None)
+        rebalance = assess_inventory(self.route, self.inventory, self.config)
+        bid_spread, ask_spread = self._apply_autorebalance(spread, rebalance)
+
+        self.quote = build_quote(
+            route=self.route,
+            pool=pool,
+            bridge_price_usd=bridge_price_usd,
+            bid_usd=sizes.bid_usd,
+            ask_usd=sizes.ask_usd,
+            spread_bps=spread,
+            now=now,
+            bid_spread_bps=bid_spread,
+            ask_spread_bps=ask_spread,
+        )
+        self.quote_reference_price = reference
+        self.quote_bridge_price = bridge_price_usd
+        self.stats.quotes_placed += 1
+
+    def _requote(
+        self, pool: Pool, bridge_price_usd: float, reference: float, now: float
+    ) -> None:
+        """Step 4: cancel and re-place after a price deviation."""
+        self.stats.requotes += 1
+        self._place(pool, bridge_price_usd, reference, now)
+
+    def _try_fill(
+        self,
+        view: MarketView,
+        token_book: OrderBook,
+        reference: float,
+        bridge_price_usd: float,
+        now: float,
+    ) -> TradeRecord | None:
+        """Step 3a/5: settle a resting quote that the market crossed."""
+        resting = self.quote
+        if resting is None:
+            return None
+
+        side = ""
+        fill_price = 0.0
+        available = 0.0
+        if resting.has_bid and token_book.best_ask <= resting.bid_price:
+            side, fill_price = "bid", resting.bid_price
+            available = token_book.quote_notional_available_at_or_better(
+                resting.bid_price, "bid"
+            )
+            quoted = resting.bid_usd
+        elif resting.has_ask and token_book.best_bid >= resting.ask_price:
+            side, fill_price = "ask", resting.ask_price
+            available = token_book.quote_notional_available_at_or_better(
+                resting.ask_price, "ask"
+            )
+            quoted = resting.ask_usd
+        else:
+            return None
+
+        notional = min(quoted, available)
+        if notional < self.config.capital.min_trade_usd:
+            return None
+
+        trip = execute_maker_cycle(view, side, notional, fill_price, self.config)
+        self.stats.fills += 1
+        spread = (
+            resting.bid_spread_bps if side == "bid" else resting.ask_spread_bps
+        )
+        return self._settle(
+            trip,
+            style="maker",
+            side=side,
+            reference=reference,
+            bridge_price_usd=bridge_price_usd,
+            spread_bps=spread,
+            now=now,
+        )
+
+    def _execute_taker(
+        self,
+        view: MarketView,
+        candidate: Quote,
+        bid_marketable: bool,
+        token_book: OrderBook,
+        reference: float,
+        bridge_price_usd: float,
+        spread_bps: float,
+        now: float,
+    ) -> TradeRecord | None:
+        """Cross the spread on both venues when the gap is already open.
+
+        A quote that would be immediately marketable is not a resting order;
+        it is a live gap. Buying at the CEX and selling on-chain (or the
+        reverse) captures it without waiting for anyone to trade against us.
+        """
+        # Size against the depth that actually crosses the quote. Anything
+        # deeper in the book is priced worse than the spread this route needs
+        # to clear its costs, so trading it would give the profit back.
+        if bid_marketable:
+            direction = Direction.BUY_CEX_SELL_DEX
+            crossing = token_book.quote_notional_available_at_or_better(
+                candidate.bid_price, "bid"
+            )
+            notional = min(candidate.bid_usd, crossing)
+        else:
+            direction = Direction.BUY_DEX_SELL_CEX
+            crossing = token_book.quote_notional_available_at_or_better(
+                candidate.ask_price, "ask"
+            )
+            notional = min(candidate.ask_usd, crossing)
+        if notional < self.config.capital.min_trade_usd:
+            return None
+
+        trip = execute_taker_cycle(view, direction, notional, self.config)
+        self.stats.taker_executions += 1
+        return self._settle(
+            trip,
+            style="taker",
+            side=direction.value,
+            reference=reference,
+            bridge_price_usd=bridge_price_usd,
+            spread_bps=spread_bps,
+            now=now,
+        )
+
+    def _settle(
+        self,
+        trip: RoundTrip,
+        style: str,
+        side: str,
+        reference: float,
+        bridge_price_usd: float,
+        spread_bps: float,
+        now: float,
+    ) -> TradeRecord | None:
+        """Book a completed cycle and record the drift it experienced."""
+        if trip.aborted:
+            self.stats.aborted_cycles += 1
+            logger.debug("cycle aborted for %s: %s", self.route.route_id, trip.aborted_reason)
+            return None
+
+        self.ledger.merge(trip.ledger)
+        self.realised_profit_usd += trip.profit_usd
+        self.last_trade_reference = reference
+        self.inventory.cex_settlement_usd = max(
+            0.0, self.inventory.cex_settlement_usd + trip.profit_usd
+        )
+
+        dex_drift = (
+            deviation_bps(self.quote_reference_price, reference)
+            if self.quote_reference_price > 0
+            else 0.0
+        )
+        cex_drift = (
+            deviation_bps(self.quote_bridge_price, bridge_price_usd)
+            if self.quote_bridge_price > 0
+            else 0.0
+        )
+
+        record = TradeRecord(
+            route_id=self.route.route_id,
+            token=self.route.token_symbol,
+            strategy=self.route.strategy.value,
+            style=style,
+            side=side,
+            timestamp=now,
+            notional_usd=trip.notional_usd,
+            profit_usd=trip.profit_usd,
+            realised_spread_bps=trip.realised_spread_bps,
+            spread_bps=spread_bps,
+            dex_drift_bps=dex_drift,
+            cex_drift_bps=cex_drift,
+            aborted_reason="",
+            costs=trip.ledger.as_dict(),
+            legs=trip.legs,
+        )
+        self.trades.append(record)
+        self._maybe_rotate(reference)
+        return record
+
+    def _maybe_rotate(self, token_price_usd: float) -> None:
+        """Rotate inventory when a bucket empties, paying Eq. (9)."""
+        decision = assess_inventory(self.route, self.inventory, self.config)
+        if decision.side == "none":
+            return
+        if self.inventory.dex_token_usd >= self.config.capital.total_usd / 8.0:
+            return
+        amount = self.config.capital.total_usd / 4.0
+        if rotate_liquidity(
+            self.route,
+            self.inventory,
+            amount,
+            self.config,
+            self.ledger,
+            token_price_usd,
+        ):
+            self.stats.rotations += 1

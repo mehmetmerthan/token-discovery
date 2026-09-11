@@ -1,0 +1,257 @@
+"""Domain model: tokens, venues, pools and arbitrage routes."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+
+from .amm import AmmModel, Pool
+
+
+class Strategy(str, Enum):
+    """Arbitrage topology, per Section 3.2."""
+
+    TWO_POINT = "two_point"
+    """DEX pair has a direct CEX listing: one limit order, one swap."""
+
+    TRIANGULAR = "triangular"
+    """DEX pair is mimicked with two CEX pairs via a shared quote asset."""
+
+
+class Direction(str, Enum):
+    """Which venue is bought and which is sold."""
+
+    BUY_DEX_SELL_CEX = "buy_dex_sell_cex"
+    BUY_CEX_SELL_DEX = "buy_cex_sell_dex"
+
+
+@dataclass(frozen=True)
+class ChainToken:
+    """A token as it exists on one blockchain, keyed by contract address.
+
+    Identity comes from KuCoin's own currency metadata, which publishes the
+    contract address it credits deposits for on each supported chain.  Using
+    that address rather than a ticker removes the symbol-collision problem:
+    dozens of distinct on-chain tokens share popular tickers, and matching by
+    symbol alone would pair a CEX listing with an unrelated pool.
+    """
+
+    symbol: str
+    chain_id: str
+    address: str
+    withdrawal_fee: float = 0.0
+    withdrawal_enabled: bool = True
+    deposit_enabled: bool = True
+    withdrawal_min: float = 0.0
+
+    @property
+    def key(self) -> str:
+        return f"{self.chain_id}:{self.address.lower()}"
+
+
+@dataclass(frozen=True)
+class CexSymbol:
+    """A KuCoin trading pair and its live top-of-book state."""
+
+    symbol: str
+    base: str
+    quote: str
+    min_funds: float = 0.0
+    base_min_size: float = 0.0
+    price_increment: float = 0.0
+    base_increment: float = 0.0
+    enabled: bool = True
+    last_price: float = 0.0
+    best_bid: float = 0.0
+    best_ask: float = 0.0
+    volume_24h_usd: float = 0.0
+
+    @property
+    def mid_price(self) -> float:
+        if self.best_bid > 0 and self.best_ask > 0:
+            return 0.5 * (self.best_bid + self.best_ask)
+        return self.last_price
+
+    @property
+    def spread_bps(self) -> float:
+        mid = self.mid_price
+        if mid <= 0 or self.best_bid <= 0 or self.best_ask <= 0:
+            return float("inf")
+        return (self.best_ask - self.best_bid) / mid * 10_000.0
+
+
+@dataclass
+class DexPool:
+    """A liquidity pool observed on a DEX, with its reserves.
+
+    ``reserve_base``/``reserve_quote`` are the token balances reported by the
+    data feed and are what the conservation function of Eq. (1) is evaluated
+    against.  ``liquidity_usd`` is the feed's own TVL figure and is used only
+    for filtering, never for pricing.
+    """
+
+    pair_address: str
+    chain_id: str
+    dex_id: str
+    labels: tuple[str, ...]
+    base_symbol: str
+    base_address: str
+    quote_symbol: str
+    quote_address: str
+    price_native: float
+    price_usd: float
+    reserve_base: float
+    reserve_quote: float
+    liquidity_usd: float
+    volume_24h_usd: float
+    txns_24h: int
+    created_at_ms: int
+    fee: float = 0.003
+    amm_model: AmmModel = AmmModel.CPMM
+    concentration: float = 1.0
+    reserve_source: str = "reported"
+    """``reported`` when the feed's reserves price the pool exactly,
+    ``synthetic`` when balanced reserves were derived from TVL instead."""
+    reserve_error: float = 0.0
+    """Relative disagreement between the reserve ratio and the quoted price."""
+    fetched_at: float = field(default_factory=time.time)
+
+    @property
+    def version_label(self) -> str:
+        if self.labels:
+            return self.labels[0].lower()
+        return "v3?" if self.amm_model is AmmModel.CONCENTRATED else "v2"
+
+    @property
+    def is_concentrated(self) -> bool:
+        return self.amm_model is AmmModel.CONCENTRATED
+
+    @property
+    def age_days(self) -> float:
+        if not self.created_at_ms:
+            return 0.0
+        return max(0.0, (time.time() * 1000.0 - self.created_at_ms) / 86_400_000.0)
+
+    @property
+    def turnover(self) -> float:
+        """24h volume divided by TVL.
+
+        A proxy for how contested a pool is.  Section 4 argues that pools
+        wired into DEX aggregators are continuously re-priced by routed flow
+        and therefore present fewer arbitrage opportunities, while isolated
+        pools let deviations persist.  High turnover indicates the former.
+        """
+        if self.liquidity_usd <= 0:
+            return 0.0
+        return self.volume_24h_usd / self.liquidity_usd
+
+    def to_pool(self) -> Pool:
+        """Project onto the pricing model of :mod:`arbsim.core.amm`.
+
+        Reserves are guaranteed by the parser to price the pool consistently,
+        so ``spot_price(pool)`` always reproduces the venue's quoted price.
+        Concentrated pools are priced through a synthetic balanced pool of
+        the same TVL, which understates their depth near spot and therefore
+        overstates slippage -- deliberately conservative.
+        """
+        return Pool(
+            reserve_base=self.reserve_base,
+            reserve_quote=self.reserve_quote,
+            fee=self.fee,
+            model=AmmModel.CPMM,
+            concentration=self.concentration,
+        )
+
+    @property
+    def identifier(self) -> str:
+        return f"{self.chain_id}:{self.dex_id}:{self.pair_address[:10]}"
+
+    def as_dict(self) -> dict:
+        return {
+            "pair_address": self.pair_address,
+            "chain": self.chain_id,
+            "dex": self.dex_id,
+            "labels": list(self.labels),
+            "pair": f"{self.base_symbol}/{self.quote_symbol}",
+            "price_usd": self.price_usd,
+            "liquidity_usd": round(self.liquidity_usd, 2),
+            "volume_24h_usd": round(self.volume_24h_usd, 2),
+            "turnover": round(self.turnover, 4),
+            "age_days": round(self.age_days, 1),
+            "fee_bps": round(self.fee * 10_000, 2),
+            "amm_model": self.amm_model.value,
+            "concentrated": self.is_concentrated,
+            "reserve_source": self.reserve_source,
+            "reserve_error": round(self.reserve_error, 5),
+        }
+
+
+@dataclass
+class Route:
+    """One tradeable arbitrage configuration.
+
+    A route binds a DEX pool to the CEX leg(s) that balance it:
+
+    * two-point -- the pool's quote token is a stablecoin and the base token
+      has a direct ``BASE-USDT`` listing, so one limit order balances the
+      swap;
+    * triangular -- the pool is quoted in a volatile asset (WETH, SOL, ...),
+      so the pool's pair is mimicked with ``BASE-USDT`` and ``QUOTE-USDT``,
+      exactly as the paper mimics DFI-SOL.
+    """
+
+    token_symbol: str
+    strategy: Strategy
+    pool: DexPool
+    cex_symbol: str
+    bridge_symbol: str = ""
+    needs_stable_conversion: bool = False
+    chain_token: ChainToken | None = None
+    gas_usd: float = 0.0
+    notes: tuple[str, ...] = ()
+
+    @property
+    def route_id(self) -> str:
+        suffix = f"+{self.bridge_symbol}" if self.bridge_symbol else ""
+        return (
+            f"{self.token_symbol}|{self.strategy.value}|"
+            f"{self.pool.identifier}|{self.cex_symbol}{suffix}"
+        )
+
+    @property
+    def cex_symbols(self) -> tuple[str, ...]:
+        """Every CEX market this route must poll."""
+        if self.strategy is Strategy.TRIANGULAR and self.bridge_symbol:
+            return (self.cex_symbol, self.bridge_symbol)
+        return (self.cex_symbol,)
+
+    @property
+    def is_withdrawable(self) -> bool:
+        """Whether the base token can actually be rotated to this chain.
+
+        A route whose token cannot be withdrawn from, or deposited to, the
+        CEX on the pool's chain can never rebalance its inventory, so the
+        strategy is not implementable however attractive the spread looks.
+        """
+        token = self.chain_token
+        if token is None:
+            return False
+        return token.withdrawal_enabled and token.deposit_enabled
+
+    def as_dict(self) -> dict:
+        return {
+            "route_id": self.route_id,
+            "token": self.token_symbol,
+            "strategy": self.strategy.value,
+            "cex_symbol": self.cex_symbol,
+            "bridge_symbol": self.bridge_symbol,
+            "needs_stable_conversion": self.needs_stable_conversion,
+            "gas_usd": round(self.gas_usd, 6),
+            "withdrawable": self.is_withdrawable,
+            "withdrawal_fee_token": (
+                self.chain_token.withdrawal_fee if self.chain_token else None
+            ),
+            "notes": list(self.notes),
+            "pool": self.pool.as_dict(),
+        }

@@ -1,0 +1,6 @@
+out/
+data/cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage

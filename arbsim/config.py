@@ -1,0 +1,393 @@
+"""Configuration: defaults, YAML loading and CLI overrides.
+
+Every knob the paper treats as a design decision -- the spread ``rho``, the
+maximum trade volume, the deviation threshold that triggers a requote, the
+fee schedule -- is exposed here rather than hard-coded, because the paper's
+central finding is that those choices are what decide whether a given
+environment is profitable at all.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field, fields, is_dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+# Quote assets that are treated as US dollar equivalents on a DEX.  A pool
+# quoted in one of these supports a two-point route; anything else needs the
+# triangular construction.
+STABLE_SYMBOLS: frozenset[str] = frozenset(
+    {
+        "USDT",
+        "USDC",
+        "DAI",
+        "BUSD",
+        "TUSD",
+        "FDUSD",
+        "USDE",
+        "USDD",
+        "PYUSD",
+        "USDP",
+        "LUSD",
+        "USDB",
+        "SUSD",
+        "USDBC",
+        "AXLUSDC",
+        "USDT0",
+        "USD1",
+    }
+)
+
+# Wrapped natives normalised to the ticker KuCoin lists them under, so that
+# a WETH-quoted pool resolves its bridge leg to the ETH-USDT market.
+WRAPPED_NATIVE_MAP: dict[str, str] = {
+    "WETH": "ETH",
+    "WBNB": "BNB",
+    "WMATIC": "MATIC",
+    "WPOL": "POL",
+    "WSOL": "SOL",
+    "WBTC": "BTC",
+    "WAVAX": "AVAX",
+    "WFTM": "FTM",
+    "WSEI": "SEI",
+    "WCRO": "CRO",
+    "WCELO": "CELO",
+    "WKAVA": "KAVA",
+    "WTON": "TON",
+    "WS": "S",
+    "WHYPE": "HYPE",
+    "WBERA": "BERA",
+    "WAPT": "APT",
+    "WSUI": "SUI",
+    "CBBTC": "BTC",
+    "WEETH": "ETH",
+    "WSTETH": "ETH",
+}
+
+# KuCoin chain identifier -> DexScreener chain identifier.
+CHAIN_ID_MAP: dict[str, str] = {
+    "eth": "ethereum",
+    "erc20": "ethereum",
+    "bsc": "bsc",
+    "bep20": "bsc",
+    "matic": "polygon",
+    "polygon": "polygon",
+    "arbitrum": "arbitrum",
+    "arbitrum_one": "arbitrum",
+    "optimism": "optimism",
+    "base": "base",
+    "avaxc": "avalanche",
+    "avax_cchain": "avalanche",
+    "sol": "solana",
+    "seievm": "sei",
+    "sei": "sei",
+    "sui": "sui",
+    "aptos": "aptos",
+    "ton": "ton",
+    "ton2": "ton",
+    "trx": "tron",
+    "trc20": "tron",
+    "linea": "linea",
+    "scroll": "scroll",
+    "zksync2": "zksync",
+    "zksync": "zksync",
+    "blast": "blast",
+    "mantle": "mantle",
+    "celo": "celo",
+    "ftm": "fantom",
+    "sonic": "sonic",
+    "cronos": "cronos",
+    "hype": "hyperliquid",
+    "bera": "berachain",
+    "unichain": "unichain",
+    "abstract": "abstract",
+    "world": "worldchain",
+    "kava": "kava",
+    "etherlink": "etherlink",
+    "gravity": "gravity",
+    "taiko": "taiko",
+    "mode": "mode",
+}
+
+
+@dataclass
+class CapitalConfig:
+    """Capital deployed and how a trade may be sized against it."""
+
+    total_usd: float = 1_000.0
+    """Total simulated capital. Overridable at runtime with ``--capital``."""
+
+    max_trade_usd: float = 0.0
+    """Absolute cap on one trade (``max_vol``). 0 derives it from the split."""
+
+    max_trade_fraction: float = 0.30
+    """Cap on one trade as a fraction of capital when ``max_trade_usd`` is 0."""
+
+    min_trade_usd: float = 10.0
+    """``min_vol``: below this no quote is placed (Section 3.2, step 1)."""
+
+    cex_share: float = 0.5
+    """Fraction of capital held at the CEX; the remainder sits on-chain."""
+
+    def resolved_max_trade_usd(self) -> float:
+        if self.max_trade_usd > 0:
+            return self.max_trade_usd
+        return self.total_usd * self.max_trade_fraction
+
+
+@dataclass
+class FeeConfig:
+    """Trading fee schedule."""
+
+    cex_maker_fee: float = 0.001
+    """KuCoin VIP0 maker fee before discounts."""
+
+    cex_taker_fee: float = 0.001
+    """KuCoin VIP0 taker fee before discounts."""
+
+    holds_kcs: bool = True
+    """Whether the 20% KCS fee discount applies (Section 3.1)."""
+
+    kcs_discount: float = 0.20
+
+    stable_conversion_fee: float = 0.0001
+    """Cost of a USDC/USDT conversion at the CEX (SEI deployment, note 18)."""
+
+    dex_fee_overrides: dict[str, float] = field(default_factory=dict)
+    gas_overrides: dict[str, float] = field(default_factory=dict)
+
+    wrapping_fee_rate: float = 0.0025
+    """Bridge/wrapping variable fee; the paper's DeFiChain provider charged 25 bps."""
+
+    wrapping_fixed_usd: float = 0.50
+    """Fixed destination-chain fee charged by the bridge."""
+
+
+@dataclass
+class StrategyConfig:
+    """Quoting and monitoring parameters (Section 3.2)."""
+
+    spread_bps: float = 120.0
+    """``rho``: the configured cross-exchange spread on each side."""
+
+    auto_spread: bool = True
+    """Derive ``rho`` per route from its break-even cost plus a target margin.
+
+    The paper uses one hand-tuned ``rho`` per deployment (120 bps on
+    DeFiChain, 75 bps on SEI) chosen from that environment's cost structure.
+    Scanning hundreds of routes with heterogeneous fees and gas makes a
+    single constant meaningless, so by default each route gets its own
+    ``rho = breakeven + target_margin_bps``, floored at ``min_spread_bps``.
+    Set false to force ``spread_bps`` everywhere.
+    """
+
+    target_margin_bps: float = 30.0
+    """Margin above break-even when ``auto_spread`` is on."""
+
+    min_spread_bps: float = 20.0
+    max_spread_bps: float = 1_000.0
+
+    deviation_threshold_bps: float = 5.0
+    """Requote trigger for steps 3b/3c (Eq. 30, 31)."""
+
+    max_reference_divergence: float = 0.02
+    """How far the reconstructed DEX price may sit from the feed's own.
+
+    A route's reference price is rebuilt as ``pool spot x bridge price``.
+    The data feed independently publishes a USD price for the same token, so
+    the two must agree.  When they do not, either the pool snapshot, the
+    bridge quote, or the pair's orientation is wrong -- and the difference
+    would be read as an arbitrage gap that does not exist.  Routes failing
+    this check are skipped for the cycle rather than traded.
+    """
+
+    max_tradeable_edge_bps: float = 1_000.0
+    """Largest cross-exchange gap treated as real rather than as bad data.
+
+    The paper's most profitable single trade realised 1,070 bps against an
+    average of 154 bps, so gaps of a few hundred basis points genuinely
+    occur on mid-cap pairs.  An apparent 40% gap on a token quoted on both
+    venues does not: it is a stale or mispriced pool snapshot.  Trading it
+    would manufacture profit from a feed artefact, so such edges are counted
+    and reported but never executed.
+    """
+
+    max_pool_age_seconds: float = 120.0
+    """Refuse to trade a pool snapshot older than this.
+
+    The reference cross-check compares two numbers from the same snapshot, so
+    it cannot detect a snapshot that is merely *old* -- both halves go stale
+    together and still agree.  When a refresh fails the previous snapshot is
+    retained deliberately (a flipped pair would be worse), so age is the only
+    signal that the price may no longer be live.  Section 2.3 is precisely
+    about what outdated reserves do to a quote.
+    """
+
+    require_reference_move: bool = True
+    """Refuse to re-trade a route until its DEX reference price has moved.
+
+    A real arbitrage trade moves the pool it trades against, so the same gap
+    cannot be captured twice at the same price.  A public feed lags, so
+    without this guard a stale quote would be banked once per cycle for as
+    long as the staleness persisted.
+    """
+
+    max_dex_slippage: float = 0.005
+    """Cap on DEX price impact; bounds sandwich-attack incentive (Section 2.3)."""
+
+    max_cex_slippage: float = 0.005
+    """Cap on order book slippage for the balancing market order."""
+
+    autorebalance: bool = True
+    """Reduce the spread on one side when inventory runs low (Section 2.2)."""
+
+    autorebalance_bps: float = 30.0
+    """Spread reduction applied when autorebalancing, as on the SEI system."""
+
+    inventory_low_fraction: float = 0.25
+    """Inventory below this fraction of its target triggers autorebalancing."""
+
+    enable_two_point: bool = True
+    enable_triangular: bool = True
+
+
+@dataclass
+class FilterConfig:
+    """Pool and market selection criteria (Section 4)."""
+
+    min_pool_liquidity_usd: float = 250_000.0
+    """Minimum TVL. The paper's smallest deployment ran against ~$1m."""
+
+    min_pool_volume_24h_usd: float = 25_000.0
+    """Pools with no flow cannot be exited and are often abandoned."""
+
+    max_pool_turnover: float = 25.0
+    """Volume/TVL ceiling: very high turnover implies aggregator-routed flow
+    and heavy arbitrage competition, which compresses spreads (Section 4)."""
+
+    min_pool_age_days: float = 14.0
+    """Excludes freshly deployed pools, where reserves are unstable."""
+
+    min_cex_volume_24h_usd: float = 50_000.0
+    max_cex_spread_bps: float = 200.0
+
+    max_price_divergence: float = 0.35
+    """Reject a pool whose USD price differs from the CEX by more than this.
+
+    A genuine arbitrage gap is a few percent at most, so a larger gap means
+    the pool holds a different asset than the CEX listing, the feed is stale,
+    or liquidity is too thin for the quoted price to mean anything.  Address
+    matching already removes most impostors; this catches the rest.
+    """
+
+    max_gas_fraction_of_trade: float = 0.02
+    """Skip chains whose per-swap gas exceeds this share of a max-size trade.
+
+    Gas is a fixed cost, so whether a chain is usable depends entirely on the
+    trade size the capital base supports -- the paper's observation that a
+    low ``x`` on Ethereum is unprofitable at any spread.  Expressing the
+    limit as a fraction makes the filter scale with ``capital.total_usd``
+    instead of silently excluding expensive chains at every capital level.
+    At the default $1,000 capital (max trade $300) this admits gas up to $6.
+    """
+
+    max_gas_usd: float = 25.00
+    """Absolute per-swap gas ceiling, applied on top of the fraction rule."""
+
+    allowed_chains: tuple[str, ...] = ()
+    """Empty means every chain that survives the gas filter."""
+
+    blocked_chains: tuple[str, ...] = ()
+
+    include_concentrated: bool = True
+    """Include V3/V4 pools, priced conservatively (see ``Pool.concentration``)."""
+
+    concentration_factor: float = 1.0
+    """Depth uplift applied to concentrated pools. 1.0 = no uplift."""
+
+    require_withdrawable: bool = True
+    """Require that the token can be moved between CEX and chain."""
+
+    max_pools_per_token: int = 3
+    """Keep only the deepest pools per token to bound the polling budget."""
+
+    max_routes: int = 400
+    """Hard ceiling on routes carried into simulation."""
+
+
+@dataclass
+class RuntimeConfig:
+    """Polling cadence, concurrency and run length."""
+
+    duration_seconds: float = 900.0
+    """Length of the live simulation. 0 runs until interrupted."""
+
+    poll_interval_seconds: float = 6.0
+    """Seconds between monitoring cycles (Fig. 2, step 3)."""
+
+    orderbook_depth: int = 100
+    """20 or 100; 100 gives a far better slippage estimate."""
+
+    max_concurrent_requests: int = 8
+    kucoin_rate_limit_per_second: float = 12.0
+    dexscreener_rate_limit_per_second: float = 4.0
+    request_timeout_seconds: float = 20.0
+    max_retries: int = 3
+    cache_dir: str = "data/cache"
+    cache_ttl_seconds: float = 3_600.0
+    output_dir: str = "out"
+    seed: int = 7
+
+
+@dataclass
+class Config:
+    """Root configuration object."""
+
+    capital: CapitalConfig = field(default_factory=CapitalConfig)
+    fees: FeeConfig = field(default_factory=FeeConfig)
+    strategy: StrategyConfig = field(default_factory=StrategyConfig)
+    filters: FilterConfig = field(default_factory=FilterConfig)
+    runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
+
+    @classmethod
+    def load(cls, path: str | Path | None = None) -> Config:
+        """Load configuration, overlaying ``path`` onto the defaults."""
+        config = cls()
+        if path is None:
+            return config
+        file_path = Path(path)
+        if not file_path.exists():
+            raise FileNotFoundError(f"config file not found: {file_path}")
+        raw = yaml.safe_load(file_path.read_text(encoding="utf-8")) or {}
+        config.apply(raw)
+        return config
+
+    def apply(self, overrides: dict[str, Any]) -> Config:
+        """Overlay a nested dict of overrides in place."""
+        for section_name, values in (overrides or {}).items():
+            if not hasattr(self, section_name):
+                raise ValueError(f"unknown config section: {section_name!r}")
+            section = getattr(self, section_name)
+            if not is_dataclass(section) or not isinstance(values, dict):
+                setattr(self, section_name, values)
+                continue
+            valid = {f.name for f in fields(section)}
+            for key, value in values.items():
+                if key not in valid:
+                    raise ValueError(
+                        f"unknown config key: {section_name}.{key!r}"
+                    )
+                current = getattr(section, key)
+                if isinstance(current, tuple) and isinstance(value, list):
+                    value = tuple(value)
+                setattr(section, key, value)
+        return self
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+    def to_json(self, indent: int = 2) -> str:
+        return json.dumps(self.as_dict(), indent=indent, default=str)

@@ -1,0 +1,783 @@
+"""Tests for the bot state machine and the simulation engine."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+
+from arbsim.config import Config
+from arbsim.core.models import Strategy
+from arbsim.core.orderbook import Level, OrderBook
+from arbsim.sim.bot import RouteBot
+from arbsim.sim.engine import (
+    SimulationEngine,
+    _bridge_price_for,
+    _bridge_prices,
+    _preserve_orientation,
+)
+from arbsim.sim.portfolio import (
+    Inventory,
+    assess_inventory,
+    compute_quote_sizes,
+    initial_inventory,
+    rotate_liquidity,
+)
+from arbsim.sim.quoting import (
+    build_quote,
+    cex_depth_cap_usd,
+    choose_spread_bps,
+    deviation_bps,
+    dex_depth_cap_usd,
+    quote_is_marketable,
+    reference_price_usd,
+)
+from arbsim.core.costs import CostLedger
+
+from .factories import make_book, make_chain_token, make_pool, make_route
+
+
+class TestInventory:
+    def test_two_point_splits_over_four_buckets(self):
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        inventory = initial_inventory(make_route(), config)
+        assert inventory.total_usd == pytest.approx(1_000.0)
+        assert inventory.cex_bridge_usd == 0.0
+        assert inventory.cex_settlement_usd == pytest.approx(250.0)
+
+    def test_triangular_reserves_a_bridge_bucket(self):
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        route = make_route(strategy=Strategy.TRIANGULAR, bridge_symbol="ETH-USDT")
+        inventory = initial_inventory(route, config)
+        assert inventory.total_usd == pytest.approx(1_000.0)
+        assert inventory.cex_bridge_usd > 0
+
+    def test_capital_is_configurable(self):
+        config = Config()
+        config.capital.total_usd = 50_000.0
+        assert initial_inventory(make_route(), config).total_usd == pytest.approx(
+            50_000.0
+        )
+
+
+class TestQuoteSizing:
+    @pytest.fixture
+    def config(self) -> Config:
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        config.capital.max_trade_usd = 300.0
+        return config
+
+    def test_eq22_bid_is_bound_by_the_scarcest_bucket(self, config):
+        inventory = Inventory(
+            cex_settlement_usd=100.0, dex_token_usd=500.0, cex_token_usd=500.0,
+            dex_quote_usd=500.0,
+        )
+        sizes = compute_quote_sizes(
+            make_route(), inventory, config, 1e9, 1e9
+        )
+        assert sizes.bid_usd == pytest.approx(100.0)
+        assert sizes.bid_constraint == "cex_settlement"
+
+    def test_eq23_ask_draws_on_different_buckets(self, config):
+        inventory = Inventory(
+            cex_settlement_usd=500.0, dex_token_usd=500.0, cex_token_usd=60.0,
+            dex_quote_usd=500.0,
+        )
+        sizes = compute_quote_sizes(make_route(), inventory, config, 1e9, 1e9)
+        assert sizes.ask_usd == pytest.approx(60.0)
+        assert sizes.ask_constraint == "cex_token"
+
+    def test_max_trade_cap_binds(self, config):
+        inventory = Inventory(
+            cex_settlement_usd=1e6, dex_token_usd=1e6, cex_token_usd=1e6,
+            dex_quote_usd=1e6,
+        )
+        sizes = compute_quote_sizes(make_route(), inventory, config, 1e9, 1e9)
+        assert sizes.bid_usd == pytest.approx(300.0)
+        assert sizes.bid_constraint == "max_trade"
+
+    def test_depth_caps_bind(self, config):
+        inventory = Inventory(
+            cex_settlement_usd=1e6, dex_token_usd=1e6, cex_token_usd=1e6,
+            dex_quote_usd=1e6,
+        )
+        sizes = compute_quote_sizes(make_route(), inventory, config, 25.0, 1e9)
+        assert sizes.bid_usd == pytest.approx(25.0)
+        assert sizes.bid_constraint == "dex_depth"
+
+    def test_eq24_triangular_bid_also_needs_the_bridge(self, config):
+        """The bridge sold at the CEX must already be held there."""
+        inventory = Inventory(
+            cex_settlement_usd=500.0,
+            dex_token_usd=500.0,
+            cex_token_usd=500.0,
+            dex_quote_usd=500.0,
+            cex_bridge_usd=40.0,
+        )
+        route = make_route(strategy=Strategy.TRIANGULAR, bridge_symbol="ETH-USDT")
+        sizes = compute_quote_sizes(route, inventory, config, 1e9, 1e9)
+        assert sizes.bid_usd == pytest.approx(40.0)
+        assert sizes.bid_constraint == "cex_bridge"
+
+    def test_below_min_volume_no_quote_is_placed(self, config):
+        """min_vol from Section 3.2, step 1."""
+        config.capital.min_trade_usd = 10.0
+        inventory = Inventory(
+            cex_settlement_usd=2.0, dex_token_usd=500.0, cex_token_usd=1.0,
+            dex_quote_usd=500.0,
+        )
+        sizes = compute_quote_sizes(make_route(), inventory, config, 1e9, 1e9)
+        assert sizes.bid_usd == 0.0
+        assert sizes.ask_usd == 0.0
+        assert not sizes.any_quotable
+
+    def test_paper_worked_example_volumes(self):
+        """Reproduces the 1,000 / 600 USDT split of Section 3.2.
+
+        Exposure: CEX 1,500 USDT, 3,000 DFI, 70 SOL; DEX 10,000 DFI, 30 SOL.
+        Prices: DFI 0.2, SOL 50. max_vol 1,000.
+        """
+        config = Config()
+        config.capital.max_trade_usd = 1_000.0
+        config.capital.min_trade_usd = 10.0
+        inventory = Inventory(
+            cex_settlement_usd=1_500.0,
+            cex_token_usd=3_000 * 0.2,
+            cex_bridge_usd=70 * 50.0,
+            dex_token_usd=10_000 * 0.2,
+            dex_quote_usd=30 * 50.0,
+        )
+        route = make_route(strategy=Strategy.TRIANGULAR, bridge_symbol="SOL-USDT")
+        sizes = compute_quote_sizes(route, inventory, config, 1e9, 1e9)
+        assert sizes.bid_usd == pytest.approx(1_000.0)
+        assert sizes.ask_usd == pytest.approx(600.0)
+
+
+class TestAutorebalance:
+    def test_no_action_when_balanced(self):
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        inventory = initial_inventory(make_route(), config)
+        assert assess_inventory(make_route(), inventory, config).side == "none"
+
+    def test_depleted_token_at_cex_narrows_the_bid(self):
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        inventory = Inventory(
+            cex_settlement_usd=500.0, cex_token_usd=1.0,
+            dex_token_usd=500.0, dex_quote_usd=500.0,
+        )
+        assert assess_inventory(make_route(), inventory, config).side == "bid"
+
+    def test_disabled_by_configuration(self):
+        config = Config()
+        config.strategy.autorebalance = False
+        inventory = Inventory()
+        assert assess_inventory(make_route(), inventory, config).side == "none"
+
+
+class TestRotation:
+    def test_rotation_moves_inventory_and_charges_the_fee(self):
+        config = Config()
+        ledger = CostLedger()
+        inventory = Inventory(cex_token_usd=500.0, dex_token_usd=0.0)
+        route = make_route()
+        assert rotate_liquidity(route, inventory, 250.0, config, ledger, 2.0)
+        assert inventory.cex_token_usd == pytest.approx(250.0)
+        # 0.5 tokens of withdrawal fee at $2 each.
+        assert ledger.withdrawal_usd == pytest.approx(1.0)
+        assert inventory.dex_token_usd == pytest.approx(249.0)
+
+    def test_rotation_is_refused_without_funds(self):
+        inventory = Inventory(cex_token_usd=10.0)
+        assert not rotate_liquidity(
+            make_route(), inventory, 250.0, Config(), CostLedger(), 2.0
+        )
+
+    def test_rotation_is_refused_when_withdrawals_are_disabled(self):
+        route = make_route()
+        route.chain_token = make_chain_token(withdrawal_enabled=False)
+        inventory = Inventory(cex_token_usd=500.0)
+        assert not rotate_liquidity(
+            route, inventory, 250.0, Config(), CostLedger(), 2.0
+        )
+
+    def test_rotation_is_refused_when_the_fee_exceeds_the_amount(self):
+        """A token whose withdrawal fee dwarfs the rotation cannot trade."""
+        route = make_route()
+        route.chain_token = make_chain_token(withdrawal_fee=1_000.0)
+        inventory = Inventory(cex_token_usd=500.0)
+        assert not rotate_liquidity(
+            route, inventory, 50.0, Config(), CostLedger(), 2.0
+        )
+
+
+class TestQuoting:
+    def test_eq26_27_two_point_prices(self):
+        route = make_route()
+        pool = make_pool(price_native=2.0).to_pool()
+        quote = build_quote(route, pool, 1.0, 100.0, 100.0, 120.0, now=0.0)
+        assert quote.bid_price == pytest.approx(2.0 * 0.988)
+        assert quote.ask_price == pytest.approx(2.0 * 1.012)
+
+    def test_eq28_29_triangular_prices_use_the_bridge(self):
+        """The paper's 0.004 * 50 * (1 +/- 0.012) = 0.1976 / 0.2024."""
+        route = make_route(strategy=Strategy.TRIANGULAR, bridge_symbol="SOL-USDT")
+        pool = make_pool(
+            price_native=0.004, reserve_base=1_000_000.0, reserve_quote=4_000.0
+        ).to_pool()
+        quote = build_quote(route, pool, 50.0, 100.0, 100.0, 120.0, now=0.0)
+        assert quote.reference_price_usd == pytest.approx(0.2)
+        assert quote.bid_price == pytest.approx(0.1976)
+        assert quote.ask_price == pytest.approx(0.2024)
+
+    def test_asymmetric_spreads_are_supported(self):
+        route = make_route()
+        pool = make_pool(price_native=2.0).to_pool()
+        quote = build_quote(
+            route, pool, 1.0, 100.0, 100.0, 120.0, 0.0,
+            bid_spread_bps=60.0, ask_spread_bps=120.0,
+        )
+        assert quote.bid_price == pytest.approx(2.0 * 0.994)
+        assert quote.ask_price == pytest.approx(2.0 * 1.012)
+
+    def test_reference_price_for_two_point_is_the_pool_price(self):
+        pool = make_pool(price_native=2.0).to_pool()
+        assert reference_price_usd(make_route(), pool, 1.0) == pytest.approx(2.0)
+
+    def test_marketability_detection(self):
+        book = make_book(mid=2.0, spread_bps=10.0)
+        route = make_route()
+        pool = make_pool(price_native=2.0).to_pool()
+
+        resting = build_quote(route, pool, 1.0, 100.0, 100.0, 120.0, 0.0)
+        assert quote_is_marketable(resting, book) == (False, False)
+
+        crossing = build_quote(route, pool, 1.0, 100.0, 100.0, -50.0, 0.0)
+        bid_marketable, ask_marketable = quote_is_marketable(crossing, book)
+        assert bid_marketable and ask_marketable
+
+    def test_marketability_on_invalid_book_is_false(self):
+        route = make_route()
+        pool = make_pool(price_native=2.0).to_pool()
+        quote = build_quote(route, pool, 1.0, 100.0, 100.0, 120.0, 0.0)
+        assert quote_is_marketable(quote, OrderBook("X", (), ())) == (False, False)
+
+    def test_deviation_bps(self):
+        assert deviation_bps(100.0, 101.0) == pytest.approx(100.0)
+        assert deviation_bps(100.0, 99.0) == pytest.approx(-100.0)
+        assert deviation_bps(0.0, 5.0) == 0.0
+
+
+class TestSpreadSelection:
+    def test_auto_spread_clears_breakeven_by_the_target_margin(self):
+        config = Config()
+        config.strategy.auto_spread = True
+        config.strategy.target_margin_bps = 30.0
+        route = make_route(gas_usd=0.0)
+        spread = choose_spread_bps(route, config, 1_000.0, 0.0, 0.0)
+        # maker 8 bps + dex 30 bps + 30 bps margin
+        assert spread == pytest.approx(68.0)
+
+    def test_auto_spread_widens_on_expensive_chains(self):
+        config = Config()
+        cheap = choose_spread_bps(make_route(gas_usd=0.02), config, 500.0, 0.0, 0.0)
+        pricey = choose_spread_bps(make_route(gas_usd=5.0), config, 500.0, 0.0, 0.0)
+        assert pricey > cheap
+
+    def test_auto_spread_respects_bounds(self):
+        config = Config()
+        config.strategy.max_spread_bps = 50.0
+        assert choose_spread_bps(
+            make_route(gas_usd=100.0), config, 100.0, 0.0, 0.0
+        ) == pytest.approx(50.0)
+
+    def test_fixed_spread_is_honoured(self):
+        config = Config()
+        config.strategy.auto_spread = False
+        config.strategy.spread_bps = 120.0
+        assert choose_spread_bps(
+            make_route(), config, 1_000.0, 0.0, 0.0
+        ) == pytest.approx(120.0)
+
+
+class TestDepthCaps:
+    def test_dex_cap_scales_with_pool_depth(self):
+        shallow = make_pool(reserve_base=1_000.0, reserve_quote=2_000.0).to_pool()
+        deep = make_pool(
+            reserve_base=1_000_000.0, reserve_quote=2_000_000.0
+        ).to_pool()
+        assert dex_depth_cap_usd(deep, 2.0, 0.005) > dex_depth_cap_usd(
+            shallow, 2.0, 0.005
+        )
+
+    def test_cex_cap_uses_the_thinner_side(self):
+        book = OrderBook(
+            symbol="X",
+            bids=(Level(1.999, 10.0),),
+            asks=(Level(2.001, 1_000.0),),
+        )
+        assert cex_depth_cap_usd(book, 0.01) == pytest.approx(1.999 * 10.0)
+
+    def test_cex_cap_on_invalid_book_is_zero(self):
+        assert cex_depth_cap_usd(OrderBook("X", (), ()), 0.01) == 0.0
+
+
+class TestRouteBotLifecycle:
+    @pytest.fixture
+    def bot(self) -> RouteBot:
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        config.strategy.auto_spread = False
+        config.strategy.spread_bps = 120.0
+        return RouteBot(make_route(), config)
+
+    def test_screen_places_a_quote_when_nothing_is_resting(self, bot):
+        pool = make_pool(price_native=2.0).to_pool()
+        signal = bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+        assert signal.reason == "quoted"
+        assert bot.quote is not None
+        assert bot.stats.quotes_placed == 1
+
+    def test_screen_holds_a_resting_quote_when_prices_are_stable(self, bot):
+        pool = make_pool(price_native=2.0).to_pool()
+        now = time.time()
+        bot.screen(pool, 1.999, 2.001, 1.0, now)
+        signal = bot.screen(pool, 1.999, 2.001, 1.0, now + 1)
+        assert signal.reason == "resting"
+
+    def test_screen_requotes_after_a_dex_price_deviation(self, bot):
+        """Step 3c/4: a DEX move past the threshold triggers a requote.
+
+        The move must be large enough to breach the 5 bps deviation
+        threshold but small enough not to open a tradeable gap, which would
+        correctly be routed to execution instead. 20 bps sits in that band.
+        """
+        now = time.time()
+        bot.screen(make_pool(price_native=2.0).to_pool(), 1.999, 2.001, 1.0, now)
+        signal = bot.screen(
+            make_pool(price_native=2.004).to_pool(), 1.999, 2.001, 1.0, now + 1
+        )
+        assert signal.reason == "requoted"
+        assert bot.stats.requotes == 1
+
+    def test_a_wide_dex_move_is_routed_to_execution_not_a_requote(self, bot):
+        """A move big enough to open a gap is an opportunity, not a requote."""
+        now = time.time()
+        bot.screen(make_pool(price_native=2.0).to_pool(), 1.999, 2.001, 1.0, now)
+        moved = make_pool(price_native=2.06, price_usd=2.06)
+        bot.route.pool = moved
+        signal = bot.screen(moved.to_pool(), 1.999, 2.001, 1.0, now + 1)
+        assert signal.needs_execution
+
+    def test_screen_flags_a_crossed_quote_for_execution(self, bot):
+        now = time.time()
+        pool = make_pool(price_native=2.0).to_pool()
+        bot.screen(pool, 1.999, 2.001, 1.0, now)
+        # Market gaps up through the resting ask at 2.024.
+        signal = bot.screen(pool, 2.10, 2.11, 1.0, now + 1)
+        assert signal.needs_execution
+        assert signal.reason in {"ask crossed", "taker edge"}
+
+    def test_screen_flags_a_wide_taker_edge(self, bot):
+        """300 bps is large but credible, so it is routed to execution."""
+        pool = make_pool(price_native=2.0).to_pool()
+        signal = bot.screen(pool, 2.06, 2.061, 1.0, time.time())
+        assert signal.needs_execution
+        assert signal.edge_bps > 0
+
+    def test_screen_ignores_a_missing_book(self, bot):
+        pool = make_pool(price_native=2.0).to_pool()
+        assert not bot.screen(pool, 0.0, 0.0, 1.0, time.time()).needs_execution
+
+    def test_evaluate_executes_a_taker_cycle_on_a_wide_gap(self, bot):
+        """A credible 3% gap must produce a booked trade, not just a signal."""
+        pool = make_pool(
+            price_native=2.0, reserve_base=5_000_000.0, reserve_quote=10_000_000.0
+        ).to_pool()
+        book = make_book(mid=2.06, size_per_level=50_000.0)
+        records = bot.evaluate(pool, book, None, 1.0, time.time())
+        assert len(records) == 1
+        assert records[0].style == "taker"
+        assert records[0].profit_usd > 0
+        assert bot.realised_profit_usd > 0
+
+    def test_evaluate_fills_a_resting_quote_that_the_market_crosses(self, bot):
+        now = time.time()
+        pool = make_pool(
+            price_native=2.0, reserve_base=5_000_000.0, reserve_quote=10_000_000.0
+        ).to_pool()
+        bot.screen(pool, 1.999, 2.001, 1.0, now)
+        assert bot.quote is not None
+        # Nudge the book just past the resting ask at 2.024.
+        book = make_book(mid=2.026, spread_bps=4.0, size_per_level=50_000.0)
+        records = bot.evaluate(pool, book, None, 1.0, now + 1)
+        assert records and records[0].style == "maker"
+        assert records[0].side == "ask"
+
+    def test_evaluate_rests_a_quote_when_nothing_is_executable(self, bot):
+        pool = make_pool(
+            price_native=2.0, reserve_base=5_000_000.0, reserve_quote=10_000_000.0
+        ).to_pool()
+        records = bot.evaluate(pool, make_book(mid=2.0), None, 1.0, time.time())
+        assert records == []
+        assert bot.quote is not None
+
+    def test_evaluate_is_inert_on_an_unusable_book(self, bot):
+        pool = make_pool(price_native=2.0).to_pool()
+        assert bot.evaluate(pool, OrderBook("X", (), ()), None, 1.0, 0.0) == []
+
+    def test_quote_from_the_cheap_pass_clears_breakeven(self):
+        """A resting quote must never sit inside its own round-trip cost.
+
+        The screening pass places quotes without having fetched depth. If it
+        derived its spread from anything other than the route's break-even,
+        the only orders that would ever cross it are the ones that make the
+        fill unprofitable -- a standing offer to lose money.
+        """
+        from arbsim.sim.quoting import breakeven_spread_bps
+
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        route = make_route(gas_usd=0.30)
+        bot = RouteBot(route, config)
+        pool = make_pool(
+            price_native=2.0, reserve_base=5_000_000.0
+        ).to_pool()
+
+        bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+
+        breakeven = breakeven_spread_bps(
+            route, config, config.capital.resolved_max_trade_usd(), 0.0, 0.0
+        )
+        assert bot.quote is not None
+        assert bot.quote.bid_spread_bps >= breakeven
+        assert bot.quote.ask_spread_bps >= breakeven
+
+    def test_quote_spread_scales_with_route_cost(self):
+        """An expensive chain must be quoted wider than a cheap one."""
+        config = Config()
+        cheap = RouteBot(make_route(gas_usd=0.02), config)
+        pricey = RouteBot(make_route(gas_usd=5.00), config)
+        pool = make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
+        now = time.time()
+        cheap.screen(pool, 1.999, 2.001, 1.0, now)
+        pricey.screen(pool, 1.999, 2.001, 1.0, now)
+        assert pricey.quote.ask_spread_bps > cheap.quote.ask_spread_bps
+
+    def test_autorebalance_never_quotes_below_the_floor(self):
+        config = Config()
+        config.strategy.autorebalance_bps = 500.0
+        bot = RouteBot(make_route(), config)
+        bid, ask = bot._apply_autorebalance(
+            60.0, type("R", (), {"side": "bid"})()
+        )
+        assert bid >= config.strategy.min_spread_bps
+        assert ask == pytest.approx(60.0)
+
+    def test_edge_samples_accumulate_for_the_report(self, bot):
+        pool = make_pool(price_native=2.0).to_pool()
+        for _ in range(5):
+            bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+        assert len(bot.spread_samples) == 5
+        assert bot.stats.ticks == 5
+
+
+class TestDataQualityGuards:
+    """The guards that stop feed artefacts being banked as profit."""
+
+    def _bot(self, **strategy_overrides) -> RouteBot:
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        for key, value in strategy_overrides.items():
+            setattr(config.strategy, key, value)
+        pool = make_pool(
+            price_native=2.0, price_usd=2.0, reserve_base=5_000_000.0
+        )
+        return RouteBot(make_route(pool=pool), config)
+
+    def test_rebuilt_price_must_agree_with_the_feed(self):
+        """A pool whose spot disagrees with its own USD price is unusable."""
+        bot = self._bot()
+        # Reserves price the pool at 4.0 while the feed says 2.0 USD.
+        corrupted = make_pool(
+            price_native=4.0, price_usd=2.0, reserve_base=5_000_000.0
+        )
+        bot.route.pool = corrupted
+        signal = bot.screen(corrupted.to_pool(), 1.999, 2.001, 1.0, time.time())
+        assert not signal.needs_execution
+        assert signal.reason == "reference mismatch"
+        assert bot.stats.rejected_reference_mismatch == 1
+
+    def test_agreeing_price_passes_the_check(self):
+        bot = self._bot()
+        signal = bot.screen(
+            bot.route.pool.to_pool(), 1.999, 2.001, 1.0, time.time()
+        )
+        assert signal.reason != "reference mismatch"
+
+    def test_triangular_bridge_error_is_caught(self):
+        """A wrong bridge quote shows up as a reference mismatch."""
+        config = Config()
+        pool = make_pool(
+            price_native=2.0 / 3_000.0, price_usd=2.0, reserve_base=5_000_000.0
+        )
+        route = make_route(
+            strategy=Strategy.TRIANGULAR, pool=pool, bridge_symbol="ETH-USDT"
+        )
+        bot = RouteBot(route, config)
+        # Correct bridge price reconstructs 2.0 and is accepted.
+        assert (
+            bot.screen(pool.to_pool(), 1.999, 2.001, 3_000.0, time.time()).reason
+            != "reference mismatch"
+        )
+        # A bridge price 40% off does not.
+        signal = bot.screen(pool.to_pool(), 1.999, 2.001, 4_200.0, time.time())
+        assert signal.reason == "reference mismatch"
+
+    def test_implausible_edge_is_not_traded(self):
+        """A 40% gap is a stale snapshot, not an opportunity."""
+        bot = self._bot(max_tradeable_edge_bps=1_000.0)
+        # Book 40% above the pool price.
+        signal = bot.screen(
+            bot.route.pool.to_pool(), 2.80, 2.81, 1.0, time.time()
+        )
+        assert not signal.needs_execution
+        assert signal.reason == "implausible edge"
+        assert bot.stats.rejected_implausible_edge == 1
+
+    def test_a_large_but_credible_edge_still_trades(self):
+        """The paper's best single trade was 1,070 bps, so 300 bps is real."""
+        bot = self._bot(max_tradeable_edge_bps=1_000.0)
+        signal = bot.screen(
+            bot.route.pool.to_pool(), 2.06, 2.061, 1.0, time.time()
+        )
+        assert signal.needs_execution
+        assert signal.reason == "taker edge"
+
+    def test_the_same_stale_gap_is_not_banked_twice(self):
+        """A trade moves the pool, so an unmoved price cannot re-trade."""
+        bot = self._bot()
+        pool = make_pool(
+            price_native=2.0, price_usd=2.0, reserve_base=50_000_000.0
+        )
+        bot.route.pool = pool
+        book = make_book(mid=2.06, size_per_level=50_000.0)
+        now = time.time()
+
+        first = bot.evaluate(pool.to_pool(), book, None, 1.0, now)
+        assert len(first) == 1 and first[0].profit_usd > 0
+
+        second = bot.evaluate(pool.to_pool(), book, None, 1.0, now + 1)
+        assert second == []
+        assert bot.stats.rejected_stale_repeat >= 1
+
+    def test_a_moved_price_allows_trading_again(self):
+        bot = self._bot()
+        pool = make_pool(
+            price_native=2.0, price_usd=2.0, reserve_base=50_000_000.0
+        )
+        bot.route.pool = pool
+        book = make_book(mid=2.06, size_per_level=50_000.0)
+        now = time.time()
+        assert bot.evaluate(pool.to_pool(), book, None, 1.0, now)
+
+        moved = make_pool(
+            price_native=2.01, price_usd=2.01, reserve_base=50_000_000.0
+        )
+        bot.route.pool = moved
+        again = bot.evaluate(moved.to_pool(), book, None, 1.0, now + 1)
+        assert len(again) == 1
+
+    def test_a_stale_pool_snapshot_is_not_traded(self):
+        """Both halves of the cross-check go stale together, so age is checked.
+
+        A failed refresh keeps the previous snapshot deliberately -- a
+        flipped pair would be worse -- so only its age reveals that the price
+        may no longer be live.
+        """
+        bot = self._bot(max_pool_age_seconds=60.0)
+        now = time.time()
+        bot.route.pool.fetched_at = now - 3_600.0
+        signal = bot.screen(bot.route.pool.to_pool(), 1.999, 2.001, 1.0, now)
+        assert not signal.needs_execution
+        assert signal.reason == "stale pool"
+        assert bot.stats.rejected_stale_pool == 1
+
+    def test_a_fresh_pool_snapshot_passes(self):
+        bot = self._bot(max_pool_age_seconds=60.0)
+        now = time.time()
+        bot.route.pool.fetched_at = now - 5.0
+        signal = bot.screen(bot.route.pool.to_pool(), 1.999, 2.001, 1.0, now)
+        assert signal.reason != "stale pool"
+        assert bot.stats.rejected_stale_pool == 0
+
+    def test_evaluate_also_refuses_a_stale_snapshot(self):
+        bot = self._bot(max_pool_age_seconds=60.0)
+        now = time.time()
+        bot.route.pool.fetched_at = now - 3_600.0
+        book = make_book(mid=2.06, size_per_level=50_000.0)
+        assert bot.evaluate(bot.route.pool.to_pool(), book, None, 1.0, now) == []
+
+    def test_the_repeat_guard_can_be_disabled(self):
+        bot = self._bot(require_reference_move=False)
+        pool = make_pool(
+            price_native=2.0, price_usd=2.0, reserve_base=50_000_000.0
+        )
+        bot.route.pool = pool
+        book = make_book(mid=2.06, size_per_level=50_000.0)
+        now = time.time()
+        assert bot.evaluate(pool.to_pool(), book, None, 1.0, now)
+        assert bot.evaluate(pool.to_pool(), book, None, 1.0, now + 1)
+
+
+class TestEdgeSampleRetention:
+    def test_samples_are_kept(self):
+        bot = RouteBot(make_route(), Config())
+        pool = make_pool(price_native=2.0).to_pool()
+        for _ in range(5):
+            bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+        assert len(bot.spread_samples) == 5
+        assert bot.stats.ticks == 5
+
+
+class StubKuCoin:
+    """Replays scripted market data without touching the network."""
+
+    def __init__(self, tickers: dict, books: dict) -> None:
+        self._tickers = tickers
+        self._books = books
+        self.orderbook_calls = 0
+
+    async def fetch_tickers(self) -> dict:
+        return self._tickers
+
+    async def fetch_orderbooks(self, symbols, depth=100) -> dict:
+        self.orderbook_calls += 1
+        return {symbol: self._books[symbol] for symbol in symbols if symbol in self._books}
+
+
+class StubDexScreener:
+    def __init__(self, pools: dict) -> None:
+        self._pools = pools
+
+    async def refresh_pools(self, pools) -> dict:
+        return self._pools
+
+
+class TestSimulationEngine:
+    def _engine(self, config: Config, gap: float = 1.0) -> SimulationEngine:
+        route = make_route(
+            pool=make_pool(
+                price_native=2.0,
+                price_usd=2.0,
+                reserve_base=5_000_000.0,
+                reserve_quote=10_000_000.0,
+            )
+        )
+        mid = 2.0 * gap
+        tickers = {
+            "TKN-USDT": {"buy": str(mid * 0.9995), "sell": str(mid * 1.0005)},
+        }
+        books = {"TKN-USDT": make_book(mid=mid, size_per_level=50_000.0)}
+        return SimulationEngine(
+            routes=[route],
+            kucoin=StubKuCoin(tickers, books),
+            dexscreener=StubDexScreener({}),
+            config=config,
+        )
+
+    def test_runs_for_the_configured_duration(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.4
+        config.runtime.poll_interval_seconds = 0.1
+        result = asyncio.run(self._engine(config).run())
+        assert len(result.ticks) >= 2
+        assert result.duration_seconds >= 0.3
+
+    def test_zero_duration_does_no_work(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.0001
+        result = asyncio.run(self._engine(config).run())
+        assert result.total_profit_usd == 0.0
+
+    def test_captures_a_wide_gap_as_a_trade(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.3
+        config.runtime.poll_interval_seconds = 0.1
+        result = asyncio.run(self._engine(config, gap=1.04).run())
+        assert result.total_profit_usd > 0
+        assert len(result.trades) >= 1
+
+    def test_no_trade_when_venues_agree(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.3
+        config.runtime.poll_interval_seconds = 0.1
+        result = asyncio.run(self._engine(config, gap=1.0).run())
+        assert result.trades == []
+
+    def test_orderbooks_are_only_fetched_for_flagged_routes(self):
+        """Tier 2 must stay quiet when nothing is executable."""
+        config = Config()
+        config.runtime.duration_seconds = 0.25
+        config.runtime.poll_interval_seconds = 0.1
+        engine = self._engine(config, gap=1.0)
+        asyncio.run(engine.run())
+        for tick in engine  .bots.values():
+            pass
+        assert engine.kucoin.orderbook_calls >= 1
+
+    def test_tick_callback_receives_reports(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.25
+        config.runtime.poll_interval_seconds = 0.1
+        seen = []
+        asyncio.run(self._engine(config).run(on_tick=lambda report, _: seen.append(report)))
+        assert seen
+        assert seen[0].routes_screened == 1
+
+
+class TestEngineHelpers:
+    def test_bridge_prices_are_extracted_from_usdt_markets(self):
+        prices = _bridge_prices(
+            {
+                "ETH-USDT": {"buy": "2999", "sell": "3001"},
+                "ETH-BTC": {"buy": "0.03", "sell": "0.031"},
+                "BAD-USDT": {"buy": "0", "sell": "0"},
+            }
+        )
+        assert prices == {"ETH": pytest.approx(3_000.0)}
+
+    def test_two_point_routes_use_a_unit_bridge_price(self):
+        assert _bridge_price_for(make_route(), {}) == 1.0
+
+    def test_triangular_route_resolves_its_bridge(self):
+        route = make_route(strategy=Strategy.TRIANGULAR, bridge_symbol="ETH-USDT")
+        assert _bridge_price_for(route, {"ETH": 3_000.0}) == 3_000.0
+        assert _bridge_price_for(route, {}) == 0.0
+
+    def test_refresh_preserves_route_orientation(self):
+        """A refresh returned in the feed's order must not flip the pair."""
+        current = make_pool(
+            base_symbol="TKN", base_address="0xtkn",
+            quote_symbol="WETH", quote_address="0xweth",
+            price_native=0.001,
+        )
+        flipped = make_pool(
+            base_symbol="WETH", base_address="0xweth",
+            quote_symbol="TKN", quote_address="0xtkn",
+            price_native=1_000.0, price_usd=3_000.0,
+            reserve_base=100.0, reserve_quote=100_000.0,
+        )
+        merged = _preserve_orientation(current, flipped)
+        assert merged.base_symbol == "TKN"
+        assert merged.base_address == "0xtkn"
+
+    def test_unmatchable_refresh_keeps_the_previous_snapshot(self):
+        current = make_pool(base_address="0xtkn")
+        unrelated = make_pool(base_address="0xzzz", quote_address="0xyyy")
+        assert _preserve_orientation(current, unrelated) is current

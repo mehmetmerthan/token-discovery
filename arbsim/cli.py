@@ -1,0 +1,301 @@
+"""Command line entry point."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+from .config import Config
+from .discovery.discover import DiscoveryPipeline, DiscoveryResult
+from .exchanges.dexscreener import DexScreenerClient
+from .exchanges.http import DiskCache, HttpClient
+from .exchanges.kucoin import KuCoinClient
+from .report.aggregate import summarise
+from .report.render import render_summary, write_outputs
+from .sim.engine import SimulationEngine, SimulationResult, TickReport
+
+logger = logging.getLogger("arbsim")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="arbsim",
+        description=(
+            "Simulate CEX-DEX arbitrage across every KuCoin listing and rank "
+            "tokens by how suitable they are to arbitrage. Simulation only: "
+            "no orders are placed and no API credentials are used."
+        ),
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    parser.add_argument(
+        "command",
+        nargs="?",
+        default="run",
+        choices=["run", "discover", "selftest"],
+        help="run = discover then simulate; discover = route discovery only",
+    )
+    parser.add_argument("--config", type=str, default=None, help="YAML config file")
+    parser.add_argument(
+        "--capital", type=float, default=None, help="capital per route, USD"
+    )
+    parser.add_argument(
+        "--max-trade", type=float, default=None, help="max notional per trade, USD"
+    )
+    parser.add_argument(
+        "--duration", type=float, default=None, help="simulation length, seconds"
+    )
+    parser.add_argument(
+        "--interval", type=float, default=None, help="seconds between cycles"
+    )
+    parser.add_argument(
+        "--max-routes", type=int, default=None, help="cap on simulated routes"
+    )
+    parser.add_argument(
+        "--min-liquidity", type=float, default=None, help="minimum pool TVL, USD"
+    )
+    parser.add_argument(
+        "--min-cex-volume",
+        type=float,
+        default=None,
+        help="minimum CEX 24h volume, USD",
+    )
+    parser.add_argument(
+        "--chains", type=str, default=None, help="comma-separated chain allowlist"
+    )
+    parser.add_argument(
+        "--spread", type=float, default=None, help="fixed spread rho in bps"
+    )
+    parser.add_argument(
+        "--strategy",
+        choices=["both", "two-point", "triangular"],
+        default="both",
+        help="which arbitrage topologies to simulate",
+    )
+    parser.add_argument(
+        "--no-concentrated",
+        action="store_true",
+        help="exclude V3/V4 pools, whose depth can only be approximated",
+    )
+    parser.add_argument("--output", type=str, default=None, help="output directory")
+    parser.add_argument(
+        "--no-cache", action="store_true", help="bypass the reference-data cache"
+    )
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--verbose", "-v", action="store_true")
+    return parser
+
+
+def apply_arguments(config: Config, args: argparse.Namespace) -> Config:
+    """Overlay CLI arguments onto a config."""
+    if args.capital is not None:
+        config.capital.total_usd = args.capital
+    if args.max_trade is not None:
+        config.capital.max_trade_usd = args.max_trade
+    if args.duration is not None:
+        config.runtime.duration_seconds = args.duration
+    if args.interval is not None:
+        config.runtime.poll_interval_seconds = args.interval
+    if args.max_routes is not None:
+        config.filters.max_routes = args.max_routes
+    if args.min_liquidity is not None:
+        config.filters.min_pool_liquidity_usd = args.min_liquidity
+    if args.min_cex_volume is not None:
+        config.filters.min_cex_volume_24h_usd = args.min_cex_volume
+    if args.chains:
+        config.filters.allowed_chains = tuple(
+            chain.strip().lower() for chain in args.chains.split(",") if chain.strip()
+        )
+    if args.spread is not None:
+        config.strategy.spread_bps = args.spread
+        config.strategy.auto_spread = False
+    if args.strategy == "two-point":
+        config.strategy.enable_triangular = False
+    elif args.strategy == "triangular":
+        config.strategy.enable_two_point = False
+    if args.no_concentrated:
+        config.filters.include_concentrated = False
+    if args.output:
+        config.runtime.output_dir = args.output
+    if args.no_cache:
+        config.runtime.cache_ttl_seconds = 0.0
+    return config
+
+
+def setup_logging(args: argparse.Namespace) -> None:
+    level = logging.WARNING if args.quiet else logging.INFO
+    if args.verbose:
+        level = logging.DEBUG
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s %(levelname)-7s %(message)s",
+        datefmt="%H:%M:%S",
+        stream=sys.stderr,
+    )
+    logging.getLogger("aiohttp").setLevel(logging.WARNING)
+
+
+async def run_discovery(config: Config) -> DiscoveryResult:
+    """Fetch reference data and resolve routes."""
+    cache = DiskCache(config.runtime.cache_dir, config.runtime.cache_ttl_seconds)
+    async with HttpClient(
+        rate_per_second=config.runtime.kucoin_rate_limit_per_second,
+        timeout_seconds=config.runtime.request_timeout_seconds,
+        max_retries=config.runtime.max_retries,
+        max_concurrent=config.runtime.max_concurrent_requests,
+        cache=cache,
+    ) as kucoin_http, HttpClient(
+        rate_per_second=config.runtime.dexscreener_rate_limit_per_second,
+        timeout_seconds=config.runtime.request_timeout_seconds,
+        max_retries=config.runtime.max_retries,
+        max_concurrent=config.runtime.max_concurrent_requests,
+    ) as dex_http:
+        pipeline = DiscoveryPipeline(
+            KuCoinClient(kucoin_http),
+            DexScreenerClient(
+                dex_http,
+                config.fees.dex_fee_overrides,
+                config.filters.concentration_factor,
+            ),
+            config,
+        )
+        return await pipeline.run()
+
+
+async def run_all(config: Config) -> int:
+    """Discover routes, simulate them, and write the report."""
+    discovery = await run_discovery(config)
+    if not discovery.routes:
+        print(
+            "\nNo routes survived discovery. Loosen the filters: lower "
+            "--min-liquidity or --min-cex-volume.",
+            file=sys.stderr,
+        )
+        return 1
+
+    _print_discovery(discovery)
+
+    cache = DiskCache(config.runtime.cache_dir, config.runtime.cache_ttl_seconds)
+    async with HttpClient(
+        rate_per_second=config.runtime.kucoin_rate_limit_per_second,
+        timeout_seconds=config.runtime.request_timeout_seconds,
+        max_retries=config.runtime.max_retries,
+        max_concurrent=config.runtime.max_concurrent_requests,
+        cache=cache,
+    ) as kucoin_http, HttpClient(
+        rate_per_second=config.runtime.dexscreener_rate_limit_per_second,
+        timeout_seconds=config.runtime.request_timeout_seconds,
+        max_retries=config.runtime.max_retries,
+        max_concurrent=config.runtime.max_concurrent_requests,
+    ) as dex_http:
+        engine = SimulationEngine(
+            routes=discovery.routes,
+            kucoin=KuCoinClient(kucoin_http),
+            dexscreener=DexScreenerClient(
+                dex_http,
+                config.fees.dex_fee_overrides,
+                config.filters.concentration_factor,
+            ),
+            config=config,
+        )
+        started = time.time()
+        duration = config.runtime.duration_seconds
+        print(
+            f"\nSimulating {len(discovery.routes)} routes for "
+            f"{duration / 60:.1f} min "
+            f"(cycle every {config.runtime.poll_interval_seconds:.0f}s). "
+            "Ctrl-C stops early and still reports.\n",
+            flush=True,
+        )
+
+        def on_tick(report: TickReport, _result: SimulationResult) -> None:
+            remaining = max(0.0, duration - (time.time() - started))
+            print(
+                f"  cycle {report.index + 1:>4}  "
+                f"{report.duration_seconds:>5.1f}s  "
+                f"screened {report.routes_screened:>4}  "
+                f"priced {report.routes_evaluated:>3}  "
+                f"trades {report.trades:>3}  "
+                f"pnl ${report.profit_usd:>10.4f}  "
+                f"{remaining / 60:>5.1f} min left",
+                flush=True,
+            )
+
+        try:
+            result = await engine.run(on_tick=on_tick)
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            print("\nInterrupted; reporting on what was observed.", flush=True)
+            result = SimulationResult(
+                bots=engine.bots, started_at=started, ended_at=time.time()
+            )
+
+    summary = summarise(result, config, discovery.funnel())
+    print("\n" + render_summary(summary))
+    written = write_outputs(summary, result, config.runtime.output_dir)
+    print("\nWritten:")
+    for name, path in written.items():
+        print(f"  {name:<8} {path}")
+    return 0
+
+
+def _print_discovery(discovery: DiscoveryResult) -> None:
+    funnel = discovery.funnel()
+    print("\nDISCOVERY")
+    for key, value in funnel.items():
+        label = key.replace("_", " ")
+        print(f"  {label:<24} {value:>12,}" if isinstance(value, (int, float)) else f"  {label:<24} {value}")
+    if discovery.pool_stats:
+        print("  pool filter outcomes:")
+        for reason, count in list(discovery.pool_stats.items())[:10]:
+            print(f"    {reason:<26} {count:>8,}")
+
+
+async def run_discover_only(config: Config) -> int:
+    discovery = await run_discovery(config)
+    _print_discovery(discovery)
+    directory = Path(config.runtime.output_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "routes.json"
+    path.write_text(
+        json.dumps(
+            {
+                "funnel": discovery.funnel(),
+                "pool_filter": discovery.pool_stats,
+                "routes": [route.as_dict() for route in discovery.routes],
+            },
+            indent=2,
+            default=str,
+        ),
+        encoding="utf-8",
+    )
+    print(f"\n{len(discovery.routes)} routes written to {path}")
+    return 0 if discovery.routes else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    setup_logging(args)
+
+    config = Config.load(args.config)
+    apply_arguments(config, args)
+
+    if args.command == "selftest":
+        from .selftest import run_selftest
+
+        return run_selftest()
+
+    try:
+        if args.command == "discover":
+            return asyncio.run(run_discover_only(config))
+        return asyncio.run(run_all(config))
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
