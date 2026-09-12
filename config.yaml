@@ -11,8 +11,13 @@ capital:
   # Cap on a single trade. 0 derives it from max_trade_fraction.
   max_trade_usd: 0.0
   max_trade_fraction: 0.30
-  # min_vol from Section 3.2 step 1: below this, no quote is placed.
+  # min_vol from Section 3.2 step 1: a venue floor -- KuCoin will not accept
+  # a smaller order. It says nothing about whether a trade is worth making.
   min_trade_usd: 10.0
+  # Economic floor, distinct from the venue one. A $10 trade at 30 bps earns
+  # three cents; no real system spends a transaction and an unhedged-leg risk
+  # on that. The paper's deployments averaged $5.57-$10.04 per trade.
+  min_profit_usd: 0.10
   # Share of capital held at the exchange; the rest sits on-chain.
   cex_share: 0.5
 
@@ -96,6 +101,32 @@ filters:
   max_pools_per_token: 3
   max_routes: 400
 
+# Tier-2 chain confirmation. Screening runs on the DexScreener feed; a
+# measurement against chain truth showed that feed runs ~30s behind, with
+# disagreement up to 90 bps during moves, and that fewer than half the gaps
+# it reported survived being re-priced from the chain. So the flagged handful
+# of routes per cycle get their pool read directly before anything is booked.
+rpc:
+  enabled: true
+  # Per-chain RPC URLs, merged over the built-in public defaults. Public
+  # endpoints work for this volume; add paid ones here if you hit limits.
+  endpoints: {}
+  # 0 tracks runtime.max_evaluations_per_tick. These two caps must move
+  # together: confirming fewer routes than are priced means the surplus is
+  # evaluated and then discarded unconfirmed, so pinning this lower silently
+  # shrinks coverage. Only a few dozen reads per cycle either way, which is
+  # what makes confirming affordable at all.
+  max_confirmations_per_tick: 0
+  # Non-EVM chains have no reader yet, so their routes cannot be confirmed.
+  # Leaving this on means they are counted and reported but never traded.
+  # Turn it off to restore feed pricing for them; every trade is labelled
+  # with its price_source either way.
+  require_confirmation: true
+  # Not a rejection threshold -- once the chain price is known it simply
+  # replaces the feed's. This only decides what counts as notable.
+  warn_divergence: 0.005
+  timeout_seconds: 10.0
+
 runtime:
   duration_seconds: 900.0
   poll_interval_seconds: 6.0
@@ -109,4 +140,16 @@ runtime:
   cache_dir: data/cache
   cache_ttl_seconds: 3600.0
   output_dir: out
+  # Every cycle appends to trades.jsonl and ticks.jsonl immediately, and the
+  # full report is rewritten this often. A run measured in days will be
+  # interrupted -- a dropped connection, a closed lid, an unhandled response
+  # -- and without this the answer exists only in memory until the last
+  # second. 0 disables the interim reports; the .jsonl files are written
+  # either way.
+  checkpoint_interval_seconds: 300.0
+  # Per-route edge observations retained for percentiles. Beyond this the
+  # sample is a uniform draw over the whole run (Algorithm R), not the most
+  # recent window, so a 72-hour p90 still reflects hour one. Count, mean,
+  # min and max stay exact regardless.
+  max_edge_samples: 5000
   seed: 7

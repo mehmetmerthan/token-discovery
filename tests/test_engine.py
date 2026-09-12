@@ -493,6 +493,10 @@ class TestDataQualityGuards:
     def _bot(self, **strategy_overrides) -> RouteBot:
         config = Config()
         config.capital.total_usd = 1_000.0
+        # These tests isolate the data-quality guards, so the participation
+        # cap is switched off: otherwise it would block the second trade in
+        # the repeat-guard cases and mask what is being tested.
+        config.capital.max_participation_rate = 0.0
         for key, value in strategy_overrides.items():
             setattr(config.strategy, key, value)
         pool = make_pool(
@@ -739,6 +743,148 @@ class TestSimulationEngine:
         asyncio.run(self._engine(config).run(on_tick=lambda report, _: seen.append(report)))
         assert seen
         assert seen[0].routes_screened == 1
+
+
+class TestFailureIsolation:
+    """A cycle that raises must cost one cycle, not the whole observation.
+
+    Over twenty minutes an unhandled exception is a visible failure you
+    simply re-run.  Over twenty-four hours it is a near certainty, and
+    losing hour 23 to one malformed response would be the worst available
+    trade-off.  The opposite mistake -- spinning forever on a permanently
+    broken run -- is guarded by the consecutive-failure ceiling.
+    """
+
+    def _engine(self, config: Config) -> SimulationEngine:
+        return SimulationEngine(
+            routes=[make_route()],
+            kucoin=StubKuCoin({}, {}),
+            dexscreener=StubDexScreener({}),
+            config=config,
+        )
+
+    def _failing(self, engine: SimulationEngine, fail_on) -> None:
+        """Make selected cycle indices raise, as a bad response would."""
+        original = engine._tick
+
+        async def tick(index: int):
+            if index in fail_on:
+                raise ValueError(f"scripted failure on cycle {index}")
+            return await original(index)
+
+        engine._tick = tick
+
+    def test_a_failing_cycle_is_skipped_and_the_run_continues(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.5
+        config.runtime.poll_interval_seconds = 0.05
+        engine = self._engine(config)
+        self._failing(engine, {1, 3})
+        result = asyncio.run(engine.run())
+        assert engine.failed_ticks == 2
+        # The surviving cycles are still recorded and still reportable.
+        assert len(result.ticks) >= 3
+        assert result.ended_at > result.started_at
+
+    def test_the_failure_counter_resets_after_a_good_cycle(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.5
+        config.runtime.poll_interval_seconds = 0.05
+        engine = self._engine(config)
+        self._failing(engine, {0, 1})
+        asyncio.run(engine.run())
+        assert engine.failed_ticks == 2
+        assert engine.consecutive_failures == 0
+
+    def test_a_permanently_broken_run_stops_instead_of_spinning(self):
+        config = Config()
+        config.runtime.duration_seconds = 60.0  # would otherwise run on
+        config.runtime.poll_interval_seconds = 0.01
+        engine = self._engine(config)
+        engine.max_consecutive_failures = 5
+        self._failing(engine, set(range(1_000)))
+        result = asyncio.run(engine.run())
+        assert engine.failed_ticks == 5
+        assert result.ticks == []
+        assert result.duration_seconds < 10.0
+
+    def test_cancellation_is_not_swallowed_as_a_tick_failure(self):
+        """Ctrl-C must stop the run, not be retried twenty times."""
+        config = Config()
+        config.runtime.duration_seconds = 5.0
+        config.runtime.poll_interval_seconds = 0.01
+        engine = self._engine(config)
+        original = engine._tick
+
+        async def tick(index: int):
+            if index == 1:
+                raise asyncio.CancelledError
+            return await original(index)
+
+        engine._tick = tick
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(engine.run())
+        assert engine.failed_ticks == 0
+
+
+class TestEngineCheckpointing:
+    """Results must exist on disk before the run ends, not only after."""
+
+    class _Recorder:
+        def __init__(self) -> None:
+            self.ticks = []
+            self.trades = []
+
+        def record_tick(self, report, extra=None):
+            self.ticks.append((report, extra))
+
+        def record_trades(self, records):
+            self.trades.extend(records)
+
+    def _engine(self, config: Config, gap: float = 1.0) -> SimulationEngine:
+        route = make_route(
+            pool=make_pool(
+                price_native=2.0,
+                price_usd=2.0,
+                reserve_base=5_000_000.0,
+                reserve_quote=10_000_000.0,
+            )
+        )
+        mid = 2.0 * gap
+        tickers = {"TKN-USDT": {"buy": str(mid * 0.9995), "sell": str(mid * 1.0005)}}
+        books = {"TKN-USDT": make_book(mid=mid, size_per_level=50_000.0)}
+        return SimulationEngine(
+            routes=[route],
+            kucoin=StubKuCoin(tickers, books),
+            dexscreener=StubDexScreener({}),
+            config=config,
+        )
+
+    def test_every_surviving_cycle_is_handed_to_the_checkpointer(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.3
+        config.runtime.poll_interval_seconds = 0.1
+        recorder = self._Recorder()
+        result = asyncio.run(self._engine(config).run(checkpointer=recorder))
+        assert len(recorder.ticks) == len(result.ticks)
+        assert recorder.ticks[0][1]["failed_ticks"] == 0
+        assert "confirmed_total" in recorder.ticks[0][1]
+
+    def test_trades_reach_the_checkpointer_as_they_book(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.3
+        config.runtime.poll_interval_seconds = 0.1
+        recorder = self._Recorder()
+        result = asyncio.run(self._engine(config, gap=1.04).run(checkpointer=recorder))
+        assert result.trades
+        assert len(recorder.trades) == len(result.trades)
+
+    def test_a_run_without_a_checkpointer_still_works(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.2
+        config.runtime.poll_interval_seconds = 0.1
+        result = asyncio.run(self._engine(config).run())
+        assert result.ticks
 
 
 class TestEngineHelpers:

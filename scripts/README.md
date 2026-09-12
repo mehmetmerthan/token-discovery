@@ -85,6 +85,46 @@ something different:
   `slot0` tests the staleness *and* that approximation, which had never been
   validated against a real pool.
 
+## Solana: Jupiter instead of four decoders
+
+The EVM path reads reserves and computes the price. That doesn't transfer to
+Solana cheaply — Raydium AMM v4, Raydium CLMM, Orca Whirlpool and Meteora
+DLMM each store state in their own account layout, so four decoders would be
+needed, each carrying program-version risk.
+
+`jupiter.py` + `measure_solana.py` take the shortcut that is arguably *better*
+than reserves rather than merely cheaper: almost all Solana taker flow routes
+through Jupiter, so its quote is the venue, not another cached feed. And it
+answers the question the simulator asks directly — `quote(in, out, amount)`
+returns the executable output for a size, which is what `amount_out()`
+computes from reserves.
+
+```bash
+python -m scripts.measure_solana --duration 1800 --interval 12
+python -m scripts.analyse_feed_lag --input out/measure/solana.jsonl --interval 12
+```
+
+Records use the same schema, so the existing analyser reads them unchanged.
+Two compatibility fields are chosen deliberately:
+
+- `rpc_price_native` = Jupiter's **spot** price (executable price with this
+  trade's own impact divided out), so the divergence and lag columns isolate
+  **staleness**.
+- `edge_rpc_bps` = computed on the **executable** price at realistic size, so
+  the edge-survival table answers "would this trade have worked".
+
+Two caveats, recorded on every sample so they can be checked:
+
+- A quote is **routed**, so it may price a different pool than the feed named.
+  Correct for executability; for attributing disagreement to staleness alone
+  it conflates lag with routing. Hence the `route` and `price_impact_bps`
+  fields.
+- Pools of the same token get the same Jupiter price, so they are **not
+  independent samples**.
+
+`contextSlot` gives a direct freshness signal: the slot the quote was computed
+against, compared to the chain's current slot.
+
 ## Promotion path
 
 This is deliberately disposable. If the measurement says RPC pricing is needed

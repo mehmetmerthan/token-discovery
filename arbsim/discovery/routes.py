@@ -67,6 +67,7 @@ def build_routes(
                     needs_stable_conversion=quote_symbol != QUOTE_CURRENCY,
                     chain_token=chain_token,
                     gas_usd=gas_usd,
+                    cex_volume_24h_usd=candidate.market.volume_24h_usd,
                     notes=_notes(pool, quote_symbol),
                 )
             )
@@ -94,6 +95,7 @@ def build_routes(
                 needs_stable_conversion=False,
                 chain_token=chain_token,
                 gas_usd=gas_usd,
+                cex_volume_24h_usd=candidate.market.volume_24h_usd,
                 notes=_notes(pool, quote_symbol),
             )
         )

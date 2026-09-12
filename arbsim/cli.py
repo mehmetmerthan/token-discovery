@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import logging
+import statistics
 import sys
 import time
 from pathlib import Path
@@ -13,10 +14,12 @@ from pathlib import Path
 from .config import Config
 from .discovery.discover import DiscoveryPipeline, DiscoveryResult
 from .exchanges.dexscreener import DexScreenerClient
+from .exchanges.evm_rpc import EvmRpcClient
 from .exchanges.http import DiskCache, HttpClient
 from .exchanges.kucoin import KuCoinClient
 from .report.aggregate import summarise
 from .report.render import render_summary, write_outputs
+from .sim.checkpoint import Checkpointer
 from .sim.engine import SimulationEngine, SimulationResult, TickReport
 
 logger = logging.getLogger("arbsim")
@@ -65,7 +68,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="minimum CEX 24h volume, USD",
     )
     parser.add_argument(
+        "--min-pool-volume", type=float, default=None,
+        help="minimum pool 24h volume, USD",
+    )
+    parser.add_argument(
+        "--max-turnover", type=float, default=None,
+        help=(
+            "maximum pool volume/TVL; lower values select *less* contested "
+            "pools, which is where the paper locates the edge"
+        ),
+    )
+    parser.add_argument(
+        "--min-pool-age", type=float, default=None, help="minimum pool age, days"
+    )
+    parser.add_argument(
+        "--max-evaluations", type=int, default=None,
+        help="routes given full tier-2 pricing each cycle",
+    )
+    parser.add_argument(
+        "--checkpoint-interval", type=float, default=None,
+        help="seconds between interim full reports; 0 disables them",
+    )
+    parser.add_argument(
         "--chains", type=str, default=None, help="comma-separated chain allowlist"
+    )
+    parser.add_argument(
+        "--evm-only",
+        action="store_true",
+        help=(
+            "restrict to chains the RPC reader supports, so every route can "
+            "be confirmed rather than counted and skipped"
+        ),
     )
     parser.add_argument(
         "--spread", type=float, default=None, help="fixed spread rho in bps"
@@ -80,6 +113,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-concentrated",
         action="store_true",
         help="exclude V3/V4 pools, whose depth can only be approximated",
+    )
+    parser.add_argument(
+        "--no-chain-confirm",
+        action="store_true",
+        help=(
+            "skip re-reading pools on chain before booking; prices then come "
+            "from the feed alone, which runs ~30s behind"
+        ),
+    )
+    parser.add_argument(
+        "--allow-unconfirmed",
+        action="store_true",
+        help=(
+            "trade routes whose price could not be confirmed on chain "
+            "(non-EVM venues); each trade is labelled with its price source"
+        ),
     )
     parser.add_argument("--output", type=str, default=None, help="output directory")
     parser.add_argument(
@@ -106,10 +155,24 @@ def apply_arguments(config: Config, args: argparse.Namespace) -> Config:
         config.filters.min_pool_liquidity_usd = args.min_liquidity
     if args.min_cex_volume is not None:
         config.filters.min_cex_volume_24h_usd = args.min_cex_volume
+    if args.min_pool_volume is not None:
+        config.filters.min_pool_volume_24h_usd = args.min_pool_volume
+    if args.max_turnover is not None:
+        config.filters.max_pool_turnover = args.max_turnover
+    if args.min_pool_age is not None:
+        config.filters.min_pool_age_days = args.min_pool_age
+    if args.max_evaluations is not None:
+        config.runtime.max_evaluations_per_tick = args.max_evaluations
+    if args.checkpoint_interval is not None:
+        config.runtime.checkpoint_interval_seconds = args.checkpoint_interval
     if args.chains:
         config.filters.allowed_chains = tuple(
             chain.strip().lower() for chain in args.chains.split(",") if chain.strip()
         )
+    elif args.evm_only:
+        from .exchanges.evm_rpc import PUBLIC_ENDPOINTS
+
+        config.filters.allowed_chains = tuple(PUBLIC_ENDPOINTS)
     if args.spread is not None:
         config.strategy.spread_bps = args.spread
         config.strategy.auto_spread = False
@@ -119,6 +182,10 @@ def apply_arguments(config: Config, args: argparse.Namespace) -> Config:
         config.strategy.enable_two_point = False
     if args.no_concentrated:
         config.filters.include_concentrated = False
+    if args.no_chain_confirm:
+        config.rpc.enabled = False
+    if args.allow_unconfirmed:
+        config.rpc.require_confirmation = False
     if args.output:
         config.runtime.output_dir = args.output
     if args.no_cache:
@@ -191,7 +258,12 @@ async def run_all(config: Config) -> int:
         timeout_seconds=config.runtime.request_timeout_seconds,
         max_retries=config.runtime.max_retries,
         max_concurrent=config.runtime.max_concurrent_requests,
-    ) as dex_http:
+    ) as dex_http, EvmRpcClient(
+        endpoints={
+            chain: tuple(urls) for chain, urls in config.rpc.endpoints.items()
+        },
+        timeout_seconds=config.rpc.timeout_seconds,
+    ) as rpc:
         engine = SimulationEngine(
             routes=discovery.routes,
             kucoin=KuCoinClient(kucoin_http),
@@ -201,32 +273,64 @@ async def run_all(config: Config) -> int:
                 config.filters.concentration_factor,
             ),
             config=config,
+            rpc=rpc,
         )
         started = time.time()
         duration = config.runtime.duration_seconds
+        checkpointer = Checkpointer(
+            config.runtime.output_dir,
+            config.runtime.checkpoint_interval_seconds,
+        )
         print(
             f"\nSimulating {len(discovery.routes)} routes for "
             f"{duration / 60:.1f} min "
             f"(cycle every {config.runtime.poll_interval_seconds:.0f}s). "
-            "Ctrl-C stops early and still reports.\n",
+            "Ctrl-C stops early and still reports.\n"
+            f"Appending to {checkpointer.trades_path.name} and "
+            f"{checkpointer.ticks_path.name} as the run proceeds; the full "
+            "report is rewritten every "
+            f"{config.runtime.checkpoint_interval_seconds / 60:.0f} min.\n",
             flush=True,
         )
 
-        def on_tick(report: TickReport, _result: SimulationResult) -> None:
+        def on_tick(report: TickReport, running: SimulationResult) -> None:
             remaining = max(0.0, duration - (time.time() - started))
             print(
                 f"  cycle {report.index + 1:>4}  "
                 f"{report.duration_seconds:>5.1f}s  "
                 f"screened {report.routes_screened:>4}  "
                 f"priced {report.routes_evaluated:>3}  "
+                f"confirmed {report.chain_confirmed:>3}  "
                 f"trades {report.trades:>3}  "
                 f"pnl ${report.profit_usd:>10.4f}  "
                 f"{remaining / 60:>5.1f} min left",
                 flush=True,
             )
+            if not checkpointer.due_for_snapshot():
+                return
+            # Rewrite the full report so a run killed at hour 23 still has a
+            # readable answer.  A snapshot failure is never allowed to take
+            # the run down with it -- the run is the expensive part.
+            try:
+                running.ended_at = time.time()
+                interim = summarise(running, config, discovery.funnel())
+                interim.confirmation = _confirmation_stats(config, engine, rpc)
+                write_outputs(interim, running, config.runtime.output_dir)
+                checkpointer.mark_snapshot()
+                print(
+                    f"  snapshot written after cycle {report.index + 1} "
+                    f"({len(running.ticks)} cycles, "
+                    f"{checkpointer.trades_written} trades on disk)",
+                    flush=True,
+                )
+            except Exception as exc:  # noqa: BLE001 - see comment above
+                logger.warning("interim snapshot failed: %s", exc)
 
         try:
-            result = await engine.run(on_tick=on_tick)
+            with checkpointer:
+                result = await engine.run(
+                    on_tick=on_tick, checkpointer=checkpointer
+                )
         except (KeyboardInterrupt, asyncio.CancelledError):
             print("\nInterrupted; reporting on what was observed.", flush=True)
             result = SimulationResult(
@@ -234,12 +338,53 @@ async def run_all(config: Config) -> int:
             )
 
     summary = summarise(result, config, discovery.funnel())
+    summary.confirmation = _confirmation_stats(config, engine, rpc)
+    if engine.failed_ticks:
+        print(
+            f"\n{engine.failed_ticks} cycle(s) failed and were skipped; "
+            "the run continued.",
+            file=sys.stderr,
+        )
     print("\n" + render_summary(summary))
     written = write_outputs(summary, result, config.runtime.output_dir)
     print("\nWritten:")
     for name, path in written.items():
         print(f"  {name:<8} {path}")
     return 0
+
+
+def _confirmation_stats(config: Config, engine, rpc) -> dict:
+    """Chain-confirmation health, for the report header."""
+    return {
+        "enabled": config.rpc.enabled,
+        "require_confirmation": config.rpc.require_confirmation,
+        "confirmed": engine.confirmed_count,
+        "skipped_unconfirmed": engine.unconfirmed_skips,
+        "significant_divergences": engine.significant_divergences,
+        "routes_on_unsupported_chains": len(engine.unsupported_chain_routes),
+        "routes_with_unreadable_pools": len(engine.unreadable_pool_routes),
+        "median_divergence_bps": _median_bps(engine.confirmation_divergences),
+        "p90_divergence_bps": _percentile_bps(engine.confirmation_divergences, 0.9),
+        "rpc_requests": rpc.request_count,
+        "rpc_failures": rpc.failure_count,
+        "failed_cycles": engine.failed_ticks,
+    }
+
+
+def _median_bps(values: list[float]) -> float:
+    """Median of a fraction series, expressed in basis points."""
+    if not values:
+        return 0.0
+    return round(statistics.median(values) * 10_000, 3)
+
+
+def _percentile_bps(values: list[float], fraction: float) -> float:
+    """Percentile of a fraction series, expressed in basis points."""
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, int(fraction * (len(ordered) - 1)))
+    return round(ordered[index] * 10_000, 3)
 
 
 def _print_discovery(discovery: DiscoveryResult) -> None:

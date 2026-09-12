@@ -127,10 +127,47 @@ class CapitalConfig:
     """Cap on one trade as a fraction of capital when ``max_trade_usd`` is 0."""
 
     min_trade_usd: float = 10.0
-    """``min_vol``: below this no quote is placed (Section 3.2, step 1)."""
+    """``min_vol``: below this no quote is placed (Section 3.2, step 1).
+
+    This is a *venue* floor, matching the paper: KuCoin enforces a minimum
+    order size, so a smaller quote cannot be placed at all.  It says nothing
+    about whether a trade is worth making.
+    """
+
+    min_profit_usd: float = 0.10
+    """Economic floor: don't book a cycle expected to earn less than this.
+
+    Distinct from ``min_trade_usd``, which is a venue constraint.  A $10
+    trade at 30 bps earns three cents, which no real system would spend a
+    transaction, a nonce and the risk of an unhedged leg on -- yet it clears
+    the venue minimum and would otherwise be counted as a win, padding the
+    trade count with noise.  The paper's own deployments averaged $5.57 to
+    $10.04 per trade, so a floor here is realistic rather than conservative.
+    """
 
     cex_share: float = 0.5
     """Fraction of capital held at the CEX; the remainder sits on-chain."""
+
+    max_participation_rate: float = 0.10
+    """Largest share of a market's contemporaneous flow a route may take.
+
+    Without this a real but thin dislocation gets harvested without limit.
+    One run booked 48 GIGGLE trades in twenty minutes -- $7,884 against a
+    market whose entire 24h turnover was $102,185, so **556% of the volume
+    that actually occurred in the window**, 38 of 48 clips in the same
+    direction. The gap was genuine and chain-confirmed; repeating it that
+    many times was not possible, because our own flow would have consumed
+    the book long before the forty-eighth trade.
+
+    Budget accrues with elapsed time against the slower of the CEX market
+    and the DEX pool, since either can bind.
+    """
+
+    participation_warmup_seconds: float = 300.0
+    """Flow a route is credited with at start-up, so a fresh run can trade.
+
+    Budget otherwise begins at zero and the first cycles could never fill.
+    """
 
     def resolved_max_trade_usd(self) -> float:
         if self.max_trade_usd > 0:
@@ -319,6 +356,57 @@ class FilterConfig:
 
 
 @dataclass
+class RpcConfig:
+    """Chain confirmation of DEX prices before a trade is booked.
+
+    Screening happens on the data feed, which is cheap and covers every
+    chain.  Executing on it does not survive contact with reality: measured
+    against chain truth the feed runs about 30 seconds behind, diverging by
+    up to 90 bps during moves, and fewer than half of the gaps it reported
+    were still there when re-priced from the chain.
+
+    So the flagged handful of routes per cycle get their pool read directly
+    before anything is booked.  That is roughly twenty reads per cycle
+    rather than eight hundred, which is what makes it affordable.
+    """
+
+    enabled: bool = True
+
+    endpoints: dict[str, list[str]] = field(default_factory=dict)
+    """Per-chain RPC URLs, merged over the built-in public defaults."""
+
+    max_confirmations_per_tick: int = 0
+    """Cap on chain reads per cycle. 0 tracks ``max_evaluations_per_tick``.
+
+    These two caps must move together.  Confirming fewer routes than are
+    priced means the surplus is evaluated and then *discarded* unconfirmed,
+    so raising the evaluation cap alone silently shrinks coverage instead of
+    widening it.
+    """
+
+    require_confirmation: bool = True
+    """Refuse to trade a route whose price could not be confirmed on chain.
+
+    Non-EVM chains have no reader yet, so their routes cannot be confirmed
+    at all.  Leaving this on means they are counted and reported but never
+    traded, which is the honest treatment: the measurement showed feed-only
+    pricing manufactures opportunities that do not exist.  Turning it off
+    restores feed pricing for those routes, and the report labels every
+    trade with the price source either way.
+    """
+
+    warn_divergence: float = 0.005
+    """Feed-versus-chain gap, as a fraction, worth recording as significant.
+
+    Not a rejection threshold -- once the chain price is known it simply
+    replaces the feed's, and the trade is then evaluated on truth.  This
+    only decides what counts as a notable disagreement in the report.
+    """
+
+    timeout_seconds: float = 10.0
+
+
+@dataclass
 class RuntimeConfig:
     """Polling cadence, concurrency and run length."""
 
@@ -331,11 +419,38 @@ class RuntimeConfig:
     orderbook_depth: int = 100
     """20 or 100; 100 gives a far better slippage estimate."""
 
+    max_evaluations_per_tick: int = 24
+    """Routes given the full tier-2 treatment each cycle.
+
+    Bounds latency and rate-limit exposure: each evaluation costs an order
+    book fetch plus a chain read.  Candidates are taken in descending order
+    of screened edge, so the cap drops the least promising rather than an
+    arbitrary subset -- but it *does* bind.  At 127 routes it bound on every
+    single cycle, so a wider universe needs this raised or it will simply
+    look at a smaller fraction of it.
+    """
+
     max_concurrent_requests: int = 8
     kucoin_rate_limit_per_second: float = 12.0
     dexscreener_rate_limit_per_second: float = 4.0
     request_timeout_seconds: float = 20.0
     max_retries: int = 3
+    checkpoint_interval_seconds: float = 300.0
+    """How often to rewrite the full report mid-run. 0 disables snapshots.
+
+    Trades and cycle metrics are appended continuously regardless; this only
+    governs the periodic full rebuild, which is what makes a run in progress
+    readable without stopping it.
+    """
+
+    max_edge_samples: int = 5_000
+    """Edge observations retained per route, as an unbiased reservoir.
+
+    A multi-day run would otherwise accumulate millions of floats to compute
+    one percentile. Reservoir sampling keeps memory flat while still
+    describing the whole run rather than only its most recent window.
+    """
+
     cache_dir: str = "data/cache"
     cache_ttl_seconds: float = 3_600.0
     output_dir: str = "out"
@@ -350,6 +465,7 @@ class Config:
     fees: FeeConfig = field(default_factory=FeeConfig)
     strategy: StrategyConfig = field(default_factory=StrategyConfig)
     filters: FilterConfig = field(default_factory=FilterConfig)
+    rpc: RpcConfig = field(default_factory=RpcConfig)
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
 
     @classmethod

@@ -27,8 +27,9 @@ import time
 from dataclasses import dataclass, field
 
 from ..config import Config
-from ..core.models import Route, Strategy
+from ..core.models import DexPool, Route, Strategy
 from ..exchanges.dexscreener import DexScreenerClient
+from ..exchanges.evm_rpc import EvmRpcClient
 from ..exchanges.kucoin import KuCoinClient
 from .bot import RouteBot, TradeRecord
 
@@ -48,6 +49,7 @@ class TickReport:
     profit_usd: float
     pools_refreshed: int
     books_fetched: int
+    chain_confirmed: int = 0
 
 
 @dataclass
@@ -85,22 +87,51 @@ class SimulationEngine:
         kucoin: KuCoinClient,
         dexscreener: DexScreenerClient,
         config: Config,
-        max_book_fetches_per_tick: int = 24,
+        max_book_fetches_per_tick: int | None = None,
+        rpc: EvmRpcClient | None = None,
     ) -> None:
         self.config = config
         self.kucoin = kucoin
         self.dexscreener = dexscreener
+        self.rpc = rpc if config.rpc.enabled else None
+        # Skipping is only meaningful when confirmation is actually possible.
+        self._require_confirmation = (
+            config.rpc.require_confirmation and self.rpc is not None
+        )
+        self.confirmed_count = 0
+        self.unconfirmed_skips = 0
+        self.unreadable_pool_routes: set[str] = set()
+        self.failed_ticks = 0
+        self.consecutive_failures = 0
+        self.max_consecutive_failures = 20
+        self.checkpointer = None
+        self.significant_divergences = 0
+        self.confirmation_divergences: list[float] = []
+        self.unsupported_chain_routes: set[str] = set()
         self.routes = {route.route_id: route for route in routes}
         self.bots = {
             route.route_id: RouteBot(route, config) for route in routes
         }
-        self.max_book_fetches_per_tick = max_book_fetches_per_tick
+        self.max_book_fetches_per_tick = (
+            max_book_fetches_per_tick
+            if max_book_fetches_per_tick is not None
+            else config.runtime.max_evaluations_per_tick
+        )
         self._pool_by_address = {
             route.pool.pair_address.lower(): route.pool for route in routes
         }
 
-    async def run(self, on_tick=None) -> SimulationResult:
-        """Poll, screen, execute, repeat."""
+    async def run(self, on_tick=None, checkpointer=None) -> SimulationResult:
+        """Poll, screen, execute, repeat.
+
+        A cycle that raises is logged and skipped rather than ending the run.
+        Over twenty minutes an unhandled exception is a visible failure; over
+        a day it is a certainty, and letting one transient malformed response
+        destroy twenty-three hours of observation would be the worst possible
+        trade-off. Consecutive failures are counted so a genuinely broken run
+        still stops instead of spinning.
+        """
+        self.checkpointer = checkpointer
         result = SimulationResult(
             bots=self.bots, started_at=time.time(), config=self.config
         )
@@ -112,8 +143,41 @@ class SimulationEngine:
         try:
             while time.time() < deadline:
                 tick_started = time.monotonic()
-                report = await self._tick(index)
+                try:
+                    report = await self._tick(index)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - see docstring
+                    self.failed_ticks += 1
+                    self.consecutive_failures += 1
+                    logger.warning(
+                        "cycle %d failed (%d in a row): %s",
+                        index,
+                        self.consecutive_failures,
+                        exc,
+                        exc_info=self.consecutive_failures == 1,
+                    )
+                    if self.consecutive_failures >= self.max_consecutive_failures:
+                        logger.error(
+                            "%d cycles failed in a row; stopping",
+                            self.consecutive_failures,
+                        )
+                        break
+                    index += 1
+                    await asyncio.sleep(min(interval, 5.0))
+                    continue
+
+                self.consecutive_failures = 0
                 result.ticks.append(report)
+                if checkpointer is not None:
+                    checkpointer.record_tick(
+                        report,
+                        {
+                            "confirmed_total": self.confirmed_count,
+                            "unconfirmed_skips": self.unconfirmed_skips,
+                            "failed_ticks": self.failed_ticks,
+                        },
+                    )
                 if on_tick is not None:
                     on_tick(report, result)
                 index += 1
@@ -129,6 +193,83 @@ class SimulationEngine:
             result.ended_at = time.time()
 
         return result
+
+    async def _confirm_on_chain(self, route_ids: list[str]) -> dict[str, "DexPool"]:
+        """Re-price the flagged routes from the chain before anything trades.
+
+        Returns a pool snapshot per route that could be confirmed.  A route
+        absent from the result could not be read -- either its chain has no
+        reader (every non-EVM venue, for now) or the call failed -- and the
+        caller decides whether to trade it on feed pricing or skip it.
+
+        Only the flagged handful are read, not the whole universe, which is
+        what keeps this affordable: roughly twenty reads per cycle against
+        the several hundred routes under simulation.
+        """
+        if self.rpc is None or not route_ids:
+            return {}
+
+        requests: list[tuple[str, str, str, str]] = []
+        wanted: list[str] = []
+        limit = self.config.rpc.max_confirmations_per_tick or self.max_book_fetches_per_tick
+        for route_id in route_ids[:limit]:
+            pool = self.routes[route_id].pool
+            if not self.rpc.supports(pool.chain_id):
+                self.unsupported_chain_routes.add(route_id)
+                continue
+            if not pool.base_address or not pool.quote_address:
+                continue
+            requests.append(
+                (pool.chain_id, pool.pair_address, pool.base_address, pool.quote_address)
+            )
+            wanted.append(route_id)
+
+        if not requests:
+            return {}
+
+        try:
+            prices = await self.rpc.read_prices(requests)
+        except Exception as exc:  # noqa: BLE001 - a failed read must not stop the cycle
+            logger.warning("chain confirmation failed: %s", exc)
+            return {}
+
+        confirmed: dict[str, DexPool] = {}
+        for route_id, (chain, address, _, _) in zip(wanted, requests):
+            reading = prices.get(f"{chain}:{address.lower()}")
+            if reading is None:
+                # The chain is supported but this pool could not be read.
+                # Uniswap V4's singleton design gives pools no individual
+                # contract, and Curve exposes coins()/balances() rather than
+                # token0()/getReserves(), so neither answers the probe.
+                self.unreadable_pool_routes.add(route_id)
+                continue
+            pool = self.routes[route_id].pool
+            try:
+                repriced = pool.repriced(
+                    price_native=reading.price_native,
+                    reserve_base=reading.reserve_base,
+                    reserve_quote=reading.reserve_quote,
+                    observed_at=reading.observed_at,
+                )
+            except ValueError as exc:
+                logger.debug("cannot reprice %s: %s", route_id, exc)
+                continue
+
+            if pool.price_native > 0:
+                divergence = abs(reading.price_native / pool.price_native - 1.0)
+                self.confirmation_divergences.append(divergence)
+                if divergence > self.config.rpc.warn_divergence:
+                    self.significant_divergences += 1
+                    logger.debug(
+                        "%s: feed %.8g vs chain %.8g (%.1f bps)",
+                        route_id,
+                        pool.price_native,
+                        reading.price_native,
+                        divergence * 10_000,
+                    )
+            self.confirmed_count += 1
+            confirmed[route_id] = repriced
+        return confirmed
 
     async def _tick(self, index: int) -> TickReport:
         started = time.monotonic()
@@ -166,13 +307,30 @@ class SimulationEngine:
                 signals.append((signal.edge_bps, route_id, bridge_price))
 
         signals.sort(reverse=True)
+        if self._require_confirmation:
+            # Routes already known to be unconfirmable can never book a
+            # trade, but they keep showing an apparent edge (that is *why*
+            # they were flagged) and so keep winning evaluation slots. In
+            # the first widened run 33 of 48 slots per cycle went to 22 such
+            # routes, starving the ones that could actually trade. Once a
+            # route has failed to confirm, it stops competing for budget.
+            blocked = self.unreadable_pool_routes | self.unsupported_chain_routes
+            if blocked:
+                signals = [item for item in signals if item[1] not in blocked]
         selected = signals[: self.max_book_fetches_per_tick]
 
+        # Tier 2 sharpens *both* venues, not just the exchange. Fetching deep
+        # order books while still trusting a feed price that runs ~30s behind
+        # would refine the side that was already accurate and execute on the
+        # side that was not.
         symbols: set[str] = set()
         for _, route_id, _ in selected:
             symbols.update(self.routes[route_id].cex_symbols)
-        books = await self.kucoin.fetch_orderbooks(
-            sorted(symbols), self.config.runtime.orderbook_depth
+        books, confirmations = await asyncio.gather(
+            self.kucoin.fetch_orderbooks(
+                sorted(symbols), self.config.runtime.orderbook_depth
+            ),
+            self._confirm_on_chain([route_id for _, route_id, _ in selected]),
         )
 
         trades = 0
@@ -185,13 +343,31 @@ class SimulationEngine:
             bridge_book = (
                 books.get(route.bridge_symbol) if route.bridge_symbol else None
             )
+
+            pool_snapshot = confirmations.get(route_id)
+            if pool_snapshot is None:
+                if self._require_confirmation:
+                    self.unconfirmed_skips += 1
+                    continue
+            else:
+                # Adopt the confirmed snapshot as the route's state, not just
+                # as an argument. The bot's guards cross-check the price it is
+                # given against ``route.pool``; leaving that on the feed value
+                # would make a large feed-versus-chain disagreement look like
+                # corruption and veto the trade -- precisely inverting the
+                # point of confirming. The next tier-1 refresh overwrites it.
+                route.pool = pool_snapshot
+
             records = self.bots[route_id].evaluate(
                 pool=route.pool.to_pool(),
                 token_book=token_book,
                 bridge_book=bridge_book,
                 bridge_price_usd=bridge_price,
                 now=now,
+                price_source="chain" if route.pool.is_chain_priced else "feed",
             )
+            if records and self.checkpointer is not None:
+                self.checkpointer.record_trades(records)
             trades += len(records)
             profit += sum(record.profit_usd for record in records)
 
@@ -205,6 +381,7 @@ class SimulationEngine:
             profit_usd=profit,
             pools_refreshed=len(pools),
             books_fetched=len(books),
+            chain_confirmed=len(confirmations),
         )
 
 

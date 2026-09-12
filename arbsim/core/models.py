@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from .amm import AmmModel, Pool
@@ -163,6 +163,65 @@ class DexPool:
             concentration=self.concentration,
         )
 
+    def repriced(
+        self,
+        price_native: float,
+        reserve_base: float | None = None,
+        reserve_quote: float | None = None,
+        observed_at: float | None = None,
+    ) -> DexPool:
+        """Return this pool re-priced at ``price_native``, from chain truth.
+
+        Two cases, mirroring what each pool family can actually tell us:
+
+        *Exact reserves supplied* -- a constant product pool read via
+        ``getReserves``. The balances are the conservation function's own
+        ``r1``/``r2``, so they give price and depth together and are used
+        verbatim. This is strictly better than anything the feed provides.
+
+        *Price only* -- a concentrated pool read via ``slot0``. The price is
+        exact but the tradeable depth is spread across ticks, so balanced
+        reserves are re-synthesised from TVL at the *true* price, exactly as
+        the parser does for feed data. Depth stays an approximation; the
+        price no longer is.
+
+        ``price_usd`` is scaled by the same ratio as ``price_native``, since
+        the quote asset's own value has not changed in the instant between
+        the feed's reading and the chain's.
+        """
+        if price_native <= 0:
+            raise ValueError(f"price must be positive, got {price_native!r}")
+
+        scale = price_native / self.price_native if self.price_native > 0 else 1.0
+        price_usd = self.price_usd * scale if self.price_usd > 0 else 0.0
+
+        if reserve_base and reserve_quote and reserve_base > 0 and reserve_quote > 0:
+            new_base, new_quote = reserve_base, reserve_quote
+            source = "chain"
+        else:
+            if self.liquidity_usd <= 0 or price_usd <= 0:
+                raise ValueError("cannot synthesise reserves without TVL and a price")
+            half_value_usd = self.liquidity_usd / 2.0
+            new_base = half_value_usd / price_usd
+            new_quote = half_value_usd * price_native / price_usd
+            source = "chain_synthetic"
+
+        return replace(
+            self,
+            price_native=price_native,
+            price_usd=price_usd,
+            reserve_base=new_base,
+            reserve_quote=new_quote,
+            reserve_source=source,
+            reserve_error=0.0,
+            fetched_at=observed_at if observed_at is not None else time.time(),
+        )
+
+    @property
+    def is_chain_priced(self) -> bool:
+        """Whether this snapshot's price came from the chain, not the feed."""
+        return self.reserve_source.startswith("chain")
+
     @property
     def identifier(self) -> str:
         return f"{self.chain_id}:{self.dex_id}:{self.pair_address[:10]}"
@@ -209,6 +268,14 @@ class Route:
     needs_stable_conversion: bool = False
     chain_token: ChainToken | None = None
     gas_usd: float = 0.0
+    cex_volume_24h_usd: float = 0.0
+    """The CEX market's 24h turnover, used to bound participation.
+
+    A gap can be real and still not be repeatable: harvesting it 48 times in
+    twenty minutes on a market that trades $100k a day means trading several
+    times the volume that actually occurred, in one direction. The flow the
+    venue genuinely supports is the binding constraint, not the gap.
+    """
     notes: tuple[str, ...] = ()
 
     @property
@@ -248,6 +315,7 @@ class Route:
             "bridge_symbol": self.bridge_symbol,
             "needs_stable_conversion": self.needs_stable_conversion,
             "gas_usd": round(self.gas_usd, 6),
+            "cex_volume_24h_usd": round(self.cex_volume_24h_usd, 2),
             "withdrawable": self.is_withdrawable,
             "withdrawal_fee_token": (
                 self.chain_token.withdrawal_fee if self.chain_token else None

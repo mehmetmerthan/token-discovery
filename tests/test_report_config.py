@@ -121,6 +121,90 @@ class TestCliArguments:
         config = apply_arguments(Config(), self._parse(["--no-concentrated"]))
         assert not config.filters.include_concentrated
 
+    def test_shipped_config_does_not_pin_the_confirmation_cap(self):
+        """A pinned value here silently shrinks coverage as the cap rises."""
+        config = Config.load("config.yaml")
+        assert config.rpc.max_confirmations_per_tick == 0
+
+    def test_shipped_config_enables_checkpointing(self):
+        """A multi-day run must not depend on reaching its own last second."""
+        config = Config.load("config.yaml")
+        assert config.runtime.checkpoint_interval_seconds > 0
+        assert config.runtime.max_edge_samples > 0
+
+    def test_pool_filter_flags(self):
+        args = self._parse(
+            ["--min-pool-volume", "5000", "--max-turnover", "5", "--min-pool-age", "3"]
+        )
+        config = apply_arguments(Config(), args)
+        assert config.filters.min_pool_volume_24h_usd == pytest.approx(5_000.0)
+        assert config.filters.max_pool_turnover == pytest.approx(5.0)
+        assert config.filters.min_pool_age_days == pytest.approx(3.0)
+
+    def test_evm_only_restricts_to_confirmable_chains(self):
+        """Every route should be verifiable rather than counted and skipped."""
+        from arbsim.exchanges.evm_rpc import PUBLIC_ENDPOINTS
+
+        config = apply_arguments(Config(), self._parse(["--evm-only"]))
+        assert set(config.filters.allowed_chains) == set(PUBLIC_ENDPOINTS)
+        assert "solana" not in config.filters.allowed_chains
+
+    def test_explicit_chains_win_over_evm_only(self):
+        config = apply_arguments(
+            Config(), self._parse(["--evm-only", "--chains", "base"])
+        )
+        assert config.filters.allowed_chains == ("base",)
+
+    def test_max_evaluations_flag(self):
+        """The tier-2 cap bound on every cycle at 127 routes."""
+        config = apply_arguments(Config(), self._parse(["--max-evaluations", "48"]))
+        assert config.runtime.max_evaluations_per_tick == 48
+
+    def test_checkpoint_interval_flag(self):
+        """Interim reports are what make a multi-day run interruptible."""
+        config = apply_arguments(
+            Config(), self._parse(["--checkpoint-interval", "900"])
+        )
+        assert config.runtime.checkpoint_interval_seconds == 900.0
+
+    def test_checkpoint_interval_can_be_switched_off(self):
+        config = apply_arguments(Config(), self._parse(["--checkpoint-interval", "0"]))
+        assert config.runtime.checkpoint_interval_seconds == 0.0
+
+    def test_engine_honours_the_configured_evaluation_cap(self):
+        from arbsim.sim.engine import SimulationEngine
+
+        config = Config()
+        config.runtime.max_evaluations_per_tick = 7
+        engine = SimulationEngine(
+            routes=[make_route()], kucoin=None, dexscreener=None, config=config
+        )
+        assert engine.max_book_fetches_per_tick == 7
+
+    def test_explicit_engine_override_still_wins(self):
+        from arbsim.sim.engine import SimulationEngine
+
+        config = Config()
+        config.runtime.max_evaluations_per_tick = 7
+        engine = SimulationEngine(
+            routes=[make_route()], kucoin=None, dexscreener=None,
+            config=config, max_book_fetches_per_tick=3,
+        )
+        assert engine.max_book_fetches_per_tick == 3
+
+    def test_no_chain_confirm_disables_rpc(self):
+        config = apply_arguments(Config(), self._parse(["--no-chain-confirm"]))
+        assert not config.rpc.enabled
+
+    def test_allow_unconfirmed_permits_feed_priced_routes(self):
+        config = apply_arguments(Config(), self._parse(["--allow-unconfirmed"]))
+        assert not config.rpc.require_confirmation
+
+    def test_chain_confirmation_is_on_by_default(self):
+        config = apply_arguments(Config(), self._parse([]))
+        assert config.rpc.enabled
+        assert config.rpc.require_confirmation
+
     def test_no_cache_flag_zeroes_the_ttl(self):
         config = apply_arguments(Config(), self._parse(["--no-cache"]))
         assert config.runtime.cache_ttl_seconds == 0.0
@@ -273,6 +357,52 @@ class TestAggregation:
         assert "tokens" in json.loads(encoded)
 
 
+class TestSustainableRate:
+    """The metric that separates "showed a gap" from "worth trading"."""
+
+    def _token(self, cex_volume=100_000.0, pool_volume=200_000.0, participation=0.10):
+        config = Config()
+        config.capital.max_participation_rate = participation
+        result = make_result(tokens=("AAA",), duration=3_600.0)
+        for bot in result.bots.values():
+            bot.route.cex_volume_24h_usd = cex_volume
+            bot.route.pool.volume_24h_usd = pool_volume
+        token = summarise(result, config).tokens[0]
+        return token
+
+    def test_participation_caps_the_projection(self):
+        """A wide gap on a thin market is not a business."""
+        thin = self._token(cex_volume=10_000.0)
+        thick = self._token(cex_volume=10_000_000.0)
+        assert thin.sustainable_usd_per_hour < thick.sustainable_usd_per_hour
+
+    def test_the_slower_venue_binds(self):
+        thin_cex = self._token(cex_volume=10_000.0, pool_volume=10_000_000.0)
+        thin_pool = self._token(cex_volume=10_000_000.0, pool_volume=10_000.0)
+        assert thin_cex.sustainable_usd_per_hour == pytest.approx(
+            thin_pool.sustainable_usd_per_hour
+        )
+
+    def test_never_exceeds_the_unconstrained_projection(self):
+        """It is a ceiling on the old number, never a larger claim."""
+        token = self._token()
+        assert token.sustainable_usd_per_hour <= token.projected_usd_per_hour + 1e-9
+
+    def test_no_headroom_means_nothing_sustainable(self):
+        token = self._token()
+        for route in token.routes:
+            route.edge_p90_bps = 1.0
+            route.breakeven_bps = 100.0
+        assert token.sustainable_usd_per_hour == 0.0
+
+    def test_it_appears_in_the_report_and_the_json(self):
+        token = self._token()
+        assert "sustainable_usd_per_hour" in token.as_dict()
+        text = render_summary(summarise(make_result(), Config()))
+        assert "SUST$/HR" in text
+        assert "cannot be extrapolated" in text
+
+
 class TestPercentile:
     def test_empty_is_zero(self):
         assert _percentile([], 0.9) == 0.0
@@ -337,6 +467,49 @@ class TestRendering:
         summary = summarise(make_result(duration=12 * 3600.0), Config())
         assert "MONTHLY%" in render_summary(summary)
 
+    def _confirmation_summary(self, **overrides):
+        summary = summarise(make_result(), Config())
+        stats = {
+            "enabled": True, "require_confirmation": True, "confirmed": 100,
+            "skipped_unconfirmed": 55, "median_divergence_bps": 1.2,
+            "p90_divergence_bps": 4.5, "significant_divergences": 3,
+            "rpc_requests": 800, "rpc_failures": 0,
+            "routes_on_unsupported_chains": 0,
+            "routes_with_unreadable_pools": 0,
+        }
+        stats.update(overrides)
+        summary.confirmation = stats
+        return summary
+
+    def test_chain_confirmation_section_renders(self):
+        text = render_summary(self._confirmation_summary())
+        assert "CHAIN CONFIRMATION" in text
+        assert "100" in text
+
+    def test_unreadable_pools_are_reported(self):
+        """Uniswap V4's singleton and Curve's interface are a real gap."""
+        text = render_summary(
+            self._confirmation_summary(routes_with_unreadable_pools=55)
+        )
+        assert "could not be read" in text
+        assert "singleton" in text
+
+    def test_unsupported_chains_are_reported_separately(self):
+        text = render_summary(
+            self._confirmation_summary(routes_on_unsupported_chains=21)
+        )
+        assert "no reader" in text
+        assert "could not be read" not in text
+
+    def test_disabled_confirmation_is_called_out(self):
+        text = render_summary(self._confirmation_summary(enabled=False))
+        assert "DISABLED" in text
+        assert "upper bounds" in text
+
+    def test_absent_confirmation_stats_render_nothing(self):
+        text = render_summary(summarise(make_result(), Config()))
+        assert "CHAIN CONFIRMATION" not in text
+
     def test_data_quality_section_reports_rejections(self):
         """Discarded cycles must be visible, not silently dropped."""
         result = make_result()
@@ -347,6 +520,15 @@ class TestRendering:
         text = render_summary(summary)
         assert "DATA QUALITY" in text
         assert "7" in text and "3" in text and "11" in text
+
+    def test_participation_limits_are_reported(self):
+        """The cap is now the binding constraint, so it must be visible."""
+        summary = summarise(make_result(), Config())
+        summary.tokens[0].routes[0].declined_participation = 9
+        summary.tokens[0].routes[0].trimmed_to_participation = 4
+        text = render_summary(summary)
+        assert "no market flow left" in text
+        assert "sized down to available flow" in text
 
     def test_data_quality_section_is_omitted_when_clean(self):
         text = render_summary(summarise(make_result(), Config()))
@@ -401,6 +583,15 @@ class TestFileOutputs:
             rows = list(csv.DictReader(handle))
         assert rows[0]["chain"] == "base"
         assert rows[0]["reserve_source"] == "reported"
+
+    def test_routes_csv_carries_turnover(self, tmp_path):
+        """Volume/TVL is the contestedness proxy the thesis turns on."""
+        result = make_result()
+        written = write_outputs(summarise(result, Config()), result, tmp_path)
+        with written["routes"].open(encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        assert "turnover" in rows[0]
+        assert float(rows[0]["turnover"]) == pytest.approx(0.25)
 
     def test_output_directory_is_created(self, tmp_path):
         target = tmp_path / "nested" / "out"

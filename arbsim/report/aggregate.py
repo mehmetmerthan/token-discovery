@@ -60,12 +60,52 @@ class RouteSummary:
     rejected_implausible_edge: int = 0
     rejected_stale_repeat: int = 0
     rejected_stale_pool: int = 0
+    declined_participation: int = 0
+    trimmed_to_participation: int = 0
     costs: CostLedger = field(default_factory=CostLedger)
 
     @property
     def headroom_bps(self) -> float:
         """How far the typical good gap clears the cost of capturing it."""
         return self.edge_p90_bps - self.breakeven_bps
+
+    def sustainable_usd_per_hour(self, config: Config, duration_hours: float) -> float:
+        """Hourly profit the venues could actually support, not just offer.
+
+        Two ceilings bind and the lower one wins:
+
+        *Participation* -- a share of the flow that genuinely passes through
+        the slower venue.  This is the ceiling ``projected_usd_per_hour``
+        misses, and missing it is how a run once booked 556% of a market's
+        contemporaneous volume in one direction and called it profit.
+
+        *Opportunity* -- how often a gap actually appeared, times the size
+        the books could absorb at that moment.  No amount of available flow
+        helps if the gap is not there.
+
+        This is the number that answers "is this token worth trading", as
+        opposed to "did this token show a gap".
+        """
+        headroom = max(0.0, self.headroom_bps)
+        if headroom <= 0 or duration_hours <= 0 or self.ticks == 0:
+            return 0.0
+
+        volumes = [
+            value
+            for value in (self.route.cex_volume_24h_usd, self.route.pool.volume_24h_usd)
+            if value > 0
+        ]
+        participation_per_hour = (
+            min(volumes) / 24.0 * config.capital.max_participation_rate
+            if volumes and config.capital.max_participation_rate > 0
+            else float("inf")
+        )
+
+        opportunities_per_hour = self.opportunity_rate * self.ticks / duration_hours
+        opportunity_per_hour = opportunities_per_hour * self.capacity_usd
+
+        tradeable_per_hour = min(participation_per_hour, opportunity_per_hour)
+        return tradeable_per_hour * headroom / 10_000.0
 
     @property
     def win_rate(self) -> float:
@@ -99,6 +139,8 @@ class RouteSummary:
             "rejected_implausible_edge": self.rejected_implausible_edge,
             "rejected_stale_repeat": self.rejected_stale_repeat,
             "rejected_stale_pool": self.rejected_stale_pool,
+            "declined_participation": self.declined_participation,
+            "trimmed_to_participation": self.trimmed_to_participation,
             "costs": self.costs.as_dict(),
         }
 
@@ -111,6 +153,7 @@ class TokenSummary:
     routes: list[RouteSummary] = field(default_factory=list)
     duration_hours: float = 0.0
     capital_usd: float = 0.0
+    config: Config | None = None
 
     @property
     def trades(self) -> int:
@@ -208,6 +251,24 @@ class TokenSummary:
         return per_hour * self.capacity_usd * headroom / 10_000.0
 
     @property
+    def sustainable_usd_per_hour(self) -> float:
+        """Best route's participation-limited hourly profit.
+
+        Unlike ``projected_usd_per_hour`` this respects the flow the venues
+        actually carry, so a wide gap on a market that trades $100k a day
+        cannot be extrapolated into a business.
+        """
+        if self.config is None:
+            return 0.0
+        return max(
+            (
+                route.sustainable_usd_per_hour(self.config, self.duration_hours)
+                for route in self.routes
+            ),
+            default=0.0,
+        )
+
+    @property
     def roi(self) -> float:
         return return_on_investment(self.profit_usd, self.capital_usd)
 
@@ -262,6 +323,7 @@ class TokenSummary:
             "monthly_roi": round(self.monthly_roi, 6),
             "realised_usd_per_hour": round(self.realised_usd_per_hour, 4),
             "projected_usd_per_hour": round(self.projected_usd_per_hour, 4),
+            "sustainable_usd_per_hour": round(self.sustainable_usd_per_hour, 4),
             "breakeven_bps": round(self.breakeven_bps, 2),
             "edge_p90_bps": round(self.edge_p90_bps, 2),
             "edge_max_bps": round(self.edge_max_bps, 2),
@@ -282,6 +344,7 @@ class RunSummary:
     duration_seconds: float
     tick_count: int
     discovery: dict = field(default_factory=dict)
+    confirmation: dict = field(default_factory=dict)
 
     @property
     def total_profit_usd(self) -> float:
@@ -316,6 +379,7 @@ class RunSummary:
             "tokens_analysed": len(self.tokens),
             "tokens_viable": len(self.viable_tokens),
             "discovery": self.discovery,
+            "chain_confirmation": self.confirmation,
             "config": self.config.as_dict(),
             "tokens": [token.as_dict() for token in self.ranked()],
         }
@@ -336,6 +400,7 @@ def summarise(
                 token=bot.route.token_symbol,
                 duration_hours=duration_hours,
                 capital_usd=config.capital.total_usd,
+                config=config,
             ),
         )
         token.routes.append(summary)
@@ -362,12 +427,17 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.rejected_implausible_edge = bot.stats.rejected_implausible_edge
     summary.rejected_stale_repeat = bot.stats.rejected_stale_repeat
     summary.rejected_stale_pool = bot.stats.rejected_stale_pool
+    summary.declined_participation = bot.stats.declined_participation
+    summary.trimmed_to_participation = bot.stats.trimmed_to_participation
     summary.costs = bot.ledger
 
     notional = config.capital.resolved_max_trade_usd()
     summary.breakeven_bps = _route_breakeven(bot, config, notional)
     summary.capacity_usd = _route_capacity(bot, config, notional)
 
+    # Implausible readings are excluded here exactly as they are excluded
+    # from trading, so a bad snapshot cannot inflate the structural score of
+    # a token it was never allowed to trade.
     ceiling = config.strategy.max_tradeable_edge_bps
     edges = [edge for edge in bot.spread_samples if -1e6 < edge <= ceiling]
     if edges:

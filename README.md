@@ -141,7 +141,31 @@ almost all of it one token repeatedly capturing an identical 40% gap that did
 not exist. All four guards are configurable and can be relaxed, but the
 defaults are what make the output trustworthy.
 
-### 6. Costs — the full stack
+### 6. Chain confirmation — screening on the feed, executing on truth
+
+The feed that discovers pools also priced them, in both tiers. Measured
+against the chain it runs **~30s behind**, diverging up to 90 bps during
+moves, and fewer than half the gaps it reported survived re-pricing. Screening
+on that is fine — it only decides where to look. Executing on it is not.
+
+So tier 2 now re-reads the flagged pools directly:
+
+| Tier | Source | Job |
+|---|---|---|
+| Discovery | DexScreener | which pools exist, across ~30 chains |
+| Tier 1 screen | DexScreener + KuCoin tickers | cheap wide sweep, find candidates |
+| **Tier 2 confirm** | **chain RPC + KuCoin L2** | verify the gap is real, then execute |
+
+Roughly 20 chain reads per cycle rather than 800, which is what makes it
+affordable. A constant-product pool read via `getReserves()` yields price
+*and* exact depth; a concentrated pool read via `slot0()` yields the true
+price, with depth still synthesised from TVL.
+
+Every trade is labelled `price_source`: `chain` or `feed`. Non-EVM venues have
+no reader yet, so by default their routes are counted and reported but **not
+traded** (`--allow-unconfirmed` overrides).
+
+### 7. Costs — the full stack
 
 ```
 c_trade(two-point)  = f_CEXlimit + f_DEX + s_DEX                        Eq. (6)
@@ -228,7 +252,7 @@ about fixed costs, made to scale with the capital base.
 ## Testing
 
 ```bash
-python -m pytest              # 411 tests
+python -m pytest              # 520 tests
 python -m arbsim selftest     # replicate the paper's published figures
 ```
 
@@ -291,13 +315,13 @@ silently — each is visible in the output.
 ```
 arbsim/
   core/        amm.py  orderbook.py  costs.py  profit.py  models.py
-  exchanges/   kucoin.py  dexscreener.py  http.py
+  exchanges/   kucoin.py  dexscreener.py  evm_rpc.py  http.py
   discovery/   universe.py  pools.py  routes.py  discover.py
   sim/         quoting.py  portfolio.py  execution.py  bot.py  engine.py
   report/      aggregate.py  render.py
   config.py  cli.py  selftest.py
 scripts/       research tooling — reads arbsim, never imported by it
-tests/         482 tests
+tests/         520 tests
 ```
 
 `core/` is pure and offline — every equation lives there and is tested in

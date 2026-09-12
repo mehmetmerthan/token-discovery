@@ -85,9 +85,17 @@ class PoolSeries:
         significant-figure count, because relative precision depends on the
         magnitude: a price of 0.5768 carries 0.87 bp of rounding, while
         1.323e-09 carries nearly 4 bp for the same four digits.
+
+        The *finest* precision observed across the window is used, not the
+        typical one.  A price that happens to land on a round number prints
+        with trailing zeros stripped -- a feed reporting ``1.6000`` arrives as
+        ``1.6`` -- which on its own would imply a 312 bp floor and hide any
+        real disagreement behind it.  Over many samples some will show the
+        feed's full precision, and that is the honest bound.
         """
-        floors: list[float] = []
-        for row in self.samples[:50]:
+        finest_ulp = math.inf
+        reference_price = 0.0
+        for row in self.samples:
             price = float(row["feed_price_native"])
             if price <= 0:
                 continue
@@ -95,8 +103,12 @@ class PoolSeries:
             if not isinstance(exponent, int):
                 continue
             unit_in_last_place = 10.0**exponent
-            floors.append(0.5 * unit_in_last_place / price * 10_000.0)
-        return statistics.median(floors) if floors else 0.0
+            if unit_in_last_place < finest_ulp:
+                finest_ulp = unit_in_last_place
+                reference_price = price
+        if not math.isfinite(finest_ulp) or reference_price <= 0:
+            return 0.0
+        return 0.5 * finest_ulp / reference_price * 10_000.0
 
     def movement_threshold_bps(self) -> float:
         """Smallest chain move the feed could even express.

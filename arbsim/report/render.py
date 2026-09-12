@@ -71,12 +71,72 @@ def render_summary(summary: RunSummary, top: int = 25) -> str:
     sections.append("\nCOST STRUCTURE OF THE LEADERS")
     sections.append(_cost_table(ranked[:10], config))
 
+    confirmation = _chain_confirmation(summary)
+    if confirmation:
+        sections.append(confirmation)
+
     quality = _data_quality(summary)
     if quality:
         sections.append(quality)
 
     sections.append(_verdict(summary, viable, traded))
     return "\n".join(sections)
+
+
+def _chain_confirmation(summary: RunSummary) -> str:
+    """Report how much of the run was priced from the chain rather than a feed.
+
+    This is the difference between a result and a guess. The feed is roughly
+    30 seconds behind and disagrees by up to 90 bps during moves, so a trade
+    booked on feed pricing may be capturing a gap that closed before it was
+    ever seen. The counts here say which kind of number the report contains.
+    """
+    stats = summary.confirmation or {}
+    if not stats:
+        return ""
+    if not stats.get("enabled", False):
+        return (
+            "\nCHAIN CONFIRMATION: DISABLED"
+            "\n  Every price below came from the data feed, which runs about"
+            "\n  30s behind the chain. Treat the edges as upper bounds."
+        )
+
+    unsupported = stats.get("routes_on_unsupported_chains", 0)
+    unreadable = stats.get("routes_with_unreadable_pools", 0)
+    lines = [
+        "\nCHAIN CONFIRMATION (tier 2: pools re-read on chain before booking)",
+        f"  prices confirmed on chain            {stats.get('confirmed', 0):>8,}",
+        f"  skipped, could not confirm           {stats.get('skipped_unconfirmed', 0):>8,}",
+        f"  feed-vs-chain median / p90 (bps)     "
+        f"{stats.get('median_divergence_bps', 0.0):>8.2f} /"
+        f" {stats.get('p90_divergence_bps', 0.0):>6.2f}",
+        f"  disagreements past the warn level    "
+        f"{stats.get('significant_divergences', 0):>8,}",
+        f"  rpc requests / failures              "
+        f"{stats.get('rpc_requests', 0):>8,} / {stats.get('rpc_failures', 0):,}",
+    ]
+    if unsupported:
+        lines.append(
+            f"  routes on chains with no reader      {unsupported:>8,}"
+        )
+        lines.append(
+            "    (non-EVM venues; "
+            + (
+                "not traded, so they are absent from the ranking above"
+                if stats.get("require_confirmation", True)
+                else "traded on feed pricing -- see price_source in trades.csv"
+            )
+            + ")"
+        )
+    if unreadable:
+        lines.append(f"  routes whose pool could not be read   {unreadable:>8,}")
+        lines.append(
+            "    (Uniswap V4 keeps every pool in one singleton contract and"
+        )
+        lines.append(
+            "     Curve exposes coins()/balances(), so neither answers the probe)"
+        )
+    return "\n".join(lines)
 
 
 def _data_quality(summary: RunSummary) -> str:
@@ -86,13 +146,18 @@ def _data_quality(summary: RunSummary) -> str:
     profit, so the filtering has to be auditable. These counts are what stand
     between the ranking and a feed artefact.
     """
-    totals = {"mismatch": 0, "implausible": 0, "stale": 0, "old": 0}
+    totals = {
+        "mismatch": 0, "implausible": 0, "stale": 0, "old": 0,
+        "no_flow": 0, "trimmed": 0,
+    }
     for token in summary.tokens:
         for route in token.routes:
             totals["mismatch"] += route.rejected_reference_mismatch
             totals["implausible"] += route.rejected_implausible_edge
             totals["stale"] += route.rejected_stale_repeat
             totals["old"] += route.rejected_stale_pool
+            totals["no_flow"] += route.declined_participation
+            totals["trimmed"] += route.trimmed_to_participation
     if not any(totals.values()):
         return ""
 
@@ -102,6 +167,8 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  gap too large to be a real opportunity  {totals['implausible']:>8,}"
         f"\n  price unmoved since this route traded   {totals['stale']:>8,}"
         f"\n  pool snapshot too old to trust          {totals['old']:>8,}"
+        f"\n  no market flow left to trade against    {totals['no_flow']:>8,}"
+        f"\n  trades sized down to available flow     {totals['trimmed']:>8,}"
     )
 
 
@@ -132,7 +199,7 @@ def _token_table(tokens: list[TokenSummary]) -> str:
         "TRADES",
         "PROFIT$",
         "$/HR",
-        "PROJ$/HR",
+        "SUST$/HR",
         "EDGE p90",
         "B/EVEN",
         "HEAD",
@@ -152,7 +219,7 @@ def _token_table(tokens: list[TokenSummary]) -> str:
                 str(token.trades),
                 f"{token.profit_usd:,.3f}",
                 f"{token.realised_usd_per_hour:,.3f}",
-                f"{token.projected_usd_per_hour:,.3f}",
+                f"{token.sustainable_usd_per_hour:,.3f}",
                 f"{token.edge_p90_bps:,.1f}",
                 f"{token.breakeven_bps:,.1f}",
                 f"{token.headroom_bps:,.1f}",
@@ -319,6 +386,13 @@ def _verdict(
     )
     lines.append("    HEAD      EDGE p90 - B/EVEN; must be positive to trade")
     lines.append("    OPP%      share of cycles where the gap cleared cost")
+    lines.append(
+        "    SUST$/HR  hourly profit the venues could actually support --"
+    )
+    lines.append(
+        "              capped at a share of real flow, so a wide gap on a"
+    )
+    lines.append("              thin market cannot be extrapolated"),
     lines.append("    CAP$      trade size the venues absorb within slippage budget")
     return "\n".join(lines)
 
@@ -401,6 +475,7 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
         "bridge_symbol",
         "pool_liquidity_usd",
         "pool_volume_24h_usd",
+        "turnover",
         "reserve_source",
         "fee_bps",
         "gas_usd",
@@ -430,6 +505,7 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
                         "bridge_symbol": route_summary.route.bridge_symbol,
                         "pool_liquidity_usd": round(pool.liquidity_usd, 2),
                         "pool_volume_24h_usd": round(pool.volume_24h_usd, 2),
+                        "turnover": round(pool.turnover, 4),
                         "reserve_source": pool.reserve_source,
                         "fee_bps": round(pool.fee * 10_000, 2),
                         "gas_usd": route_summary.route.gas_usd,
@@ -459,6 +535,7 @@ def _write_trades_csv(result: SimulationResult, path: Path) -> None:
         "configured_spread_bps",
         "dex_drift_bps",
         "cex_drift_bps",
+        "price_source",
     ]
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")

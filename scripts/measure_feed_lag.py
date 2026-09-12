@@ -49,7 +49,8 @@ from arbsim.exchanges.dexscreener import DexScreenerClient
 from arbsim.exchanges.http import HttpClient
 from arbsim.exchanges.kucoin import KuCoinClient
 
-from scripts.evm_rpc import EvmRpcClient, PoolIdentity, PUBLIC_ENDPOINTS
+from arbsim.exchanges.evm_rpc import EvmRpcClient, PoolIdentity, PUBLIC_ENDPOINTS
+
 
 logger = logging.getLogger("measure")
 
@@ -158,10 +159,9 @@ async def bootstrap(
             target.base_symbol = record.base_symbol.strip().upper()
             target.quote_symbol = record.quote_symbol.strip().upper()
 
-            try:
-                identity = await rpc.identify_pool(chain, target.pool_address)
-            except Exception as exc:  # noqa: BLE001 - one bad pool must not stop the sweep
-                logger.warning("could not identify %s: %s", target.key, exc)
+            identity = await rpc.identity(chain, target.pool_address)
+            if identity is None:
+                logger.warning("could not identify %s", target.key)
                 continue
 
             target.identity = identity
@@ -270,7 +270,12 @@ class Sampler:
             chain, [target.pool_address for target in targets]
         )
         block_task = self.rpc.block_number(chain)
-        read_tasks = [self.rpc.read_pool(target.identity) for target in targets]
+        read_tasks = [
+            self.rpc.read_price(
+                chain, target.pool_address, target.base_address, target.quote_address
+            )
+            for target in targets
+        ]
 
         feed, block, *readings = await asyncio.gather(
             feed_task, block_task, *read_tasks, return_exceptions=True
@@ -292,14 +297,11 @@ class Sampler:
         if feed is None or reading is None:
             return None
         feed_price_native = feed.price_native
-        if feed_price_native <= 0 or reading.price_token1_per_token0 <= 0:
+        if feed_price_native <= 0 or reading.price_native <= 0:
             return None
 
-        rpc_price_native = (
-            1.0 / reading.price_token1_per_token0
-            if target.inverted
-            else reading.price_token1_per_token0
-        )
+        # read_price returns the price already oriented to base/quote.
+        rpc_price_native = reading.price_native
         divergence = (rpc_price_native / feed_price_native - 1.0) * 10_000.0
 
         quote_usd = quote_price_usd(target, tickers)

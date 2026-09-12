@@ -21,7 +21,7 @@ from scripts.analyse_feed_lag import (
     load,
     percentile,
 )
-from scripts.evm_rpc import (
+from arbsim.exchanges.evm_rpc import (
     TWO_POW_96,
     EvmRpcClient,
     RpcError,
@@ -349,6 +349,32 @@ class TestQuantisationFloor:
         series = make_series([77351.6] * 5, [77351.6] * 5)
         assert series.quantisation_floor_bps() < 0.05
 
+    def test_a_round_number_does_not_inflate_the_floor(self):
+        """A feed reporting 1.6000 arrives as 1.6 once parsed as a float.
+
+        Taken alone that implies a 312 bp floor, which would hide any real
+        disagreement behind it. The finest precision seen in the window is
+        the honest bound.
+        """
+        prices = [1.6, 1.6012, 1.5998, 1.6, 1.6003]
+        floor = make_series(prices, prices).quantisation_floor_bps()
+        assert floor == pytest.approx(0.31, rel=0.1)
+
+    def test_floor_uses_the_finest_precision_not_the_typical_one(self):
+        coarse_only = make_series([2.0] * 5, [2.0] * 5)
+        with_one_precise = make_series([2.0, 2.0, 2.0001], [2.0, 2.0, 2.0001])
+        assert with_one_precise.quantisation_floor_bps() < (
+            coarse_only.quantisation_floor_bps()
+        )
+
+    def test_no_usable_prices_gives_a_zero_floor(self):
+        series = PoolSeries(
+            token="T", chain="base", dex="d", pair="p", kind="v2",
+            reserve_source="reported", liquidity_usd=1.0,
+        )
+        series.samples = [{"feed_price_native": 0.0, "rpc_price_native": 0.0}]
+        assert series.quantisation_floor_bps() == 0.0
+
 
 class TestMovementDetection:
     def test_flat_series_shows_no_movement(self):
@@ -410,16 +436,21 @@ class TestLagEstimation:
         assert lag == 10
         assert clipped is True
 
-    def test_a_lag_far_outside_the_window_is_reported_indeterminate(self):
-        """Better to admit ignorance than to report the window's edge as fact.
+    def test_a_lag_far_outside_the_window_is_reported_as_a_lower_bound(self):
+        """A lag beyond the search range is pinned and flagged, not invented.
 
-        When the true lag is far beyond the search range, no shift inside it
-        fits noticeably better than any other, so no lag claim is made.
+        Reporting the window's edge with ``clipped`` set says "at least this
+        much", which is honest. Reporting it bare would understate the lag
+        without saying so.
         """
         chain = self._ramp(60)
         feed = [chain[0]] * 40 + chain[:-40]
-        _, determinate, _ = make_series(feed, chain).estimate_lag_samples(max_lag=5)
-        assert determinate is False
+        lag, determinate, clipped = make_series(feed, chain).estimate_lag_samples(
+            max_lag=5
+        )
+        assert determinate is True
+        assert lag == 5
+        assert clipped is True
 
 
 class TestEdgeSurvival:

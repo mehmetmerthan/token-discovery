@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from ..config import Config
 from ..core.amm import Pool
 from ..core.costs import CostLedger
+from ..core.stats import ReservoirSample
 from ..core.models import Direction, Route, Strategy
 from ..core.orderbook import OrderBook
 from ..core.profit import RoundTrip
@@ -74,6 +75,8 @@ class TradeRecord:
     aborted_reason: str
     costs: dict
     legs: list
+    price_source: str = "feed"
+    """``chain`` when the DEX price was confirmed on chain before booking."""
 
     def as_dict(self) -> dict:
         return {
@@ -89,6 +92,7 @@ class TradeRecord:
             "configured_spread_bps": round(self.spread_bps, 3),
             "dex_drift_bps": round(self.dex_drift_bps, 3),
             "cex_drift_bps": round(self.cex_drift_bps, 3),
+            "price_source": self.price_source,
             "aborted_reason": self.aborted_reason,
             "costs": self.costs,
         }
@@ -124,6 +128,14 @@ class BotStats:
     """Cycles skipped because the reference price had not moved since a trade."""
     rejected_stale_pool: int = 0
     """Cycles skipped because the pool snapshot was too old to trust."""
+    chain_confirmed_cycles: int = 0
+    """Evaluations that ran on a chain-confirmed price rather than the feed."""
+    declined_below_floor: int = 0
+    """Profitable cycles too small to be worth booking (``min_profit_usd``)."""
+    declined_participation: int = 0
+    """Cycles skipped because the route had used up its share of the flow."""
+    trimmed_to_participation: int = 0
+    """Trades sized down to the flow the venues actually support."""
 
 
 class RouteBot:
@@ -142,8 +154,12 @@ class RouteBot:
         self.stats = BotStats()
         self.realised_profit_usd: float = 0.0
         self.started_at: float = time.time()
-        self.spread_samples: list[float] = []
+        self.spread_samples = ReservoirSample(
+            capacity=config.runtime.max_edge_samples
+        )
         self.last_trade_reference: float = 0.0
+        self.price_source: str = "feed"
+        self.traded_notional_usd: float = 0.0
 
     # -- data-quality guards ------------------------------------------------
 
@@ -196,6 +212,48 @@ class RouteBot:
             return False
         return True
 
+    def participation_budget_usd(self, now: float) -> float:
+        """Notional this route may still trade without dominating the market.
+
+        A dislocation can be real and still not be repeatable.  The flow the
+        venues actually supply is the limit, so budget accrues with elapsed
+        time against the slower of the CEX market and the DEX pool -- either
+        can bind, and using the faster one would overstate capacity.
+
+        Returns infinity when neither venue reports volume, since refusing
+        to trade on missing data would be a silent, unexplained halt.
+        """
+        rate = self.config.capital.max_participation_rate
+        if rate <= 0:
+            return float("inf")
+        cex_volume = self.route.cex_volume_24h_usd
+        pool_volume = self.route.pool.volume_24h_usd
+        volumes = [value for value in (cex_volume, pool_volume) if value > 0]
+        if not volumes:
+            return float("inf")
+
+        elapsed = max(
+            now - self.started_at,
+            self.config.capital.participation_warmup_seconds,
+        )
+        market_flow = min(volumes) * elapsed / 86_400.0
+        return max(0.0, market_flow * rate - self.traded_notional_usd)
+
+    def _cap_to_participation(self, notional: float, now: float) -> float:
+        """Trim a trade to the participation budget, or drop it if too small.
+
+        Trimming rather than refusing is what a real operator would do: take
+        the size the market supports instead of standing aside entirely.
+        """
+        budget = self.participation_budget_usd(now)
+        if notional <= budget:
+            return notional
+        if budget < self.config.capital.min_trade_usd:
+            self.stats.declined_participation += 1
+            return 0.0
+        self.stats.trimmed_to_participation += 1
+        return budget
+
     def _reference_has_moved(self, reference: float) -> bool:
         """True when the pool has re-priced since this route last traded.
 
@@ -247,7 +305,7 @@ class RouteBot:
         buy_cex_edge = (1.0 - top_ask / reference) * 10_000.0
         edge = max(sell_cex_edge, buy_cex_edge)
         self.stats.best_edge_bps = max(self.stats.best_edge_bps, edge)
-        self.spread_samples.append(edge)
+        self.spread_samples.add(edge)
 
         if not self._edge_is_plausible(edge):
             return RouteSignal(self.route.route_id, False, "implausible edge")
@@ -294,6 +352,7 @@ class RouteBot:
         bridge_book: OrderBook | None,
         bridge_price_usd: float,
         now: float,
+        price_source: str = "feed",
     ) -> list[TradeRecord]:
         """Price and settle whatever this tick makes executable.
 
@@ -301,6 +360,9 @@ class RouteBot:
         spread when the gap is wide enough to pay for a taker round trip.
         """
         self.last_book = token_book
+        self.price_source = price_source
+        if price_source == "chain":
+            self.stats.chain_confirmed_cycles += 1
         view = MarketView(
             route=self.route,
             pool=pool,
@@ -527,7 +589,7 @@ class RouteBot:
         else:
             return None
 
-        notional = min(quoted, available)
+        notional = self._cap_to_participation(min(quoted, available), now)
         if notional < self.config.capital.min_trade_usd:
             return None
 
@@ -578,6 +640,7 @@ class RouteBot:
                 candidate.ask_price, "ask"
             )
             notional = min(candidate.ask_usd, crossing)
+        notional = self._cap_to_participation(notional, now)
         if notional < self.config.capital.min_trade_usd:
             return None
 
@@ -609,8 +672,18 @@ class RouteBot:
             logger.debug("cycle aborted for %s: %s", self.route.route_id, trip.aborted_reason)
             return None
 
+        # An economically trivial win is not a win. Below the floor a real
+        # system would not spend the transaction, and counting it would pad
+        # the trade count with noise. Losses are always booked -- declining
+        # to record them would flatter the result.
+        floor = self.config.capital.min_profit_usd
+        if 0.0 < trip.profit_usd < floor:
+            self.stats.declined_below_floor += 1
+            return None
+
         self.ledger.merge(trip.ledger)
         self.realised_profit_usd += trip.profit_usd
+        self.traded_notional_usd += trip.notional_usd
         self.last_trade_reference = reference
         self.inventory.cex_settlement_usd = max(
             0.0, self.inventory.cex_settlement_usd + trip.profit_usd
@@ -643,6 +716,7 @@ class RouteBot:
             aborted_reason="",
             costs=trip.ledger.as_dict(),
             legs=trip.legs,
+            price_source=self.price_source,
         )
         self.trades.append(record)
         self._maybe_rotate(reference)
