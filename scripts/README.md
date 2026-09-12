@@ -1,0 +1,98 @@
+# scripts/ — research tooling
+
+Throwaway measurement code that **reads from `arbsim` but is never imported by
+it**. Nothing in `arbsim/` is modified by anything here; the simulator behaves
+exactly as it does without this directory.
+
+## Why this exists
+
+Everything the simulator reports traces back to one input: the DEX price from
+DexScreener. That feed had never been checked against the chain. If it lags,
+part of every "edge" the simulator found is really our own staleness — and the
+data-quality guards inside `arbsim` **cannot** catch it, because the reference
+cross-check compares two numbers from the *same* snapshot. Both go stale
+together and still agree.
+
+So before spending days on a long observation run, or a cent on live trading,
+the feed gets checked against ground truth.
+
+## Usage
+
+```bash
+# 1. Produce candidates (normal simulator run)
+python -m arbsim run --config config.yaml
+
+# 2. Measure those exact pools against chain RPC
+python -m scripts.measure_feed_lag --duration 1800 --interval 3 \
+    --tokens VVV,MARSCOIN,AERO --out out/measure/feed_lag.jsonl
+
+# 3. Decide whether the edge survives
+python -m scripts.analyse_feed_lag --input out/measure/feed_lag.jsonl --interval 3
+```
+
+No API keys, no accounts, no money. Public RPC endpoints only, with rotation
+across several per chain — a single endpoint rate-limits after a handful of
+batched calls, which would otherwise appear as silent gaps in the data.
+
+Pool addresses are read from `report.json`, not `routes.csv`: only the JSON
+carries them, and measuring the exact pools the simulator priced is the point.
+Re-running discovery might select different ones.
+
+## What gets measured
+
+Three sources sampled on the same timer, one JSONL record per pool per tick:
+
+| Source | Role |
+|---|---|
+| DexScreener | the price the simulator currently trades on |
+| Chain RPC | the same pool, read directly — ground truth |
+| KuCoin | top of book, identical for both, isolating the DEX side |
+
+`getReserves()` covers Uniswap V2 forks and Solidly forks (Aerodrome);
+`slot0()` covers V3 forks. The pool's family is **probed, not assumed** — the
+feed reports no version label at all for many concentrated pools, so trusting
+labels would apply constant-product maths to pools that don't obey it.
+
+## Three results, in increasing order of importance
+
+**1. Price disagreement**, reported separately from the feed's *quantisation
+floor*. DexScreener publishes a rounded decimal, so a pool quoted at `0.5768`
+carries ~0.87 bp of rounding before any staleness is involved. The floor is
+computed from the actual unit in the last place, because relative precision
+depends on magnitude — four digits on `1.323e-09` is worth nearly 4 bp.
+Counting rounding as lag would overstate the problem.
+
+**2. Feed lag**, estimated by shifting the chain series against the feed series
+and finding the shift that minimises disagreement. Reported as **indeterminate**
+when the pool barely moved — if a pool traded flat, every shift fits equally
+well, and claiming "zero lag" from no data would be the worst possible error.
+A lag pinned at the edge of the search window is marked `>Ns`, since the true
+value may be larger.
+
+**3. Edge survival** — the one that decides whether the simulator's results
+stand. Every sample where the feed showed a tradeable gap is re-priced from
+chain truth. A gap that vanishes under ground truth was never an opportunity.
+
+## Two kinds of pool, two different tests
+
+The candidate pools split by how `arbsim` prices them, and each kind tests
+something different:
+
+- **`reported`** — genuine constant product. Reserves *are* the price on both
+  sides, so any disagreement is pure feed staleness.
+- **`synthetic`** — concentrated liquidity, where the simulator invents
+  balanced reserves from TVL and takes the feed's price on trust. Reading
+  `slot0` tests the staleness *and* that approximation, which had never been
+  validated against a real pool.
+
+## Promotion path
+
+This is deliberately disposable. If the measurement says RPC pricing is needed
+in the simulator, `evm_rpc.py` gets promoted into `arbsim/exchanges/` properly,
+with the rest of the tested code — not copied out of here as-is.
+
+Note that RPC is required for live trading regardless of what this measurement
+finds, because RPC is how a swap is executed, how `amountOutMin` is computed,
+and how on-chain balances are read. The question here is narrower: whether the
+*research* numbers are trustworthy, and whether DexScreener is good enough for
+the long observation run.

@@ -246,6 +246,21 @@ with stubbed feeds.
 
 ---
 
+## Validating the data source
+
+Every number here traces back to one input: the DEX price from DexScreener.
+`scripts/` checks that feed against the chain itself — see
+[scripts/README.md](scripts/README.md). It matters because the guards above
+*cannot* catch feed staleness: the reference cross-check compares two numbers
+from the same snapshot, so both go stale together and still agree.
+
+```bash
+python -m scripts.measure_feed_lag --duration 1800 --interval 3
+python -m scripts.analyse_feed_lag --input out/measure/feed_lag.jsonl
+```
+
+No keys, no accounts, no money — public RPC only.
+
 ## Known limits
 
 These are properties of the approach, not defects to be worked around
@@ -281,7 +296,8 @@ arbsim/
   sim/         quoting.py  portfolio.py  execution.py  bot.py  engine.py
   report/      aggregate.py  render.py
   config.py  cli.py  selftest.py
-tests/         411 tests
+scripts/       research tooling — reads arbsim, never imported by it
+tests/         482 tests
 ```
 
 `core/` is pure and offline — every equation lives there and is tested in
