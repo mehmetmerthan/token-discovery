@@ -138,8 +138,37 @@ counted and printed rather than silently dropped:
 
 The third one matters most. An early run "earned" \$875 in eight minutes,
 almost all of it one token repeatedly capturing an identical 40% gap that did
-not exist. All four guards are configurable and can be relaxed, but the
-defaults are what make the output trustworthy.
+not exist.
+
+Four further gates decide whether a trade is worth *making*, rather than
+whether a price is *real*. Each was added because a run lost money in a way the
+previous gates could not see:
+
+- **Transfer-tax screen.** Route tokens are probed over RPC for fee-on-transfer
+  contracts. A taxed token shows a permanent gap exactly the size of its tax,
+  because its quoted and executable prices differ by that much forever — and it
+  looks *ideal* to a screener: always present, never closing, far above cost.
+  GIGGLE (5% each way) topped a 24-hour run with \$168.26 of entirely
+  unrealisable profit: 500 bps of tax against a gap that never exceeded 488.
+- **Demonstrated edge.** No quote rests on a market that has never produced a
+  gap clearing its own cost. Quoting 81.6 bps into a market whose 90th
+  percentile is 29.7 bps means the only orders that can cross are ones moving
+  the price through you: 167 such fills lost \$286.63 at a **1.8%** win rate,
+  and past 40 bps of drift the win rate was exactly 0.0% over 196 consecutive
+  trades. Takers are not gated — they fire only on an already-open gap.
+- **Economic size floor.** Gas is fixed, so viability depends on the size
+  actually traded, not the size screened. Participation and depth caps cut real
+  trades to \$10–25, where \$0.15 of BSC gas is 90–150 bps and Ethereum's
+  \$2.50 reached **2,498 bps**. Inverting `max_gas_fraction_of_trade` gives a
+  minimum economic trade per chain.
+- **Pre-trade pricing.** A taker knows its whole outcome in advance — AMM
+  output from reserves, CEX fill from the book, gas fixed — so a cycle that
+  prices out negative is simply not sent. Maker fills are still always booked:
+  a quote that gets hit had no such choice, which is why a resting quote is
+  priced for the *smallest* fill it would accept rather than the largest.
+
+All of these are configurable and can be relaxed, but the defaults are what
+make the output trustworthy.
 
 ### 6. Chain confirmation — screening on the feed, executing on truth
 
@@ -196,7 +225,7 @@ a target margin**, which is the same reasoning applied per route. Set
 ## Reading the report
 
 ```
-#  TOKEN  STRAT  SCORE  TRADES  PROFIT$  $/HR  PROJ$/HR  EDGE p90  B/EVEN  HEAD  OPP%  CAP$
+#  TOKEN  STRAT  SCORE  TRADES  PROFIT$  $/HR  SUST$/HR  EDGE p90  B/EVEN  HEAD  OPP%  CAP$
 ```
 
 | Column | Meaning |
@@ -207,7 +236,7 @@ a target margin**, which is the same reasoning applied per route. Set
 | `OPP%` | share of monitoring cycles where the gap cleared cost |
 | `CAP$` | trade size the venues absorb inside the slippage budget |
 | `$/HR` | realised, from simulated fills |
-| `PROJ$/HR` | structural: opportunity rate × capacity × headroom |
+| `SUST$/HR` | structural, **capped at a share of real market flow** |
 
 Two answers are reported because either alone misleads over a short window.
 **Realised** profit is authoritative when trades occurred, but a short run can
@@ -220,6 +249,19 @@ which the trade count exposes.
 
 `CAP$` matters as much as `HEAD`: a 200 bps gap on \$40 of depth is not a
 business, which is why the score weights capacity.
+
+`SUST$/HR` is the number to trust, and it deliberately replaced an
+unconstrained projection. That projection once put a token top of a run at a
+score of 895 on **zero trades**, claiming \$1,377/hr from a pool turning over
+\$143k a day — its participation-limited figure was \$4.01. A ranking is a
+list of things to go and trade, so every number in it has to be one the venues
+could actually supply.
+
+`OPP%` near 100% is a **warning, not a recommendation**. A real dislocation
+gets competed away; AERO showed one in 39% of cycles and VIRTUAL in 68%. A gap
+present in essentially every cycle *and* several times its own cost is a
+standing price difference nobody can capture — see the transfer-tax screen
+below. Such tokens score zero and are named in the verdict.
 
 ---
 
@@ -285,6 +327,46 @@ python -m scripts.analyse_feed_lag --input out/measure/feed_lag.jsonl
 
 No keys, no accounts, no money — public RPC only.
 
+## What the runs found
+
+Four measured datasets, all EVM-only on \$1,000 of capital. The conclusion is
+consistent across every one of them.
+
+**Crossing an open gap works. Resting a quote does not.**
+
+| Dataset | Taker | Maker |
+|---|---|---|
+| 24h, before the gates | +\$220.22 @ 94.1% (389) | −\$296.99 @ 31.0% (364) |
+| 24h, replayed through the gates | +\$55.13 @ **100%** (203) | +\$10.73, coin-flip win rates |
+| 30 min, run 1 survivors | +\$0.45 | −\$0.70 |
+| 30 min, run 2 live | +\$0.22 @ **100%** (2) | −\$0.49 @ **0%** (7) |
+
+The maker result is not bad luck and not only adverse selection. On MARSCOIN —
+a route with genuinely positive headroom that survives every gate — the payoff
+is **mean win +\$0.41 against mean loss −\$0.90**, with drift of 7.7 bps on
+wins and 44.3 bps on losses. You win small when nothing happens and lose big
+when it does. That asymmetry is intrinsic to resting an order you can only
+reprice every few seconds; `taker_only: true` switches the whole book off.
+
+Other findings that shaped the defaults:
+
+- **Ethereum is uneconomic at this capital.** Break-evens of 120–152 bps
+  against observed edges of 5–55. Zero Ethereum trades across every run except
+  one accidental fill that lost \$3.52.
+- **Participation, not capital, is the binding constraint.** A \$300 clip needs
+  roughly \$216k/day of flow at 10% participation. Thin markets have edge but
+  cannot absorb size; liquid markets absorb size but have no edge.
+- **The DexScreener feed is fine on EVM** — median divergence against chain
+  truth of 1.41–2.06 bps over ~100k confirmations. It is *not* fine on Solana:
+  9.2 bps median, 60.5 bps p99, **7% episode survival**, +38.5 bps mean edge
+  loss. That is why Solana routes are discovered and reported but never traded.
+- **Twenty minutes cannot measure a strategy.** Four sequential 20-minute
+  windows put the same token's headroom at −6.7, +7.0, +16.3 and +39.1 bps —
+  same pools, same costs, same day. Use short runs to check the machinery and
+  long runs to measure the edge.
+
+---
+
 ## Known limits
 
 These are properties of the approach, not defects to be worked around
@@ -307,6 +389,18 @@ silently — each is visible in the output.
 - **Independent capital per route.** Each token is scored as though a dedicated
   system ran it, which is what makes tokens comparable. Running the top N
   simultaneously would share capital and contend for it.
+- **Requote latency is the instrument, not the market.** Quotes are managed once
+  per polling cycle, so a resting order is unmanaged for up to that long — on
+  the volatile names the pool moves 123–150 bps in 20 seconds. A real maker
+  requotes per block. The maker results here are therefore a worst case, and
+  whether market-making is viable at a 2-second interval is untested.
+- **Transfer-tax detection is a screen, not a proof.** It probes public fee
+  getters; a tax can be implemented without exposing one. The demonstrated-edge
+  gate and the never-closing-gap flag are the backstops.
+- **Simulation only.** No orders are placed, no credentials are used, and there
+  is no code path that could place one. Going live would need signed
+  transactions, a node, inventory management across venues, and withdrawal
+  handling — none of which exists here.
 
 ---
 
