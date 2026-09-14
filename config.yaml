@@ -72,6 +72,19 @@ strategy:
   inventory_low_fraction: 0.25
   enable_two_point: true
   enable_triangular: true
+  # Refuse to rest a quote on a market that has never shown a usable gap.
+  # The 24h run lost $286.63 across 167 maker fills at a 1.8% win rate, all
+  # on routes whose observed edge never reached their own break-even. A
+  # quote 52 bps beyond anything the market produces can only fill when the
+  # price runs through it, which is always adverse -- above 40 bps of drift
+  # the win rate was exactly 0.0% over 196 consecutive trades. Takers are
+  # not gated: they fire only on an already-open gap and earned $220.22 at
+  # a 94.1% win rate over the same run.
+  require_demonstrated_edge: true
+  min_edge_samples: 60
+  # Never rest a quote at all. The cheapest risk reduction there is: over
+  # the 24h run this alone would have turned -$76.77 into +$220.22.
+  taker_only: false
 
 filters:
   # Pool selection, Section 4.
@@ -96,8 +109,15 @@ filters:
   # same TVL, which understates their depth and so overstates slippage.
   include_concentrated: true
   concentration_factor: 1.0
-  # A token that cannot be withdrawn to its chain can never rebalance.
+  # A token that cannot be moved in BOTH directions can never rebalance.
   require_withdrawable: true
+  # Drop tokens whose contract charges a fee on transfer. A taxed token
+  # shows a permanent gap exactly the size of its tax, and it looks ideal to
+  # a screener: always present, never closing, far above cost. GIGGLE (5%
+  # each way) was the 24h run's top-ranked token on $168.26 of entirely
+  # unrealisable profit -- 500 bps of tax against a gap that never exceeded
+  # 488 bps. Probed over RPC at startup, so it applies to EVM chains only.
+  reject_transfer_tax_tokens: true
   max_pools_per_token: 3
   max_routes: 400
 

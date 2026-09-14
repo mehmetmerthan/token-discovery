@@ -334,6 +334,12 @@ class TestRouteBotLifecycle:
         config.capital.total_usd = 1_000.0
         config.strategy.auto_spread = False
         config.strategy.spread_bps = 120.0
+        # These tests are about the Fig. 2 quoting loop itself, so the
+        # demonstrated-edge gate is switched off to isolate it.  A fresh bot
+        # has no samples, so with the gate on it would correctly refuse to
+        # quote and every assertion here would be testing the gate instead.
+        # TestDemonstratedEdgeGate below covers the gate on its own.
+        config.strategy.require_demonstrated_edge = False
         return RouteBot(make_route(), config)
 
     def test_screen_places_a_quote_when_nothing_is_resting(self, bot):
@@ -443,6 +449,7 @@ class TestRouteBotLifecycle:
 
         config = Config()
         config.capital.total_usd = 1_000.0
+        config.strategy.require_demonstrated_edge = False
         route = make_route(gas_usd=0.30)
         bot = RouteBot(route, config)
         pool = make_pool(
@@ -461,6 +468,7 @@ class TestRouteBotLifecycle:
     def test_quote_spread_scales_with_route_cost(self):
         """An expensive chain must be quoted wider than a cheap one."""
         config = Config()
+        config.strategy.require_demonstrated_edge = False
         cheap = RouteBot(make_route(gas_usd=0.02), config)
         pricey = RouteBot(make_route(gas_usd=5.00), config)
         pool = make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
@@ -927,3 +935,95 @@ class TestEngineHelpers:
         current = make_pool(base_address="0xtkn")
         unrelated = make_pool(base_address="0xzzz", quote_address="0xyyy")
         assert _preserve_orientation(current, unrelated) is current
+
+
+class TestDemonstratedEdgeGate:
+    """The gate that turns the day-one run from -$76.77 into a profit.
+
+    Every scenario here is drawn from real routes in ``runs/day1``.  AKE is
+    the canonical failure: 81.6 bps quoted into a market whose 90th
+    percentile gap was 29.7 bps, filled 55 times, won zero.  AERO is the
+    canonical success: 81.8 bps of edge against a 39.8 bps break-even.
+    """
+
+    def _bot(self, **strategy) -> RouteBot:
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        for key, value in strategy.items():
+            setattr(config.strategy, key, value)
+        return RouteBot(make_route(gas_usd=0.02), config)
+
+    def _pool(self):
+        return make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
+
+    def test_a_fresh_route_rests_no_quote(self):
+        """Unproven is treated as unusable, not as innocent.
+
+        Permissive-until-proven-guilty is exactly what cost $286.63.
+        """
+        bot = self._bot()
+        signal = bot.screen(self._pool(), 1.999, 2.001, 1.0, time.time())
+        assert signal.reason == "unproven edge"
+        assert bot.quote is None
+        assert bot.stats.declined_unproven_edge == 1
+
+    def test_a_market_whose_edge_never_clears_cost_never_gets_a_quote(self):
+        """The AKE case: p90 of 29.7 bps against a 55.2 bps break-even."""
+        bot = self._bot(min_edge_samples=10)
+        bot.spread_samples.extend([29.7] * 500)
+        signal = bot.screen(self._pool(), 1.999, 2.001, 1.0, time.time())
+        assert signal.reason == "unproven edge"
+        assert bot.quote is None
+
+    def test_a_market_that_has_shown_a_usable_gap_is_quoted(self):
+        """The AERO case: sustained edge well beyond its own break-even."""
+        bot = self._bot(min_edge_samples=10)
+        bot.spread_samples.extend([250.0] * 500)
+        signal = bot.screen(self._pool(), 1.999, 2.001, 1.0, time.time())
+        assert signal.reason == "quoted"
+        assert bot.quote is not None
+
+    def test_the_gate_judges_the_ninetieth_percentile_not_the_maximum(self):
+        """One freak reading must not certify a route for the whole run."""
+        bot = self._bot(min_edge_samples=10)
+        bot.spread_samples.extend([1.0] * 999 + [900.0])
+        assert not bot._edge_has_been_demonstrated(self._pool(), 2.0)
+
+    def test_warmup_blocks_even_a_wide_edge(self):
+        """Too few observations is not evidence, however good they look."""
+        bot = self._bot(min_edge_samples=60)
+        bot.spread_samples.extend([400.0] * 59)
+        assert not bot._edge_has_been_demonstrated(self._pool(), 2.0)
+        bot.spread_samples.extend([400.0])
+        assert bot._edge_has_been_demonstrated(self._pool(), 2.0)
+
+    def test_implausible_samples_cannot_certify_a_route(self):
+        """A stale-snapshot artefact must not license real money.
+
+        These readings are already barred from trading; letting them vouch
+        for a route would smuggle them back in through the gate.
+        """
+        bot = self._bot(min_edge_samples=10, max_tradeable_edge_bps=1_000.0)
+        bot.spread_samples.extend([5_000.0] * 500)
+        assert not bot._edge_has_been_demonstrated(self._pool(), 2.0)
+
+    def test_the_gate_can_be_switched_off(self):
+        bot = self._bot(require_demonstrated_edge=False)
+        signal = bot.screen(self._pool(), 1.999, 2.001, 1.0, time.time())
+        assert signal.reason == "quoted"
+        assert bot.quote is not None
+
+    def test_taker_only_never_rests_a_quote_however_good_the_edge(self):
+        """The one-line risk reduction: +$220.22 kept, -$296.99 dropped."""
+        bot = self._bot(taker_only=True, min_edge_samples=1)
+        bot.spread_samples.extend([400.0] * 500)
+        signal = bot.screen(self._pool(), 1.999, 2.001, 1.0, time.time())
+        assert signal.reason == "unproven edge"
+        assert bot.quote is None
+
+    def test_taker_edge_is_still_reported_under_taker_only(self):
+        """Gating quotes must not blind the screen to a live gap."""
+        bot = self._bot(taker_only=True)
+        signal = bot.screen(self._pool(), 2.01, 2.011, 1.0, time.time())
+        assert signal.needs_execution
+        assert signal.reason == "taker edge"

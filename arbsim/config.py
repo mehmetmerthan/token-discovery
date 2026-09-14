@@ -290,6 +290,49 @@ class StrategyConfig:
     enable_two_point: bool = True
     enable_triangular: bool = True
 
+    require_demonstrated_edge: bool = True
+    """Refuse to rest a quote on a market that has never shown a usable gap.
+
+    The day-one run lost $286.63 across 167 maker fills at a 1.8% win rate,
+    every one of them on a route whose observed edge never reached its own
+    break-even.  Those losses were not bad luck.  A quote placed 52 bps
+    beyond anything the market organically produces can only ever be filled
+    by the price running *through* it, and a price running through a resting
+    order is by definition moving against it -- so the fill is adversely
+    selected with probability approaching one.  86% of maker fills drifted
+    against us, and above 40 bps of drift the win rate was exactly 0.0%
+    across 196 consecutive trades.
+
+    The existing check validates the *quote* (its spread clears break-even).
+    This validates the *market*: has this route, in the samples gathered so
+    far, actually produced a gap that clears its cost?  Only then is resting
+    an order a bet rather than a donation.
+
+    Takers are deliberately not gated.  A taker only fires when the gap is
+    open at that instant, which is self-validating -- and the taker book
+    earned $220.22 at a 94.1% win rate over the same run.
+    """
+
+    min_edge_samples: int = 60
+    """Observations required before ``require_demonstrated_edge`` will judge.
+
+    Until a route has this many samples it is treated as unproven and no
+    quote is rested.  Blocking during warmup rather than allowing is the
+    lesson of the run: permissive-until-proven-guilty is exactly what cost
+    $286.63.  One sample per monitoring cycle means 60 is reached in about
+    twenty minutes at the default interval.
+    """
+
+    taker_only: bool = False
+    """Never rest a quote; only cross an already-open gap.
+
+    The cheapest available risk reduction, kept separate from the gate so
+    the two can be reasoned about independently.  Over the day-one run the
+    taker book made $220.22 at a 94.1% win rate and the maker book lost
+    $296.99 at 31.0%; turning this on would have made the run profitable
+    without any other change.
+    """
+
 
 @dataclass
 class FilterConfig:
@@ -346,7 +389,24 @@ class FilterConfig:
     """Depth uplift applied to concentrated pools. 1.0 = no uplift."""
 
     require_withdrawable: bool = True
-    """Require that the token can be moved between CEX and chain."""
+    """Require that the token can be moved between CEX and chain.
+
+    Both directions are required: a suspended deposit blocks the cycle as
+    completely as a suspended withdrawal, since the legs cannot be connected
+    either way. Verified open for every day-one suspect, so it was not the
+    reason GIGGLE's gap survived; see ``reject_transfer_tax_tokens``.
+    """
+
+    reject_transfer_tax_tokens: bool = True
+    """Drop tokens whose contract charges a fee on transfer.
+
+    A taxed token shows a permanent gap exactly the size of its tax, because
+    its quoted and executable prices differ by that much forever. Worse, the
+    phantom looks ideal to a screener: always present, never closing, far
+    above cost. GIGGLE (5% each way) was the day-one run's top-ranked token
+    with a score of 1326, thirteen times the runner-up, on $168.26 of
+    entirely unrealisable profit. See ``arbsim/discovery/tax.py``.
+    """
 
     max_pools_per_token: int = 3
     """Keep only the deepest pools per token to bound the polling budget."""

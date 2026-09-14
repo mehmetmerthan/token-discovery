@@ -30,6 +30,13 @@ from ..core.costs import CostLedger
 from ..core.models import Route, Strategy
 from ..core.profit import monthly_equivalent, return_on_investment
 from ..sim.bot import RouteBot, TradeRecord
+
+# Share of cycles showing a cost-clearing gap above which the "edge" is
+# treated as a standing price difference rather than an opportunity. Real
+# dislocations close: AERO showed one in 39% of cycles, VIRTUAL in 68%.
+# GIGGLE, whose 5% transfer tax made its gap uncapturable, showed one in
+# 100% of 4,318 cycles and was ranked first because of it.
+PERSISTENT_GAP_RATE = 0.97
 from ..sim.engine import SimulationResult
 from ..sim.quoting import breakeven_spread_bps
 
@@ -60,6 +67,7 @@ class RouteSummary:
     rejected_implausible_edge: int = 0
     rejected_stale_repeat: int = 0
     rejected_stale_pool: int = 0
+    declined_unproven_edge: int = 0
     declined_participation: int = 0
     trimmed_to_participation: int = 0
     costs: CostLedger = field(default_factory=CostLedger)
@@ -139,6 +147,7 @@ class RouteSummary:
             "rejected_implausible_edge": self.rejected_implausible_edge,
             "rejected_stale_repeat": self.rejected_stale_repeat,
             "rejected_stale_pool": self.rejected_stale_pool,
+            "declined_unproven_edge": self.declined_unproven_edge,
             "declined_participation": self.declined_participation,
             "trimmed_to_participation": self.trimmed_to_participation,
             "costs": self.costs.as_dict(),
@@ -287,7 +296,30 @@ class TokenSummary:
             self.headroom_bps > 0
             and self.opportunity_rate > 0
             and self.capacity_usd > 0
+            and not self.gap_never_closes
         )
+
+    @property
+    def gap_never_closes(self) -> bool:
+        """A gap present in almost every cycle is a price difference, not an edge.
+
+        Real dislocations open and close: competing arbitrage, our own
+        trading, and ordinary flow all push the venues back together, which
+        is why AERO showed a gap in 39% of cycles and VIRTUAL in 68%.  One
+        that clears cost in essentially every observation is not being
+        competed away, and the reason is almost always that it cannot be --
+        a transfer tax, a broken transfer path, or a token that is not
+        really the same asset on both venues.
+
+        GIGGLE cleared cost in 100% of 4,318 cycles and ranked first with a
+        score of 1326, thirteen times the runner-up, on $168.26 that a 5%
+        transfer tax made unrealisable.  The metric that should have raised
+        the alarm was instead the one driving the ranking.
+        """
+        best = self.best_route
+        if best is None or best.ticks <= 100:
+            return False
+        return best.opportunity_rate >= PERSISTENT_GAP_RATE
 
     def score(self) -> float:
         """Composite suitability score, higher is better.
@@ -298,6 +330,10 @@ class TokenSummary:
         capacity term breaks ties toward tokens that can absorb real size --
         a 200 bps gap on $40 of depth is not a business.
         """
+        if self.gap_never_closes:
+            # Not merely unscored: ranking it at all would put a structural
+            # price difference at the top of a list of things to trade.
+            return 0.0
         if not self.is_viable and self.profit_usd <= 0:
             return 0.0
         realised = max(0.0, self.realised_usd_per_hour)
@@ -427,6 +463,7 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.rejected_implausible_edge = bot.stats.rejected_implausible_edge
     summary.rejected_stale_repeat = bot.stats.rejected_stale_repeat
     summary.rejected_stale_pool = bot.stats.rejected_stale_pool
+    summary.declined_unproven_edge = bot.stats.declined_unproven_edge
     summary.declined_participation = bot.stats.declined_participation
     summary.trimmed_to_participation = bot.stats.trimmed_to_participation
     summary.costs = bot.ledger

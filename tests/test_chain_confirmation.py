@@ -13,6 +13,7 @@ import asyncio
 import time
 
 import pytest
+from dataclasses import replace
 
 from arbsim.config import Config
 from arbsim.core.amm import spot_price
@@ -306,6 +307,31 @@ class TestParticipationBudget:
         assert thin_cex.participation_budget_usd(now) == pytest.approx(
             thin_pool.participation_budget_usd(now)
         )
+
+    def test_a_thinning_market_stops_earning_but_keeps_what_it_earned(self):
+        """The GIGGLE leak: a budget granted early must not be recomputed.
+
+        Its pool's rolling 24h volume decayed through the run. Because the
+        budget was recomputed each cycle as *current* volume x *total*
+        elapsed, the allowance shrank retroactively below what had already
+        been spent -- and the route still reached 53.6% of the pool's flow
+        against a 10% target. Accrual fixes the direction of the error: a
+        market that thins simply stops earning new budget.
+        """
+        import time
+
+        bot = self._bot(pool_volume=1_000_000.0, cex_volume=1_000_000.0)
+        start = bot.started_at
+        earned = bot.participation_budget_usd(start + 3_600)
+        assert earned > 0
+
+        # The market collapses to a hundredth of its former flow.
+        bot.route.pool = replace(bot.route.pool, volume_24h_usd=10_000.0)
+        later = bot.participation_budget_usd(start + 3_660)
+
+        # What was earned is kept; the next minute earns almost nothing.
+        assert later >= earned
+        assert later - earned < earned * 0.01
 
     def test_budget_depletes_as_the_route_trades(self):
         import time

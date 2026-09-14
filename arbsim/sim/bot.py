@@ -44,6 +44,7 @@ from .portfolio import (
 )
 from .quoting import (
     Quote,
+    breakeven_spread_bps,
     build_quote,
     cex_depth_cap_usd,
     choose_spread_bps,
@@ -136,6 +137,8 @@ class BotStats:
     """Cycles skipped because the route had used up its share of the flow."""
     trimmed_to_participation: int = 0
     """Trades sized down to the flow the venues actually support."""
+    declined_unproven_edge: int = 0
+    """Cycles where no quote was rested because the market never showed a gap."""
 
 
 class RouteBot:
@@ -160,6 +163,8 @@ class RouteBot:
         self.last_trade_reference: float = 0.0
         self.price_source: str = "feed"
         self.traded_notional_usd: float = 0.0
+        self._participation_budget_usd: float = 0.0
+        self._participation_accrued_at: float = 0.0
 
     # -- data-quality guards ------------------------------------------------
 
@@ -212,6 +217,70 @@ class RouteBot:
             return False
         return True
 
+    def _edge_has_been_demonstrated(self, pool: Pool, reference: float) -> bool:
+        """Has this market ever actually produced a gap that clears its cost?
+
+        The existing placement check validates the *quote*: its spread sits
+        outside break-even.  That is necessary and it is not sufficient.  A
+        quote can clear its own cost and still be unfillable at a profit,
+        because the spread says nothing about whether gaps that wide occur
+        here at all.
+
+        On AKE we quoted 81.6 bps into a market whose 90th-percentile gap was
+        29.7 bps.  A resting order 52 bps beyond anything the market
+        organically produces can only be filled by the price running through
+        it -- and a price running through a resting order is moving against
+        it.  The fill is therefore adversely selected with probability near
+        one, which is why the win rate over 55 such trades was exactly 0.0%
+        rather than merely poor.  Across every negative-headroom route the
+        day-one run lost $286.63 on 167 fills at a 1.8% win rate.
+
+        So this asks the other question: in the samples gathered so far, has
+        the 90th percentile of observed edge reached break-even?  Until a
+        route has ``min_edge_samples`` observations it is treated as unproven
+        and no quote is rested.  Blocking during warmup rather than allowing
+        is deliberate -- permissive-until-proven-guilty is precisely what the
+        run paid for.
+        """
+        from ..core.amm import Side, slippage_exact
+
+        strategy = self.config.strategy
+        if not strategy.require_demonstrated_edge:
+            return True
+        if self.spread_samples.count < strategy.min_edge_samples:
+            return False
+
+        notional = self.config.capital.resolved_max_trade_usd()
+        token_quantity = notional / reference if reference > 0 else 0.0
+        dex_slippage = (
+            slippage_exact(pool, token_quantity, Side.SELL_BASE)
+            if token_quantity > 0
+            else 0.0
+        )
+        cex_slippage = 0.0
+        if self.route.strategy is Strategy.TRIANGULAR and self.last_book is not None:
+            if token_quantity > 0:
+                probe = self.last_book.sell_base(token_quantity)
+                if not probe.is_empty:
+                    cex_slippage = abs(probe.slippage)
+        breakeven = breakeven_spread_bps(
+            self.route, self.config, notional, dex_slippage, cex_slippage
+        )
+        # Implausible readings are excluded here exactly as they are excluded
+        # from trading, so a bad snapshot cannot certify a route it was never
+        # allowed to trade.
+        ceiling = strategy.max_tradeable_edge_bps
+        usable = [edge for edge in self.spread_samples if edge <= ceiling]
+        if not usable:
+            return False
+        ordered = sorted(usable)
+        position = 0.90 * (len(ordered) - 1)
+        lower = int(position)
+        upper = min(lower + 1, len(ordered) - 1)
+        weight = position - lower
+        p90 = ordered[lower] * (1.0 - weight) + ordered[upper] * weight
+        return p90 >= breakeven
+
     def participation_budget_usd(self, now: float) -> float:
         """Notional this route may still trade without dominating the market.
 
@@ -232,12 +301,31 @@ class RouteBot:
         if not volumes:
             return float("inf")
 
-        elapsed = max(
-            now - self.started_at,
-            self.config.capital.participation_warmup_seconds,
-        )
-        market_flow = min(volumes) * elapsed / 86_400.0
-        return max(0.0, market_flow * rate - self.traded_notional_usd)
+        # Accrue the budget incrementally rather than recomputing it from
+        # the latest volume figure times total elapsed time.  The rolling
+        # 24h volume moves during a long run, and recomputing meant a route
+        # whose volume was high early kept a budget it had already spent
+        # against a market that had since thinned: GIGGLE reached 53.6% of
+        # its pool's flow against a 10% target, having been granted the
+        # headroom hours earlier.  Accrual cannot be revoked retroactively,
+        # so a decaying market simply stops earning new budget.
+        now = max(now, self.started_at)
+        warmup = self.config.capital.participation_warmup_seconds
+        if self._participation_accrued_at <= 0.0:
+            # The warmup is a floor on credited flow, not an addition to it:
+            # a fresh route is granted that much so its first cycles can
+            # trade, and accrual then continues from the end of that window.
+            self._participation_accrued_at = self.started_at + warmup
+            self._participation_budget_usd = (
+                min(volumes) * warmup / 86_400.0 * rate
+            )
+        window = max(0.0, now - self._participation_accrued_at)
+        if window > 0:
+            self._participation_budget_usd += (
+                min(volumes) * window / 86_400.0 * rate
+            )
+            self._participation_accrued_at = now
+        return max(0.0, self._participation_budget_usd - self.traded_notional_usd)
 
     def _cap_to_participation(self, notional: float, now: float) -> float:
         """Trim a trade to the participation budget, or drop it if too small.
@@ -327,6 +415,12 @@ class RouteBot:
                 self._requote(pool, bridge_price_usd, reference, now)
                 return RouteSignal(self.route.route_id, False, "requoted", edge)
             return RouteSignal(self.route.route_id, False, "resting", edge)
+
+        if self.config.strategy.taker_only or not self._edge_has_been_demonstrated(
+            pool, reference
+        ):
+            self.stats.declined_unproven_edge += 1
+            return RouteSignal(self.route.route_id, False, "unproven edge", edge)
 
         self._place(pool, bridge_price_usd, reference, now)
         return RouteSignal(self.route.route_id, False, "quoted", edge)
@@ -441,6 +535,13 @@ class RouteBot:
             )
             if record is not None:
                 records.append(record)
+            self.quote = None
+            return records
+
+        if self.config.strategy.taker_only or not self._edge_has_been_demonstrated(
+            view.pool, reference
+        ):
+            self.stats.declined_unproven_edge += 1
             self.quote = None
             return records
 

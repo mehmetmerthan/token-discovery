@@ -1,0 +1,163 @@
+"""Tests for the two defects the day-one run exposed in screening.
+
+Both concern the same token. GIGGLE booked $168.26 -- 76% of all taker
+profit -- from a gap that cleared cost in 100% of 4,318 cycles and never
+closed, and was ranked first with a score of 1326, thirteen times the
+runner-up. Its contract charges 5% on transfer each way, so 500 bps of tax
+sat against a gap that never exceeded 488 bps: every one of those 190
+trades would have lost money.
+
+The tax screen removes the cause. The ranking change removes the reward for
+it, which matters independently: a tax is only one of several ways a price
+difference becomes permanent, and the others have no contract to probe.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from arbsim.config import Config
+from arbsim.discovery.tax import TransferTaxScreen, keccak256, selector
+from arbsim.report.aggregate import PERSISTENT_GAP_RATE, RouteSummary, TokenSummary
+
+from .factories import make_pool, make_route
+
+
+class TestSelectorDerivation:
+    def test_keccak_matches_the_known_empty_vector(self):
+        """Ethereum's keccak-256, which is not NIST SHA3-256."""
+        assert (
+            keccak256(b"").hex()
+            == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+        )
+
+    def test_derived_selectors_match_the_hardcoded_ones(self):
+        """Cross-check against constants arrived at independently."""
+        from arbsim.exchanges import evm_rpc
+
+        assert selector("decimals()") == evm_rpc.SELECTOR_DECIMALS
+        assert selector("token0()") == evm_rpc.SELECTOR_TOKEN0
+        assert selector("token1()") == evm_rpc.SELECTOR_TOKEN1
+        assert selector("getReserves()") == evm_rpc.SELECTOR_GET_RESERVES
+
+
+class _StubRpc:
+    """Answers the tax getters a scripted set of tokens implements."""
+
+    def __init__(self, answers: dict[str, dict[str, int]], supported=("bsc", "base")):
+        self.answers = {k.lower(): v for k, v in answers.items()}
+        self.supported = supported
+        self.calls = 0
+
+    def supports(self, chain: str) -> bool:
+        return chain in self.supported
+
+    async def call(self, chain: str, to: str, data: str) -> str:
+        self.calls += 1
+        for signature, value in self.answers.get(to.lower(), {}).items():
+            if selector(signature) == data:
+                return "0x" + f"{value:064x}"
+        raise RuntimeError("execution reverted")  # absent function
+
+
+def _route(token: str, address: str, chain: str = "bsc"):
+    return make_route(
+        token_symbol=token,
+        pool=make_pool(chain_id=chain, base_address=address),
+    )
+
+
+class TestTransferTaxScreen:
+    @pytest.mark.asyncio
+    async def test_a_taxed_token_is_dropped(self):
+        rpc = _StubRpc({"0xgiggle": {"buyTotalFees()": 5, "sellTotalFees()": 5}})
+        routes = [_route("GIGGLE", "0xgiggle"), _route("AERO", "0xaero", "base")]
+        kept, taxed = await TransferTaxScreen(rpc).screen(routes)
+        assert [r.token_symbol for r in kept] == ["AERO"]
+        assert taxed["GIGGLE"] == {"buyTotalFees()": 5, "sellTotalFees()": 5}
+
+    @pytest.mark.asyncio
+    async def test_a_clean_token_survives(self):
+        rpc = _StubRpc({})
+        routes = [_route("AERO", "0xaero", "base")]
+        kept, taxed = await TransferTaxScreen(rpc).screen(routes)
+        assert len(kept) == 1
+        assert taxed == {}
+
+    @pytest.mark.asyncio
+    async def test_an_implausible_return_is_not_read_as_a_tax(self):
+        """A four-byte collision must not drop a good route."""
+        rpc = _StubRpc({"0xaero": {"totalFees()": 10**24}})
+        kept, taxed = await TransferTaxScreen(rpc).screen(
+            [_route("AERO", "0xaero", "base")]
+        )
+        assert len(kept) == 1
+        assert taxed == {}
+
+    @pytest.mark.asyncio
+    async def test_each_token_is_probed_once_however_many_routes(self):
+        rpc = _StubRpc({})
+        routes = [_route("AERO", "0xaero", "base") for _ in range(5)]
+        screen = TransferTaxScreen(rpc)
+        await screen.screen(routes)
+        assert len(screen.cache) == 1
+
+    @pytest.mark.asyncio
+    async def test_unsupported_chains_are_left_alone(self):
+        """No reader for the chain means no evidence, so no rejection."""
+        rpc = _StubRpc({}, supported=("bsc",))
+        kept, taxed = await TransferTaxScreen(rpc).screen(
+            [_route("SOLTOK", "0xsol", "solana")]
+        )
+        assert len(kept) == 1
+        assert rpc.calls == 0
+
+    @pytest.mark.asyncio
+    async def test_no_rpc_means_no_screening(self):
+        routes = [_route("AERO", "0xaero", "base")]
+        kept, taxed = await TransferTaxScreen(None).screen(routes)
+        assert kept == routes
+
+
+def _token(opportunity_rate: float, ticks: int, headroom: float = 50.0):
+    config = Config()
+    route = RouteSummary(route=make_route())
+    route.ticks = ticks
+    route.opportunity_rate = opportunity_rate
+    route.breakeven_bps = 50.0
+    route.edge_p90_bps = 50.0 + headroom
+    route.capacity_usd = 300.0
+    summary = TokenSummary(token="X", routes=[route], config=config)
+    summary.capital_usd = 1_000.0
+    return summary
+
+
+class TestNeverClosingGapIsNotAnEdge:
+    def test_a_gap_present_in_every_cycle_is_excluded(self):
+        """The GIGGLE signature: 100% opportunity rate over 4,318 cycles."""
+        token = _token(opportunity_rate=1.0, ticks=4_318)
+        assert token.gap_never_closes
+        assert not token.is_viable
+        assert token.score() == 0.0
+
+    def test_an_intermittent_gap_is_still_an_edge(self):
+        """AERO showed one in 39% of cycles, VIRTUAL in 68%."""
+        for rate in (0.39, 0.68):
+            token = _token(opportunity_rate=rate, ticks=4_318)
+            assert not token.gap_never_closes
+            assert token.is_viable
+
+    def test_a_short_window_is_not_enough_to_convict(self):
+        """Ten cycles of a genuine gap must not be read as permanence."""
+        token = _token(opportunity_rate=1.0, ticks=10)
+        assert not token.gap_never_closes
+        assert token.is_viable
+
+    def test_the_threshold_sits_between_the_observed_cases(self):
+        """0.97 must separate GIGGLE's 1.00 from VIRTUAL's 0.68."""
+        assert 0.68 < PERSISTENT_GAP_RATE <= 1.0

@@ -148,7 +148,7 @@ def _data_quality(summary: RunSummary) -> str:
     """
     totals = {
         "mismatch": 0, "implausible": 0, "stale": 0, "old": 0,
-        "no_flow": 0, "trimmed": 0,
+        "no_flow": 0, "trimmed": 0, "unproven": 0,
     }
     for token in summary.tokens:
         for route in token.routes:
@@ -158,6 +158,7 @@ def _data_quality(summary: RunSummary) -> str:
             totals["old"] += route.rejected_stale_pool
             totals["no_flow"] += route.declined_participation
             totals["trimmed"] += route.trimmed_to_participation
+            totals["unproven"] += route.declined_unproven_edge
     if not any(totals.values()):
         return ""
 
@@ -360,6 +361,26 @@ def _verdict(
         names = ", ".join(token.token for token in viable[:12])
         lines.append(
             f"  {len(viable)} token(s) show a structural edge over costs: {names}"
+        )
+    standing = [token for token in summary.tokens if token.gap_never_closes]
+    if standing:
+        names = ", ".join(token.token for token in standing[:12])
+        lines.append("")
+        lines.append(
+            f"  {len(standing)} token(s) EXCLUDED: gap present in essentially"
+        )
+        lines.append(f"  every cycle and never closing -- {names}")
+        lines.append(
+            "  A real dislocation gets competed away. One that never does is a"
+        )
+        lines.append(
+            "  standing price difference nobody can capture: usually a transfer"
+        )
+        lines.append(
+            "  tax, a blocked transfer path, or a token that is not the same"
+        )
+        lines.append(
+            "  asset on both venues. Check it before believing any profit here."
         )
     if not profitable and not viable:
         lines.append(
