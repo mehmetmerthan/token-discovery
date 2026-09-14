@@ -466,12 +466,24 @@ class TestRouteBotLifecycle:
         assert bot.quote.ask_spread_bps >= breakeven
 
     def test_quote_spread_scales_with_route_cost(self):
-        """An expensive chain must be quoted wider than a cheap one."""
+        """An expensive chain must be quoted wider than a cheap one.
+
+        Capital is raised so both routes clear the gas floor: at $1,000 a
+        $5.00-gas route is correctly refused as uneconomic, which is a
+        different property, tested in TestEconomicSizeFloor.
+        """
         config = Config()
+        config.capital.total_usd = 100_000.0
         config.strategy.require_demonstrated_edge = False
-        cheap = RouteBot(make_route(gas_usd=0.02), config)
-        pricey = RouteBot(make_route(gas_usd=5.00), config)
-        pool = make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
+        # Deep pool so the participation budget clears the $250 gas floor a
+        # $5.00 route carries; otherwise the expensive one is refused for
+        # being uneconomic, which is a different property.
+        deep = make_pool(
+            price_native=2.0, reserve_base=5_000_000.0, volume_24h_usd=5_000_000.0
+        )
+        cheap = RouteBot(make_route(gas_usd=0.02, pool=deep), config)
+        pricey = RouteBot(make_route(gas_usd=5.00, pool=deep), config)
+        pool = deep.to_pool()
         now = time.time()
         cheap.screen(pool, 1.999, 2.001, 1.0, now)
         pricey.screen(pool, 1.999, 2.001, 1.0, now)
@@ -1027,3 +1039,132 @@ class TestDemonstratedEdgeGate:
         signal = bot.screen(self._pool(), 2.01, 2.011, 1.0, time.time())
         assert signal.needs_execution
         assert signal.reason == "taker edge"
+
+
+class TestEconomicSizeFloor:
+    """Gas is fixed, so whether a route is economic depends on trade size.
+
+    Every case here is a real trade from ``runs/short``. That run made
+    +$4.05 gross, paid $10.82 of gas, and finished at -$6.77. Its three
+    winners were its three largest trades ($84.67, $40.55, $28.11 at 7-37
+    bps of gas); every loser was small. ANYONE traded $10.01 against $2.50
+    of Ethereum gas -- 2,498 bps -- on a route whose reported capacity was
+    $0.68.
+    """
+
+    def _bot(self, gas_usd: float, **filters) -> RouteBot:
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        config.capital.min_trade_usd = 10.0
+        for key, value in filters.items():
+            setattr(config.filters, key, value)
+        return RouteBot(make_route(gas_usd=gas_usd), config)
+
+    def test_ethereum_gas_demands_a_large_trade(self):
+        """$2.50 at a 2% budget needs $125, not the $10 venue minimum."""
+        bot = self._bot(gas_usd=2.50)
+        assert bot.economic_notional_floor() == pytest.approx(125.0)
+
+    def test_a_cheap_chain_keeps_the_venue_minimum(self):
+        """Base gas of $0.02 needs $1, so the $10 venue floor still binds."""
+        bot = self._bot(gas_usd=0.02)
+        assert bot.economic_notional_floor() == pytest.approx(10.0)
+
+    def test_bsc_sits_between_the_two(self):
+        """$0.15 needs $7.50, below the venue floor, so $10 wins."""
+        assert self._bot(gas_usd=0.15).economic_notional_floor() == pytest.approx(10.0)
+
+    def test_a_tighter_gas_budget_raises_the_floor(self):
+        bot = self._bot(gas_usd=0.15, max_gas_fraction_of_trade=0.005)
+        assert bot.economic_notional_floor() == pytest.approx(30.0)
+
+    def test_a_disabled_budget_falls_back_to_the_venue_minimum(self):
+        bot = self._bot(gas_usd=2.50, max_gas_fraction_of_trade=0.0)
+        assert bot.economic_notional_floor() == pytest.approx(10.0)
+
+    def test_the_floor_is_never_below_the_venue_minimum(self):
+        """The venue rejects a smaller order however cheap the chain is."""
+        bot = self._bot(gas_usd=0.0)
+        assert bot.economic_notional_floor() >= 10.0
+
+    def test_the_anyone_trade_would_now_be_refused(self):
+        """$10.01 on Ethereum: 2,498 bps of gas, -$2.29 realised."""
+        bot = self._bot(gas_usd=2.50)
+        assert 10.01 < bot.economic_notional_floor()
+
+    def test_the_winning_trades_would_still_be_allowed(self):
+        """The three that made money must survive the floor."""
+        assert 84.67 >= self._bot(gas_usd=0.15).economic_notional_floor()
+        assert 40.55 >= self._bot(gas_usd=0.15).economic_notional_floor()
+        assert 28.11 >= self._bot(gas_usd=0.02).economic_notional_floor()
+
+    def test_no_quote_is_rested_below_the_floor(self):
+        """A quote that can only fill into a loss is never placed."""
+        config = Config()
+        config.capital.total_usd = 40.0  # every bucket below the $125 floor
+        config.strategy.require_demonstrated_edge = False
+        bot = RouteBot(make_route(gas_usd=2.50), config)
+        pool = make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
+        bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+        assert bot.quote is None
+        assert bot.stats.declined_uneconomic_size >= 1
+
+
+class TestQuoteIsSizedToWhatWeWillFill:
+    """A quote priced for $300 must not rest at a size we would fill at $10.
+
+    The spread is derived from break-even at the quoted size. Sizing the
+    order large and then trimming the *fill* to the participation budget
+    leaves a quote whose spread no longer covers its costs: the seven maker
+    fills that survived the gas floor in the thirty-minute run were quoted
+    at ~86 bps and filled at $10-$24, where gas alone runs 60-145 bps. All
+    seven lost. Constraining the order is also what a real operator does --
+    you place the size you mean.
+    """
+
+    def _bot(self, pool_volume: float) -> RouteBot:
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        config.strategy.require_demonstrated_edge = False
+        pool = make_pool(
+            price_native=2.0, reserve_base=5_000_000.0, volume_24h_usd=pool_volume
+        )
+        return RouteBot(make_route(pool=pool, gas_usd=0.02), config)
+
+    def test_the_resting_quote_never_exceeds_the_participation_budget(self):
+        bot = self._bot(pool_volume=100_000.0)
+        now = time.time()
+        budget = bot.participation_budget_usd(now)
+        bot.screen(make_pool(price_native=2.0).to_pool(), 1.999, 2.001, 1.0, now)
+        assert bot.quote is not None
+        assert bot.quote.bid_usd <= budget + 1e-9
+        assert bot.quote.ask_usd <= budget + 1e-9
+
+    def test_a_deep_market_still_gets_a_full_size_quote(self):
+        """The cap must bind only where flow is genuinely scarce.
+
+        Compared against the same bot with participation switched off, so
+        this asserts that flow is not the constraint rather than guessing
+        which of inventory, depth or max-trade happens to bind instead.
+        """
+        now = time.time()
+        pool = make_pool(price_native=2.0).to_pool()
+
+        deep = self._bot(pool_volume=500_000_000.0)
+        deep.screen(pool, 1.999, 2.001, 1.0, now)
+
+        uncapped = self._bot(pool_volume=500_000_000.0)
+        uncapped.config.capital.max_participation_rate = 0.0
+        uncapped.screen(pool, 1.999, 2.001, 1.0, now)
+
+        assert deep.quote is not None and uncapped.quote is not None
+        assert deep.quote.ask_usd == pytest.approx(uncapped.quote.ask_usd)
+        assert deep.quote.bid_usd == pytest.approx(uncapped.quote.bid_usd)
+
+    def test_a_market_with_no_flow_rests_nothing(self):
+        """Budget below the gas floor means no order, not a tiny one."""
+        bot = self._bot(pool_volume=100.0)
+        now = time.time()
+        bot.screen(make_pool(price_native=2.0).to_pool(), 1.999, 2.001, 1.0, now)
+        assert bot.quote is None
+        assert bot.stats.declined_uneconomic_size >= 1

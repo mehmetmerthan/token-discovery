@@ -227,6 +227,14 @@ class TestProfitFloor:
     """A trivially small win is noise, not a trade."""
 
     def test_a_sub_floor_profit_is_not_booked(self):
+        """A taker declines before sending; a maker only after settling.
+
+        The two counters mean different things and the distinction is the
+        point. A taker knows the whole outcome in advance -- AMM output from
+        reserves, CEX fill from the book, gas fixed -- so it simply does not
+        send the transaction. A resting quote that gets hit has no such
+        choice, so its sub-floor cycles are declined at settlement instead.
+        """
         config = Config()
         short_run(config)
         config.capital.min_profit_usd = 100.0  # nothing will clear this
@@ -235,7 +243,9 @@ class TestProfitFloor:
         result = asyncio.run(engine.run())
         assert result.trades == []
         bot = next(iter(engine.bots.values()))
-        assert bot.stats.declined_below_floor >= 1
+        assert (
+            bot.stats.declined_unprofitable_taker + bot.stats.declined_below_floor
+        ) >= 1
 
     def test_a_profit_above_the_floor_is_booked(self):
         config = Config()

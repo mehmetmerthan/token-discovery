@@ -23,7 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from arbsim.config import Config
 from arbsim.discovery.tax import TransferTaxScreen, keccak256, selector
-from arbsim.report.aggregate import PERSISTENT_GAP_RATE, RouteSummary, TokenSummary
+from arbsim.report.aggregate import (
+    PERSISTENT_GAP_MULTIPLE,
+    PERSISTENT_GAP_RATE,
+    RouteSummary,
+    TokenSummary,
+)
 
 from .factories import make_pool, make_route
 
@@ -124,12 +129,19 @@ class TestTransferTaxScreen:
         assert kept == routes
 
 
-def _token(opportunity_rate: float, ticks: int, headroom: float = 50.0):
+def _token(opportunity_rate: float, ticks: int, headroom: float = 50.0,
+           edge_multiple: float = 6.0):
+    """``edge_multiple`` is the gap as a multiple of break-even.
+
+    GIGGLE sat at 5.8x, TUT at 1.65x, so the default here reproduces the
+    pathological case and tests override it for the benign one.
+    """
     config = Config()
     route = RouteSummary(route=make_route())
     route.ticks = ticks
     route.opportunity_rate = opportunity_rate
     route.breakeven_bps = 50.0
+    route.edge_mean_bps = 50.0 * edge_multiple
     route.edge_p90_bps = 50.0 + headroom
     route.capacity_usd = 300.0
     summary = TokenSummary(token="X", routes=[route], config=config)
@@ -152,12 +164,31 @@ class TestNeverClosingGapIsNotAnEdge:
             assert not token.gap_never_closes
             assert token.is_viable
 
+    def test_a_constant_but_small_edge_is_not_excluded(self):
+        """The TUT false positive: 100% of cycles at only 1.65x cost.
+
+        Frequency alone convicted it. A gap that is always present but
+        barely above a cheap chain's break-even is a small steady edge, not
+        an unreachable price -- TUT carried no transfer tax and its gap had
+        since flipped sign, which is what a real edge does.
+        """
+        token = _token(opportunity_rate=1.0, ticks=4_318, edge_multiple=1.65)
+        assert not token.gap_never_closes
+        assert token.is_viable
+
+    def test_magnitude_alone_is_not_enough_either(self):
+        """A large but intermittent gap is the best case, not the worst."""
+        token = _token(opportunity_rate=0.40, ticks=4_318, edge_multiple=6.0)
+        assert not token.gap_never_closes
+
     def test_a_short_window_is_not_enough_to_convict(self):
         """Ten cycles of a genuine gap must not be read as permanence."""
         token = _token(opportunity_rate=1.0, ticks=10)
         assert not token.gap_never_closes
         assert token.is_viable
 
-    def test_the_threshold_sits_between_the_observed_cases(self):
-        """0.97 must separate GIGGLE's 1.00 from VIRTUAL's 0.68."""
+    def test_the_thresholds_sit_between_the_observed_cases(self):
+        """Both must separate the real pathology from the benign cases."""
         assert 0.68 < PERSISTENT_GAP_RATE <= 1.0
+        # GIGGLE 326.2/56.2 = 5.8x; TUT 90.2/54.7 = 1.65x.
+        assert 1.65 < PERSISTENT_GAP_MULTIPLE < 5.8

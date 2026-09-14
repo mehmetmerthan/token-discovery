@@ -37,6 +37,14 @@ from ..sim.bot import RouteBot, TradeRecord
 # GIGGLE, whose 5% transfer tax made its gap uncapturable, showed one in
 # 100% of 4,318 cycles and was ranked first because of it.
 PERSISTENT_GAP_RATE = 0.97
+
+# ...and how far above cost that gap must sit. Frequency alone is not enough:
+# TUT showed a gap in 100% of cycles at 90 bps against a 55 bps break-even,
+# which is a small steady edge on a cheap chain, not an unreachable price.
+# GIGGLE's 5% tax put its gap at 5.8x its break-even. Requiring both
+# conditions separates "consistently slightly profitable" from "permanently
+# uncapturable", which frequency on its own cannot do.
+PERSISTENT_GAP_MULTIPLE = 3.0
 from ..sim.engine import SimulationResult
 from ..sim.quoting import breakeven_spread_bps
 
@@ -68,6 +76,8 @@ class RouteSummary:
     rejected_stale_repeat: int = 0
     rejected_stale_pool: int = 0
     declined_unproven_edge: int = 0
+    declined_uneconomic_size: int = 0
+    declined_unprofitable_taker: int = 0
     declined_participation: int = 0
     trimmed_to_participation: int = 0
     costs: CostLedger = field(default_factory=CostLedger)
@@ -148,6 +158,8 @@ class RouteSummary:
             "rejected_stale_repeat": self.rejected_stale_repeat,
             "rejected_stale_pool": self.rejected_stale_pool,
             "declined_unproven_edge": self.declined_unproven_edge,
+            "declined_uneconomic_size": self.declined_uneconomic_size,
+            "declined_unprofitable_taker": self.declined_unprofitable_taker,
             "declined_participation": self.declined_participation,
             "trimmed_to_participation": self.trimmed_to_participation,
             "costs": self.costs.as_dict(),
@@ -315,11 +327,22 @@ class TokenSummary:
         score of 1326, thirteen times the runner-up, on $168.26 that a 5%
         transfer tax made unrealisable.  The metric that should have raised
         the alarm was instead the one driving the ranking.
+
+        Frequency alone over-fires, though.  On its first live outing this
+        excluded TUT, whose gap was present in every cycle at 90 bps against
+        a 55 bps break-even -- a small steady edge on a cheap chain, not an
+        unreachable price, and confirmed tax-free with a gap that had since
+        flipped sign.  So the gap must also be large *relative to cost*:
+        GIGGLE sat at 5.8x its break-even, TUT at 1.65x.
         """
         best = self.best_route
         if best is None or best.ticks <= 100:
             return False
-        return best.opportunity_rate >= PERSISTENT_GAP_RATE
+        if best.opportunity_rate < PERSISTENT_GAP_RATE:
+            return False
+        if best.breakeven_bps <= 0:
+            return False
+        return best.edge_mean_bps >= best.breakeven_bps * PERSISTENT_GAP_MULTIPLE
 
     def score(self) -> float:
         """Composite suitability score, higher is better.
@@ -464,6 +487,8 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.rejected_stale_repeat = bot.stats.rejected_stale_repeat
     summary.rejected_stale_pool = bot.stats.rejected_stale_pool
     summary.declined_unproven_edge = bot.stats.declined_unproven_edge
+    summary.declined_uneconomic_size = bot.stats.declined_uneconomic_size
+    summary.declined_unprofitable_taker = bot.stats.declined_unprofitable_taker
     summary.declined_participation = bot.stats.declined_participation
     summary.trimmed_to_participation = bot.stats.trimmed_to_participation
     summary.costs = bot.ledger

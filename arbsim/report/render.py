@@ -149,6 +149,7 @@ def _data_quality(summary: RunSummary) -> str:
     totals = {
         "mismatch": 0, "implausible": 0, "stale": 0, "old": 0,
         "no_flow": 0, "trimmed": 0, "unproven": 0,
+        "too_small": 0, "unprofitable": 0,
     }
     for token in summary.tokens:
         for route in token.routes:
@@ -159,6 +160,8 @@ def _data_quality(summary: RunSummary) -> str:
             totals["no_flow"] += route.declined_participation
             totals["trimmed"] += route.trimmed_to_participation
             totals["unproven"] += route.declined_unproven_edge
+            totals["too_small"] += route.declined_uneconomic_size
+            totals["unprofitable"] += route.declined_unprofitable_taker
     if not any(totals.values()):
         return ""
 

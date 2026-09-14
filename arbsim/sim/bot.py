@@ -139,6 +139,10 @@ class BotStats:
     """Trades sized down to the flow the venues actually support."""
     declined_unproven_edge: int = 0
     """Cycles where no quote was rested because the market never showed a gap."""
+    declined_uneconomic_size: int = 0
+    """Trades refused because fixed gas would have dominated the notional."""
+    declined_unprofitable_taker: int = 0
+    """Taker cycles that priced out negative and were therefore not sent."""
 
 
 class RouteBot:
@@ -327,6 +331,35 @@ class RouteBot:
             self._participation_accrued_at = now
         return max(0.0, self._participation_budget_usd - self.traded_notional_usd)
 
+    def economic_notional_floor(self) -> float:
+        """Smallest trade on which this route's fixed gas is still bearable.
+
+        Gas is a fixed cost, so whether a route is economic depends entirely
+        on the size actually traded -- and the size actually traded is not
+        the size the route was screened at.  Break-even is computed at the
+        nominal max trade ($300), where BSC's $0.15 is 5 bps and Ethereum's
+        $2.50 is 83 bps.  Participation and depth caps then cut the real
+        trade to $10-$25, where that same gas is 90-2,500 bps, and nothing
+        re-checked it.
+
+        The thirty-minute run is unambiguous on this. Gross of gas it made
+        +$4.05; it paid $10.82 of gas and finished at -$6.77. Its three
+        winning trades were its three largest ($84.67, $40.55, $28.11, gas
+        7-37 bps) and every loser was small. ANYONE traded $10.01 against
+        $2.50 of gas -- 2,498 bps -- and lost $2.29 on a route whose
+        reported capacity was $0.68.
+
+        This is the same defect as the ungated quote: a check performed
+        against the nominal quantity and never re-checked against the real
+        one.  ``max_gas_fraction_of_trade`` already expresses the rule at
+        discovery; this applies it where the size is finally known.
+        """
+        fraction = self.config.filters.max_gas_fraction_of_trade
+        floor = self.config.capital.min_trade_usd
+        if fraction > 0 and self.route.gas_usd > 0:
+            floor = max(floor, self.route.gas_usd / fraction)
+        return floor
+
     def _cap_to_participation(self, notional: float, now: float) -> float:
         """Trim a trade to the participation budget, or drop it if too small.
 
@@ -336,7 +369,7 @@ class RouteBot:
         budget = self.participation_budget_usd(now)
         if notional <= budget:
             return notional
-        if budget < self.config.capital.min_trade_usd:
+        if budget < self.economic_notional_floor():
             self.stats.declined_participation += 1
             return 0.0
         self.stats.trimmed_to_participation += 1
@@ -633,6 +666,30 @@ class RouteBot:
         if not sizes.any_quotable:
             return
 
+        # Quote no larger than we are actually willing to fill.  The spread
+        # is derived from break-even at the quoted size, so a quote priced
+        # for $300 and then trimmed to $10 at fill time carries a spread
+        # that no longer covers its own costs: the seven maker fills that
+        # survived the gas floor in the thirty-minute run were quoted at
+        # ~86 bps and filled at $10-$24, where gas alone is 60-145 bps.
+        # Every one of them lost. Constraining the order rather than the
+        # fill is also what a real operator does -- you place the size you
+        # mean, instead of placing a large order and hoping.
+        budget = self.participation_budget_usd(now)
+        sizes.bid_usd = min(sizes.bid_usd, budget)
+        sizes.ask_usd = min(sizes.ask_usd, budget)
+
+        # A quote sized below the gas floor can only ever fill into a loss,
+        # so it is not placed at all rather than placed and refused later.
+        floor = self.economic_notional_floor()
+        if max(sizes.bid_usd, sizes.ask_usd) < floor:
+            self.stats.declined_uneconomic_size += 1
+            return
+        if sizes.bid_usd < floor:
+            sizes.bid_usd = 0.0
+        if sizes.ask_usd < floor:
+            sizes.ask_usd = 0.0
+
         spread = self._spread_for(pool, reference, sizes, None)
         rebalance = assess_inventory(self.route, self.inventory, self.config)
         bid_spread, ask_spread = self._apply_autorebalance(spread, rebalance)
@@ -691,7 +748,8 @@ class RouteBot:
             return None
 
         notional = self._cap_to_participation(min(quoted, available), now)
-        if notional < self.config.capital.min_trade_usd:
+        if notional < self.economic_notional_floor():
+            self.stats.declined_uneconomic_size += 1
             return None
 
         trip = execute_maker_cycle(view, side, notional, fill_price, self.config)
@@ -742,10 +800,19 @@ class RouteBot:
             )
             notional = min(candidate.ask_usd, crossing)
         notional = self._cap_to_participation(notional, now)
-        if notional < self.config.capital.min_trade_usd:
+        if notional < self.economic_notional_floor():
+            self.stats.declined_uneconomic_size += 1
             return None
 
         trip = execute_taker_cycle(view, direction, notional, self.config)
+        # A taker chooses whether to send the transaction, and by this point
+        # every input to the outcome is known: the AMM output follows from
+        # the reserves, the CEX fill from the book, and gas is fixed. So a
+        # cycle that prices out negative here is simply not sent. This is a
+        # decision, not a suppressed loss -- the loss only exists if we act.
+        if trip.profit_usd < self.config.capital.min_profit_usd:
+            self.stats.declined_unprofitable_taker += 1
+            return None
         self.stats.taker_executions += 1
         return self._settle(
             trip,

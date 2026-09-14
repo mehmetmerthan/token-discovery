@@ -463,6 +463,28 @@ async def run_discover_only(config: Config) -> int:
     return 0 if discovery.routes else 1
 
 
+async def _with_clean_shutdown(coroutine):
+    """Let aiohttp's transports finish closing before the loop goes away.
+
+    ``ClientSession.close()`` returns before the underlying SSL transports
+    have actually torn down.  On Windows the ProactorEventLoop then collects
+    them after ``asyncio.run`` has closed the loop, and each finaliser
+    prints an ignored ``RuntimeError: Event loop is closed`` -- one per
+    session, which is why three appear.
+
+    Harmless in itself: an exception raised in ``__del__`` cannot propagate
+    or change an exit code, and it fires long after the report is written.
+    But a run measured in days ends in whatever is on screen at the end, and
+    three stack traces we have trained ourselves to skip past are exactly
+    where a real failure would hide.  One sleep, as aiohttp's own docs
+    suggest, costs a quarter second and keeps the ending legible.
+    """
+    try:
+        return await coroutine
+    finally:
+        await asyncio.sleep(0.25)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     setup_logging(args)
@@ -477,8 +499,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "discover":
-            return asyncio.run(run_discover_only(config))
-        return asyncio.run(run_all(config))
+            return asyncio.run(_with_clean_shutdown(run_discover_only(config)))
+        return asyncio.run(_with_clean_shutdown(run_all(config)))
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         return 130

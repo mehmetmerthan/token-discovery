@@ -101,6 +101,13 @@ filters:
   # Gas is a fixed cost, so whether a chain is usable depends on the trade
   # size the capital supports. At $1,000 capital (max trade $300) a 2% limit
   # admits gas up to $6, which keeps Ethereum in; at $100 capital it does not.
+  #
+  # This same ratio is now also enforced at execution, against the size
+  # actually traded rather than the nominal one. Participation and depth
+  # caps cut real trades to $10-$25, where $0.15 of BSC gas is 90-150 bps
+  # and Ethereum's $2.50 is up to 2,498 bps -- the 30-minute run made
+  # +$4.05 before gas, paid $10.82 of it, and finished at -$6.77. Inverting
+  # the ratio gives a minimum economic trade: $125 on Ethereum, $10 on BSC.
   max_gas_fraction_of_trade: 0.02
   max_gas_usd: 25.00
   allowed_chains: []
