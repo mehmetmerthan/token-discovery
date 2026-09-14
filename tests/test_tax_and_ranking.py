@@ -192,3 +192,57 @@ class TestNeverClosingGapIsNotAnEdge:
         assert 0.68 < PERSISTENT_GAP_RATE <= 1.0
         # GIGGLE 326.2/56.2 = 5.8x; TUT 90.2/54.7 = 1.65x.
         assert 1.65 < PERSISTENT_GAP_MULTIPLE < 5.8
+
+
+class TestRankingUsesTheSustainableFigure:
+    """A ranking is a list of things to go and trade, so it must be feasible.
+
+    Ranking on the unconstrained projection put ETHFI first in a
+    thirty-minute run, score 895, on zero trades -- claiming $1,377/hr from
+    an Ethereum pool turning over $143k a day, while its own participation-
+    limited figure said $4.01/hr. The two tokens below are identical in
+    every respect except the flow their venues carry, which is exactly the
+    difference the old formula could not see.
+    """
+
+    def _token(self, pool_volume: float, profit_usd: float = 0.0):
+        config = Config()
+        pool = make_pool(volume_24h_usd=pool_volume)
+        route = RouteSummary(route=make_route(pool=pool))
+        route.route.cex_volume_24h_usd = pool_volume
+        route.ticks = 360
+        route.opportunity_rate = 0.5
+        route.breakeven_bps = 50.0
+        route.edge_mean_bps = 60.0
+        route.edge_p90_bps = 100.0
+        route.capacity_usd = 300.0
+        route.profit_usd = profit_usd
+        route.trades = 1 if profit_usd else 0
+
+        token = TokenSummary(token="X", routes=[route], config=config)
+        token.capital_usd = 1_000.0
+        token.duration_hours = 0.5
+        return token
+
+    def test_a_thin_market_cannot_outrank_a_deep_one_on_the_same_edge(self):
+        """Identical gaps, different flow: the ranking must tell them apart."""
+        thin = self._token(pool_volume=10_000.0)
+        deep = self._token(pool_volume=10_000_000.0)
+        assert thin.projected_usd_per_hour == pytest.approx(
+            deep.projected_usd_per_hour
+        ), "the old structural term genuinely cannot distinguish these"
+        assert thin.sustainable_usd_per_hour < deep.sustainable_usd_per_hour
+        assert thin.score() < deep.score()
+
+    def test_realised_profit_still_dominates_a_projection(self):
+        """A measurement outranks a projection; it is evidence, not a model."""
+        measured = self._token(pool_volume=10_000.0, profit_usd=5.0)
+        projected = self._token(pool_volume=10_000.0)
+        assert measured.score() > projected.score()
+
+    def test_the_score_is_built_from_the_sustainable_figure(self):
+        token = self._token(pool_volume=10_000.0)
+        weight = 0.5 + 0.5 * min(1.0, 300.0 / 1_000.0)
+        assert token.score() == pytest.approx(
+            token.sustainable_usd_per_hour * weight, rel=1e-6
+        )

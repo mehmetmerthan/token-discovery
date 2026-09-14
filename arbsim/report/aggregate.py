@@ -360,9 +360,15 @@ class TokenSummary:
         if not self.is_viable and self.profit_usd <= 0:
             return 0.0
         realised = max(0.0, self.realised_usd_per_hour)
-        projected = max(0.0, self.projected_usd_per_hour)
+        # The structural term must be the participation-limited one. Using
+        # the unconstrained projection put ETHFI top of a thirty-minute run
+        # at a score of 895 on zero trades, claiming $1,377/hr from a pool
+        # turning over $143k a day -- while its own sustainable figure said
+        # $4.01. A ranking is a list of things to go and trade, so the
+        # number in it has to be one the venues could actually supply.
+        structural = max(0.0, self.sustainable_usd_per_hour)
         capacity_weight = min(1.0, self.capacity_usd / max(1.0, self.capital_usd))
-        return (2.0 * realised + projected) * (0.5 + 0.5 * capacity_weight)
+        return (2.0 * realised + structural) * (0.5 + 0.5 * capacity_weight)
 
     def as_dict(self) -> dict:
         best = self.best_route
