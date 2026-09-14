@@ -1168,3 +1168,76 @@ class TestQuoteIsSizedToWhatWeWillFill:
         bot.screen(make_pool(price_native=2.0).to_pool(), 1.999, 2.001, 1.0, now)
         assert bot.quote is None
         assert bot.stats.declined_uneconomic_size >= 1
+
+
+class TestRestingQuoteIsPricedForItsWorstFill:
+    """A maker does not choose its fill size, so it must price for the worst.
+
+    In the verification run every maker fill arrived smaller than quoted --
+    the book takes what it wants, bounded by the depth that crosses. Because
+    gas is fixed, a partial fill is strictly worse per dollar: gas alone came
+    to 52-148 bps against quoted spreads of 71-88 bps, and all seven fills
+    lost with drift near zero. Not adverse selection; simply a price that
+    never covered the size that actually arrived.
+    """
+
+    def _bot(self, gas_usd: float = 0.15) -> RouteBot:
+        config = Config()
+        config.capital.total_usd = 1_000.0
+        config.strategy.require_demonstrated_edge = False
+        pool = make_pool(
+            price_native=2.0, reserve_base=5_000_000.0, volume_24h_usd=50_000_000.0
+        )
+        return RouteBot(make_route(pool=pool, gas_usd=gas_usd), config)
+
+    @staticmethod
+    def _breakeven(route, config, notional):
+        from arbsim.sim.quoting import breakeven_spread_bps
+
+        return breakeven_spread_bps(route, config, notional, 0.0, 0.0)
+
+    def test_a_resting_quote_clears_breakeven_at_the_smallest_fill(self):
+        """The property that was violated: profitable at every fill it can get."""
+        bot = self._bot()
+        pool = make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
+        bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+        assert bot.quote is not None
+
+        floor = bot.economic_notional_floor()
+        worst = self._breakeven(bot.route, bot.config, floor)
+        assert bot.quote.bid_spread_bps >= worst
+        assert bot.quote.ask_spread_bps >= worst
+
+    def test_the_worst_case_spread_is_wider_than_the_full_size_one(self):
+        """Fixed gas is a larger share of a smaller trade, so it must be."""
+        bot = self._bot()
+        full = self._breakeven(
+            bot.route, bot.config, bot.config.capital.resolved_max_trade_usd()
+        )
+        worst = self._breakeven(
+            bot.route, bot.config, bot.economic_notional_floor()
+        )
+        assert worst > full
+
+    def test_a_gasless_route_prices_the_same_either_way(self):
+        """Without a fixed cost there is nothing for size to dilute."""
+        bot = self._bot(gas_usd=0.0)
+        full = self._breakeven(bot.route, bot.config, 300.0)
+        worst = self._breakeven(
+            bot.route, bot.config, bot.economic_notional_floor()
+        )
+        assert worst == pytest.approx(full)
+
+    def test_taker_marketability_still_uses_the_full_size_spread(self):
+        """Widening the taker threshold would suppress the book that works.
+
+        The taker book was 100% profitable in the same run; it is protected
+        by pricing the cycle before sending it, not by a wider spread.
+        """
+        bot = self._bot()
+        pool = make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
+        # A gap comfortably inside the full-size spread but outside the
+        # worst-case one must still be taken.
+        signal = bot.screen(pool, 2.008, 2.009, 1.0, time.time())
+        assert signal.needs_execution
+        assert signal.reason == "taker edge"

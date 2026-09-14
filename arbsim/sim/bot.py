@@ -578,7 +578,30 @@ class RouteBot:
             self.quote = None
             return records
 
-        self.quote = candidate
+        # Nothing was marketable, so this becomes a resting order -- and a
+        # resting order must be priced for the worst fill it can receive,
+        # not the size we hoped to trade. The candidate above was priced at
+        # full size deliberately, because that is the right basis for asking
+        # whether a gap is takeable right now; it is the wrong basis for an
+        # order that will sit in the book and be filled at someone else's
+        # choosing.
+        resting_spread = self._spread_for(
+            view.pool, reference, sizes, token_book, worst_case=True
+        )
+        resting_bid, resting_ask = self._apply_autorebalance(
+            resting_spread, rebalance
+        )
+        self.quote = build_quote(
+            route=self.route,
+            pool=view.pool,
+            bridge_price_usd=bridge_price_usd,
+            bid_usd=sizes.bid_usd,
+            ask_usd=sizes.ask_usd,
+            spread_bps=resting_spread,
+            now=now,
+            bid_spread_bps=resting_bid,
+            ask_spread_bps=resting_ask,
+        )
         self.quote_reference_price = reference
         self.quote_bridge_price = bridge_price_usd
         self.stats.quotes_placed += 1
@@ -592,6 +615,7 @@ class RouteBot:
         reference: float,
         sizes,
         token_book: OrderBook | None,
+        worst_case: bool = False,
     ) -> float:
         """Choose ``rho`` at the size this route can actually trade.
 
@@ -600,10 +624,27 @@ class RouteBot:
         triangular cycle pays, so when it is missing the last known book is
         used and, failing that, the term is simply omitted -- the spread is
         recomputed exactly before anything executes.
+
+        ``worst_case`` prices for the smallest fill that would be accepted
+        rather than the size quoted, which is what a resting order requires.
+        A maker does not choose its fill size: the order rests at one price
+        and the market takes whatever it wants of it, bounded by the depth
+        that happens to cross.  Because gas is fixed, a partial fill is
+        strictly worse per dollar -- in the verification run every maker
+        fill arrived smaller than quoted, and gas alone came to 52-148 bps
+        against quoted spreads of 71-88 bps.  All seven lost, with drift
+        near zero: not adverse selection, simply a price that never covered
+        the cost of the size that actually arrived.  A quote priced for its
+        worst permitted fill is profitable at every fill it can get.
         """
         from ..core.amm import Side, slippage_exact
 
-        notional = max(sizes.bid_usd, sizes.ask_usd, self.config.capital.min_trade_usd)
+        if worst_case:
+            notional = self.economic_notional_floor()
+        else:
+            notional = max(
+                sizes.bid_usd, sizes.ask_usd, self.config.capital.min_trade_usd
+            )
         token_quantity = notional / reference if reference > 0 else 0.0
         dex_slippage = (
             slippage_exact(pool, token_quantity, Side.SELL_BASE)
@@ -690,7 +731,7 @@ class RouteBot:
         if sizes.ask_usd < floor:
             sizes.ask_usd = 0.0
 
-        spread = self._spread_for(pool, reference, sizes, None)
+        spread = self._spread_for(pool, reference, sizes, None, worst_case=True)
         rebalance = assess_inventory(self.route, self.inventory, self.config)
         bid_spread, ask_spread = self._apply_autorebalance(spread, rebalance)
 
