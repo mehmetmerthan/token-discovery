@@ -20,7 +20,7 @@ from .exchanges.http import DiskCache, HttpClient
 from .exchanges.kucoin import KuCoinClient
 from .report.aggregate import summarise
 from .report.render import render_summary, write_outputs
-from .sim.checkpoint import Checkpointer
+from .sim.checkpoint import Checkpointer, RunDirectoryInUse
 from .sim.engine import SimulationEngine, SimulationResult, TickReport
 
 logger = logging.getLogger("arbsim")
@@ -373,6 +373,13 @@ async def run_all(config: Config) -> int:
                 result = await engine.run(
                     on_tick=on_tick, checkpointer=checkpointer
                 )
+        except RunDirectoryInUse as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            print(
+                "Point --output somewhere else, or stop the other run first.",
+                file=sys.stderr,
+            )
+            return 2
         except (KeyboardInterrupt, asyncio.CancelledError):
             print("\nInterrupted; reporting on what was observed.", flush=True)
             result = SimulationResult(

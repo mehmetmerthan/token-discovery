@@ -22,7 +22,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from arbsim.core.stats import ReservoirSample
-from arbsim.sim.checkpoint import Checkpointer
+from arbsim.sim.checkpoint import Checkpointer, RunDirectoryInUse
 from arbsim.sim.engine import TickReport
 
 
@@ -263,3 +263,52 @@ class TestSnapshotTiming:
     def test_a_zero_interval_disables_snapshots(self, tmp_path):
         checkpointer = Checkpointer(tmp_path, snapshot_interval_seconds=0.0)
         assert not checkpointer.due_for_snapshot(time.time() + 86_400.0)
+
+
+class TestOutputDirectoryIsExclusive:
+    """Two runs sharing a directory corrupt each other in silence.
+
+    One such pair interleaved as index 0..5, then 0,6,1,7,2,8 -- two runs
+    appending to the same ticks.jsonl -- and the final report described 16
+    cycles over 164 minutes, which was one run's view of the other's
+    writes. Nothing raised, nothing was logged, and the numbers were simply
+    wrong. Before a run measured in days, that has to fail at start-up.
+    """
+
+    def test_a_second_run_is_refused(self, tmp_path):
+        first = Checkpointer(tmp_path)
+        first.open()
+        try:
+            with pytest.raises(RunDirectoryInUse):
+                Checkpointer(tmp_path).open()
+        finally:
+            first.close()
+
+    def test_the_directory_is_reusable_once_released(self, tmp_path):
+        with Checkpointer(tmp_path) as first:
+            first.record_tick(_report(0))
+        with Checkpointer(tmp_path) as second:
+            second.record_tick(_report(1))
+        assert second.ticks_written == 1
+
+    def test_the_claim_is_released_even_when_the_run_raises(self, tmp_path):
+        with pytest.raises(ValueError):
+            with Checkpointer(tmp_path):
+                raise ValueError("the run failed")
+        Checkpointer(tmp_path).open()  # must not raise
+
+    def test_a_stale_lock_names_itself_in_the_error(self, tmp_path):
+        """The message has to say what to delete; a run can be killed."""
+        first = Checkpointer(tmp_path)
+        first.open()
+        try:
+            with pytest.raises(RunDirectoryInUse, match=r"run\.lock"):
+                Checkpointer(tmp_path).open()
+        finally:
+            first.close()
+
+    def test_separate_directories_do_not_contend(self, tmp_path):
+        with Checkpointer(tmp_path / "a") as a, Checkpointer(tmp_path / "b") as b:
+            a.record_tick(_report(0))
+            b.record_tick(_report(0))
+        assert a.ticks_written == 1 and b.ticks_written == 1

@@ -26,10 +26,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+
+class RunDirectoryInUse(RuntimeError):
+    """Another run already owns this output directory."""
 
 
 class Checkpointer:
@@ -40,16 +45,37 @@ class Checkpointer:
         self.snapshot_interval = snapshot_interval_seconds
         self.trades_path = self.directory / "trades.jsonl"
         self.ticks_path = self.directory / "ticks.jsonl"
+        self.lock_path = self.directory / "run.lock"
         self._trades = None
         self._ticks = None
+        self._lock = None
         self._last_snapshot = time.time()
         self.trades_written = 0
         self.ticks_written = 0
         self.snapshots_written = 0
 
     def open(self) -> None:
-        """Create the directory and open the append streams."""
+        """Claim the directory, then open the append streams.
+
+        Two runs sharing an output directory both append to the same files,
+        and the result is silently unreadable rather than obviously broken:
+        one such pair interleaved as index 0..5, then 0,6,1,7,2,8, and the
+        final report described 16 cycles over 164 minutes -- one run's view
+        of the other's writes. Nothing failed, nothing was logged, and the
+        numbers were simply wrong.
+
+        ``O_EXCL`` makes the claim atomic, so the second run is refused at
+        start-up instead of discovering the problem hours later.
+        """
         self.directory.mkdir(parents=True, exist_ok=True)
+        try:
+            self._lock = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            raise RunDirectoryInUse(
+                f"{self.directory} is already in use by another run "
+                f"(delete {self.lock_path} if no run is active)"
+            ) from None
+        os.write(self._lock, f"pid={os.getpid()} started={time.time():.0f}\n".encode())
         self._trades = self.trades_path.open("a", encoding="utf-8")
         self._ticks = self.ticks_path.open("a", encoding="utf-8")
 
@@ -59,6 +85,15 @@ class Checkpointer:
                 handle.close()
         self._trades = None
         self._ticks = None
+        if self._lock is not None:
+            os.close(self._lock)
+            self._lock = None
+            # Releasing the claim must never be the thing that fails a run
+            # that has otherwise finished and written its report.
+            try:
+                self.lock_path.unlink()
+            except OSError as exc:
+                logger.warning("could not remove %s: %s", self.lock_path, exc)
 
     def __enter__(self) -> Checkpointer:
         self.open()
