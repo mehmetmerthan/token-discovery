@@ -113,6 +113,36 @@ CHAIN_ID_MAP: dict[str, str] = {
 }
 
 
+class _StrictLoader(yaml.SafeLoader):
+    """SafeLoader that refuses duplicate keys instead of taking the last.
+
+    YAML's own rule is last-one-wins, silently. Editing this file by hand
+    left two ``taker_only`` entries in the strategy section, one true and
+    one false, and the loader took the false -- quietly reverting a change
+    that every test and comment said was in force. A config that lies about
+    itself is worse than one that fails to load.
+    """
+
+
+def _no_duplicate_keys(loader, node, deep=False):
+    mapping = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in mapping:
+            raise ValueError(
+                f"duplicate config key {key!r} at line "
+                f"{key_node.start_mark.line + 1}; YAML would silently keep "
+                "only the last one"
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+_StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicate_keys
+)
+
+
 @dataclass
 class CapitalConfig:
     """Capital deployed and how a trade may be sized against it."""
@@ -323,14 +353,30 @@ class StrategyConfig:
     twenty minutes at the default interval.
     """
 
-    taker_only: bool = False
+    taker_only: bool = True
     """Never rest a quote; only cross an already-open gap.
 
-    The cheapest available risk reduction, kept separate from the gate so
-    the two can be reasoned about independently.  Over the day-one run the
-    taker book made $220.22 at a 94.1% win rate and the maker book lost
-    $296.99 at 31.0%; turning this on would have made the run profitable
-    without any other change.
+    On by default because five independent datasets say the same thing and
+    two attempts to repair the maker book have failed:
+
+        24h ungated       taker +$220.22 @ 94.1%   maker -$296.99 @ 31.0%
+        24h replayed      taker  +$55.13 @  100%   maker  +$10.73, coin-flip
+        30 min, run 2     taker   +$0.22 @  100%   maker   -$0.49 @  0.0%
+        30 min, run 3     taker   +$6.55 @  100%   maker    no fills at all
+        4.3h day-two      taker  +$42.84 @  100%   maker   -$9.94 @ 41.7%
+
+    The demonstrated-edge gate removed the fills that could only arrive
+    adversely.  Worst-fill pricing removed the fills too small to carry
+    their own gas.  Neither touches the remaining problem, which the
+    day-two fills show plainly: quotes resting at 213 and 221 bps were run
+    through by moves of 261 to 323 bps.  A maker cannot reprice inside a
+    20-second polling cycle, and no spread wide enough to survive that is
+    narrow enough to ever fill well.
+
+    The honest reading is that market-making is a different system -- one
+    that requotes per block against a node -- rather than a setting on this
+    one.  Turn it off with ``--enable-maker`` to gather more evidence, not
+    because the evidence so far is unclear.
     """
 
 
@@ -537,7 +583,9 @@ class Config:
         file_path = Path(path)
         if not file_path.exists():
             raise FileNotFoundError(f"config file not found: {file_path}")
-        raw = yaml.safe_load(file_path.read_text(encoding="utf-8")) or {}
+        raw = yaml.load(  # noqa: S506 - _StrictLoader derives from SafeLoader
+            file_path.read_text(encoding="utf-8"), Loader=_StrictLoader
+        ) or {}
         config.apply(raw)
         return config
 

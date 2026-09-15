@@ -72,6 +72,19 @@ strategy:
   inventory_low_fraction: 0.25
   enable_two_point: true
   enable_triangular: true
+  # Never rest a quote; only cross a gap that is already open. On by default
+  # because five datasets agree and two repairs failed:
+  #   24h ungated    taker +$220.22 @ 94.1%   maker -$296.99 @ 31.0%
+  #   30 min run 2   taker   +$0.22 @  100%   maker   -$0.49 @  0.0%
+  #   30 min run 3   taker   +$6.55 @  100%   maker    no fills at all
+  #   4.3h day two   taker  +$42.84 @  100%   maker   -$9.94 @ 41.7%
+  # The gates removed the fills that could only arrive adversely, and
+  # worst-fill pricing removed the ones too small to carry their gas.
+  # Neither touches what the day-two fills show: quotes resting at 213-221
+  # bps run through by moves of 261-323 bps. A maker cannot reprice inside a
+  # 20-second cycle. Use --enable-maker to gather more evidence, not because
+  # the evidence is unclear.
+  taker_only: true
   # Refuse to rest a quote on a market that has never shown a usable gap.
   # The 24h run lost $286.63 across 167 maker fills at a 1.8% win rate, all
   # on routes whose observed edge never reached their own break-even. A
@@ -82,9 +95,6 @@ strategy:
   # a 94.1% win rate over the same run.
   require_demonstrated_edge: true
   min_edge_samples: 60
-  # Never rest a quote at all. The cheapest risk reduction there is: over
-  # the 24h run this alone would have turned -$76.77 into +$220.22.
-  taker_only: false
 
 filters:
   # Pool selection, Section 4.

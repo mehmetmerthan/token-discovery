@@ -60,6 +60,13 @@ TAX_SIGNATURES: tuple[str, ...] = (
 # and treating it as a fee would drop a good route.
 MAX_PLAUSIBLE_TAX = 10_000
 
+# Every ERC-20 answers decimals().  Asking it first separates "this token has
+# no fee getters" from "we could not reach this token at all", which the fee
+# probes alone cannot distinguish: an absent function and a dead endpoint
+# both just raise.  Without the control call a failing RPC would silently
+# certify every token as clean.
+SELECTOR_DECIMALS = "0x313ce567"
+
 
 def keccak256(data: bytes) -> bytes:
     """Keccak-256 as Ethereum uses it, which is not NIST SHA3-256."""
@@ -85,14 +92,34 @@ class TransferTaxScreen:
 
     def __init__(self, rpc) -> None:
         self.rpc = rpc
-        self.cache: dict[tuple[str, str], dict[str, int]] = {}
+        self.cache: dict[tuple[str, str], dict[str, int] | None] = {}
         self.probes = 0
+        self.unreachable = 0
+        """Tokens whose control call failed, so no probe was possible."""
+        self.unverifiable = 0
+        """Routes dropped because their token could not be checked at all."""
 
-    async def taxes_for(self, chain: str, address: str) -> dict[str, int]:
-        """Fee getters this token answers, by signature. Empty means clean."""
+    async def taxes_for(self, chain: str, address: str) -> dict[str, int] | None:
+        """Fee getters this token answers, by signature.
+
+        ``{}`` means probed and clean.  ``None`` means the token could not be
+        probed at all, which is a different answer and must not be collapsed
+        into the first: an absent function and an unreachable endpoint both
+        raise, so without the control call a failing RPC would certify every
+        token on the chain as clean.
+        """
         key = (chain, address.lower())
         if key in self.cache:
             return self.cache[key]
+
+        try:
+            control = await self.rpc.call(chain, address, SELECTOR_DECIMALS)
+        except Exception:  # noqa: BLE001 - unreachable, not clean
+            control = None
+        if not control or control == "0x":
+            self.unreachable += 1
+            self.cache[key] = None
+            return None
 
         found: dict[str, int] = {}
         for signature in TAX_SIGNATURES:
@@ -118,6 +145,14 @@ class TransferTaxScreen:
         Only the traded token is probed, not the pool's counterparty: a tax
         on WBNB or USDT would be news, and the counterparty is shared across
         many routes where a false positive would be expensive.
+
+        A route that *cannot* be probed is refused rather than trusted.  The
+        earlier version tested ``if taxes:`` against a default of ``{}``, so
+        a route with no recorded base address was never probed and then read
+        as clean.  GIGGLE had two routes; the one carrying an address was
+        correctly dropped, the one without slipped through and traded twenty
+        times on a 5% tax.  A safety screen has to fail closed, and "checked
+        and clean" has to be a different answer from "not checked".
         """
         if self.rpc is None:
             return routes, {}
@@ -129,20 +164,50 @@ class TransferTaxScreen:
             if address and self.rpc.supports(chain):
                 wanted[(chain, address.lower())] = None
 
-        if not wanted:
-            return routes, {}
-
-        logger.info("probing %d tokens for transfer taxes", len(wanted))
-        await asyncio.gather(
-            *(self.taxes_for(chain, address) for chain, address in wanted)
-        )
+        # No early return when ``wanted`` is empty. Nothing to probe does not
+        # mean nothing to reject -- it usually means the opposite, that every
+        # route lacks the address the probe needs. Returning here would have
+        # been a third way to pass a token the screen never looked at.
+        if wanted:
+            logger.info("probing %d tokens for transfer taxes", len(wanted))
+            await asyncio.gather(
+                *(self.taxes_for(chain, address) for chain, address in wanted)
+            )
 
         kept: list[Route] = []
         rejected: dict[str, dict[str, int]] = {}
         for route in routes:
             address = route.pool.base_address
             chain = route.pool.chain_id
-            taxes = self.cache.get((chain, (address or "").lower()), {})
+
+            if not address:
+                self.unverifiable += 1
+                logger.info(
+                    "dropping %s on %s: no token address to probe",
+                    route.token_symbol,
+                    chain,
+                )
+                rejected[route.token_symbol] = {"unverifiable": 0}
+                continue
+            if not self.rpc.supports(chain):
+                # Non-EVM venues have no reader. Their routes are already
+                # unconfirmable and so untradeable by default; dropping them
+                # here would double-count that, and keeping them changes
+                # nothing about whether they can trade.
+                kept.append(route)
+                continue
+
+            taxes = self.cache.get((chain, address.lower()))
+            if taxes is None:
+                self.unverifiable += 1
+                logger.info(
+                    "dropping %s on %s: could not probe %s for a transfer tax",
+                    route.token_symbol,
+                    chain,
+                    address,
+                )
+                rejected[route.token_symbol] = {"unverifiable": 0}
+                continue
             if taxes:
                 rejected[route.token_symbol] = taxes
                 logger.info(

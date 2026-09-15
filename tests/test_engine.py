@@ -340,6 +340,7 @@ class TestRouteBotLifecycle:
         # quote and every assertion here would be testing the gate instead.
         # TestDemonstratedEdgeGate below covers the gate on its own.
         config.strategy.require_demonstrated_edge = False
+        config.strategy.taker_only = False  # these exercise the maker path
         return RouteBot(make_route(), config)
 
     def test_screen_places_a_quote_when_nothing_is_resting(self, bot):
@@ -450,6 +451,7 @@ class TestRouteBotLifecycle:
         config = Config()
         config.capital.total_usd = 1_000.0
         config.strategy.require_demonstrated_edge = False
+        config.strategy.taker_only = False  # these exercise the maker path
         route = make_route(gas_usd=0.30)
         bot = RouteBot(route, config)
         pool = make_pool(
@@ -475,6 +477,7 @@ class TestRouteBotLifecycle:
         config = Config()
         config.capital.total_usd = 100_000.0
         config.strategy.require_demonstrated_edge = False
+        config.strategy.taker_only = False  # these exercise the maker path
         # Deep pool so the participation budget clears the $250 gas floor a
         # $5.00 route carries; otherwise the expensive one is refused for
         # being uneconomic, which is a different property.
@@ -961,6 +964,10 @@ class TestDemonstratedEdgeGate:
     def _bot(self, **strategy) -> RouteBot:
         config = Config()
         config.capital.total_usd = 1_000.0
+        # This class is about the gate, so the maker path is switched on;
+        # taker_only would otherwise refuse every quote for its own reason
+        # and the gate would never be exercised.
+        config.strategy.taker_only = False
         for key, value in strategy.items():
             setattr(config.strategy, key, value)
         return RouteBot(make_route(gas_usd=0.02), config)
@@ -1103,6 +1110,7 @@ class TestEconomicSizeFloor:
         config = Config()
         config.capital.total_usd = 40.0  # every bucket below the $125 floor
         config.strategy.require_demonstrated_edge = False
+        config.strategy.taker_only = False  # these exercise the maker path
         bot = RouteBot(make_route(gas_usd=2.50), config)
         pool = make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool()
         bot.screen(pool, 1.999, 2.001, 1.0, time.time())
@@ -1126,6 +1134,7 @@ class TestQuoteIsSizedToWhatWeWillFill:
         config = Config()
         config.capital.total_usd = 1_000.0
         config.strategy.require_demonstrated_edge = False
+        config.strategy.taker_only = False  # these exercise the maker path
         pool = make_pool(
             price_native=2.0, reserve_base=5_000_000.0, volume_24h_usd=pool_volume
         )
@@ -1185,6 +1194,7 @@ class TestRestingQuoteIsPricedForItsWorstFill:
         config = Config()
         config.capital.total_usd = 1_000.0
         config.strategy.require_demonstrated_edge = False
+        config.strategy.taker_only = False  # these exercise the maker path
         pool = make_pool(
             price_native=2.0, reserve_base=5_000_000.0, volume_24h_usd=50_000_000.0
         )

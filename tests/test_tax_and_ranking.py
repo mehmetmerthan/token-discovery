@@ -22,7 +22,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from arbsim.config import Config
-from arbsim.discovery.tax import TransferTaxScreen, keccak256, selector
+from arbsim.discovery.tax import (
+    SELECTOR_DECIMALS,
+    TransferTaxScreen,
+    keccak256,
+    selector,
+)
 from arbsim.report.aggregate import (
     PERSISTENT_GAP_MULTIPLE,
     PERSISTENT_GAP_RATE,
@@ -52,11 +57,25 @@ class TestSelectorDerivation:
 
 
 class _StubRpc:
-    """Answers the tax getters a scripted set of tokens implements."""
+    """Answers the tax getters a scripted set of tokens implements.
 
-    def __init__(self, answers: dict[str, dict[str, int]], supported=("bsc", "base")):
+    Every real ERC-20 answers ``decimals()``, and the screen asks it first to
+    tell "no fee getters" apart from "could not reach this token at all".
+    ``unreachable`` models a token that answers nothing, and ``dead`` an
+    endpoint that is down.
+    """
+
+    def __init__(
+        self,
+        answers: dict[str, dict[str, int]],
+        supported=("bsc", "base"),
+        unreachable: tuple[str, ...] = (),
+        dead: bool = False,
+    ):
         self.answers = {k.lower(): v for k, v in answers.items()}
         self.supported = supported
+        self.unreachable = {a.lower() for a in unreachable}
+        self.dead = dead
         self.calls = 0
 
     def supports(self, chain: str) -> bool:
@@ -64,6 +83,12 @@ class _StubRpc:
 
     async def call(self, chain: str, to: str, data: str) -> str:
         self.calls += 1
+        if self.dead:
+            raise RuntimeError("endpoint unavailable")
+        if to.lower() in self.unreachable:
+            raise RuntimeError("no code at address")
+        if data == SELECTOR_DECIMALS:
+            return "0x" + f"{18:064x}"
         for signature, value in self.answers.get(to.lower(), {}).items():
             if selector(signature) == data:
                 return "0x" + f"{value:064x}"
@@ -103,6 +128,71 @@ class TestTransferTaxScreen:
         )
         assert len(kept) == 1
         assert taxed == {}
+
+    @pytest.mark.asyncio
+    async def test_a_route_with_no_token_address_is_refused(self):
+        """The GIGGLE leak: unprobed must not be read as clean.
+
+        GIGGLE had two routes on the same taxed contract. The one carrying a
+        base address was correctly dropped; the one without was never probed
+        and traded twenty times on a 5% tax. The old filter tested
+        ``if taxes:`` against a default of ``{}``, which cannot tell "checked
+        and clean" from "not checked".
+        """
+        rpc = _StubRpc({})
+        kept, rejected = await TransferTaxScreen(rpc).screen(
+            [_route("GIGGLE", "", "bsc")]
+        )
+        assert kept == []
+        assert "GIGGLE" in rejected
+
+    @pytest.mark.asyncio
+    async def test_a_token_that_answers_nothing_is_refused(self):
+        """An address with no contract cannot be certified clean."""
+        rpc = _StubRpc({}, unreachable=("0xghost",))
+        screen = TransferTaxScreen(rpc)
+        kept, rejected = await screen.screen([_route("GHOST", "0xghost", "bsc")])
+        assert kept == []
+        assert screen.unreachable == 1
+        assert screen.unverifiable == 1
+
+    @pytest.mark.asyncio
+    async def test_a_dead_endpoint_does_not_certify_everything_clean(self):
+        """The worst failure mode: a screen that passes when it cannot see.
+
+        Fee probes alone cannot detect this -- an absent function and a dead
+        endpoint both just raise -- which is why a control call goes first.
+        """
+        rpc = _StubRpc({"0xgiggle": {"buyTotalFees()": 5}}, dead=True)
+        kept, rejected = await TransferTaxScreen(rpc).screen(
+            [_route("GIGGLE", "0xgiggle"), _route("AERO", "0xaero", "base")]
+        )
+        assert kept == []
+        assert set(rejected) == {"GIGGLE", "AERO"}
+
+    @pytest.mark.asyncio
+    async def test_an_unsupported_chain_is_kept_not_refused(self):
+        """Non-EVM routes are already unconfirmable and so already untradeable.
+
+        Dropping them here would double-count that, and keeping them changes
+        nothing about whether they can trade.
+        """
+        rpc = _StubRpc({}, supported=("bsc",))
+        kept, rejected = await TransferTaxScreen(rpc).screen(
+            [_route("SOLTOKEN", "SoLaNaAddr", "solana")]
+        )
+        assert [r.token_symbol for r in kept] == ["SOLTOKEN"]
+        assert rejected == {}
+
+    @pytest.mark.asyncio
+    async def test_a_clean_token_is_still_kept(self):
+        """Failing closed must not mean refusing everything."""
+        rpc = _StubRpc({})
+        kept, rejected = await TransferTaxScreen(rpc).screen(
+            [_route("AERO", "0xaero", "base")]
+        )
+        assert [r.token_symbol for r in kept] == ["AERO"]
+        assert rejected == {}
 
     @pytest.mark.asyncio
     async def test_each_token_is_probed_once_however_many_routes(self):

@@ -126,6 +126,23 @@ class TestCliArguments:
         config = Config.load("config.yaml")
         assert config.rpc.max_confirmations_per_tick == 0
 
+    def test_the_default_is_taker_only(self):
+        """Five datasets, two failed repairs. The default has to reflect that."""
+        assert Config().strategy.taker_only is True
+        assert Config.load("config.yaml").strategy.taker_only is True
+
+    def test_enable_maker_turns_the_book_back_on(self):
+        config = apply_arguments(Config(), self._parse(["--enable-maker"]))
+        assert config.strategy.taker_only is False
+
+    def test_taker_only_flag_is_still_accepted(self):
+        """Redundant now, but scripts and habits should not break."""
+        config = apply_arguments(Config(), self._parse(["--taker-only"]))
+        assert config.strategy.taker_only is True
+
+    def test_shipped_config_rejects_taxed_tokens(self):
+        assert Config.load("config.yaml").filters.reject_transfer_tax_tokens is True
+
     def test_shipped_config_enables_checkpointing(self):
         """A multi-day run must not depend on reaching its own last second."""
         config = Config.load("config.yaml")
@@ -598,3 +615,51 @@ class TestFileOutputs:
         result = make_result()
         write_outputs(summarise(result, Config()), result, target)
         assert target.exists()
+
+
+class TestDuplicateConfigKeys:
+    """YAML keeps the last duplicate silently; a config must not lie.
+
+    Hand-editing left two ``taker_only`` entries in the strategy section,
+    one true and one false. The loader took the false and quietly reverted a
+    change that every test and comment said was in force.
+    """
+
+    def test_a_duplicate_key_is_refused(self, tmp_path):
+        path = tmp_path / "config.yaml"
+        path.write_text(
+            "strategy:\n  taker_only: true\n  taker_only: false\n", encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match="duplicate config key"):
+            Config.load(path)
+
+    def test_the_error_names_the_key_and_line(self, tmp_path):
+        path = tmp_path / "config.yaml"
+        path.write_text(
+            "capital:\n  total_usd: 1000\n  total_usd: 2000\n", encoding="utf-8"
+        )
+        with pytest.raises(ValueError, match=r"'total_usd' at line 3"):
+            Config.load(path)
+
+    def test_a_duplicate_section_is_refused(self, tmp_path):
+        path = tmp_path / "config.yaml"
+        path.write_text(
+            "capital:\n  total_usd: 1000\ncapital:\n  total_usd: 2000\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="duplicate config key"):
+            Config.load(path)
+
+    def test_the_same_key_in_different_sections_is_fine(self, tmp_path):
+        path = tmp_path / "config.yaml"
+        path.write_text(
+            "capital:\n  total_usd: 5000\nfilters:\n  max_routes: 10\n",
+            encoding="utf-8",
+        )
+        config = Config.load(path)
+        assert config.capital.total_usd == pytest.approx(5_000.0)
+        assert config.filters.max_routes == 10
+
+    def test_the_shipped_config_has_no_duplicates(self):
+        """The regression itself: config.yaml must load without complaint."""
+        assert Config.load("config.yaml").strategy.taker_only is True

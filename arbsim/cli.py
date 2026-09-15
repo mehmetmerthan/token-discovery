@@ -113,10 +113,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--taker-only",
         action="store_true",
+        help="never rest a quote; only cross an already-open gap (the default)",
+    )
+    parser.add_argument(
+        "--enable-maker",
+        action="store_true",
         help=(
-            "never rest a quote; only cross an already-open gap. Over the "
-            "day-one run the taker book made $220.22 at a 94.1%% win rate "
-            "while the maker book lost $296.99 at 31.0%%"
+            "also rest quotes. Off by default: across five datasets the "
+            "maker book has never made money, and quotes resting at 213-221 "
+            "bps were run through by moves of 261-323 bps"
         ),
     )
     parser.add_argument(
@@ -200,6 +205,8 @@ def apply_arguments(config: Config, args: argparse.Namespace) -> Config:
         config.strategy.enable_two_point = False
     if args.taker_only:
         config.strategy.taker_only = True
+    if args.enable_maker:
+        config.strategy.taker_only = False
     if args.allow_taxed_tokens:
         config.filters.reject_transfer_tax_tokens = False
     if args.no_concentrated:
@@ -287,17 +294,25 @@ async def run_all(config: Config) -> int:
         timeout_seconds=config.rpc.timeout_seconds,
     ) as rpc:
         if config.filters.reject_transfer_tax_tokens:
-            screened, taxed = await TransferTaxScreen(rpc).screen(discovery.routes)
+            screen = TransferTaxScreen(rpc)
+            screened, taxed = await screen.screen(discovery.routes)
             if taxed:
-                print(
-                    f"\nDropped {len(discovery.routes) - len(screened)} route(s) on "
-                    f"{len(taxed)} token(s) that charge a fee on transfer -- a taxed "
-                    "token shows a permanent gap the size of its tax that nobody can "
-                    "capture:"
-                )
+                dropped = len(discovery.routes) - len(screened)
+                print(f"\nTransfer-tax screen dropped {dropped} route(s):")
                 for token, taxes in sorted(taxed.items()):
+                    if taxes == {"unverifiable": 0}:
+                        # Reported apart from a confirmed tax: this is "could
+                        # not check", and collapsing the two into one silent
+                        # pass is what let a 5% token trade twenty times.
+                        print(f"  {token:<12} could not be checked -- refused")
+                        continue
                     detail = ", ".join(f"{k}={v}" for k, v in sorted(taxes.items()))
-                    print(f"  {token:<12} {detail}")
+                    print(f"  {token:<12} charges a fee on transfer: {detail}")
+                if screen.unverifiable:
+                    print(
+                        f"  ({screen.unverifiable} refused as unverifiable rather "
+                        "than assumed clean; a screen that cannot see must not pass)"
+                    )
                 discovery.routes = screened
             if not discovery.routes:
                 print(
