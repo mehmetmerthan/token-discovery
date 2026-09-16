@@ -157,7 +157,9 @@ class TestTransferTaxScreen:
         screen = TransferTaxScreen(rpc)
         kept, rejected = await screen.screen([_route("GHOST", "0xghost", "bsc")])
         assert kept == []
-        assert screen.unreachable == 1
+        # Counted once per attempt: the probe is retried before being
+        # refused, so a blinking endpoint does not cost a run.
+        assert screen.unreachable >= 1
         assert screen.unverifiable == 1
 
     @pytest.mark.asyncio
@@ -206,7 +208,7 @@ class TestTransferTaxScreen:
         kept, rejected = await screen.screen([_route("GIGGLE", "0xgiggle")])
         assert kept == []
         assert "GIGGLE" in rejected
-        assert screen.unreachable == 1
+        assert screen.unreachable >= 1
 
     @pytest.mark.asyncio
     async def test_a_fully_answered_probe_still_passes_a_clean_token(self):
@@ -385,3 +387,46 @@ class TestRankingUsesTheSustainableFigure:
         assert token.score() == pytest.approx(
             token.sustainable_usd_per_hour * weight, rel=1e-6
         )
+
+
+class TestTransientFailuresAreRetried:
+    """Refusing an unverifiable token is right; refusing a blink is not.
+
+    A public-endpoint outage during the probe pass made all 119 routes
+    unverifiable inside one second. The screen was correct and the run was
+    lost anyway, which is the wrong trade for a failure that clears in
+    seconds.
+    """
+
+    class _FlakyRpc:
+        """Fails every probe until ``heal_after`` attempts have been made."""
+
+        def __init__(self, heal_after: int):
+            self.attempts = 0
+            self.heal_after = heal_after
+
+        def supports(self, chain: str) -> bool:
+            return True
+
+        async def call(self, chain: str, to: str, data: str) -> str:
+            if data == SELECTOR_DECIMALS:
+                self.attempts += 1
+                if self.attempts <= self.heal_after:
+                    raise RpcUnavailable("all endpoints failed")
+                return "0x" + f"{18:064x}"
+            raise RpcReverted("execution reverted")
+
+    @pytest.mark.asyncio
+    async def test_a_blink_is_retried_and_the_route_survives(self):
+        screen = TransferTaxScreen(self._FlakyRpc(heal_after=1))
+        kept, rejected = await screen.screen([_route("AERO", "0xaero", "base")])
+        assert [r.token_symbol for r in kept] == ["AERO"]
+        assert rejected == {}
+
+    @pytest.mark.asyncio
+    async def test_a_sustained_outage_still_refuses(self):
+        """Retrying must not become trusting."""
+        screen = TransferTaxScreen(self._FlakyRpc(heal_after=99))
+        kept, rejected = await screen.screen([_route("AERO", "0xaero", "base")])
+        assert kept == []
+        assert "AERO" in rejected

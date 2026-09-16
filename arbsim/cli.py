@@ -316,7 +316,21 @@ async def run_all(config: Config) -> int:
                 discovery.routes = screened
             if not discovery.routes:
                 print(
-                    "\nEvery route was dropped as a taxed token.",
+                    "\nEvery route was dropped by the transfer-tax screen."
+                    + (
+                        # Naming the actual cause matters: an RPC outage and
+                        # a universe of taxed tokens produce the same empty
+                        # route list, and only one of them is worth waiting
+                        # out. One run aborted here after every route came
+                        # back unverifiable within a single second.
+                        "\nAll of them were refused as *unverifiable*, not as taxed."
+                        "\nThat is an RPC availability problem, not a property of "
+                        "the tokens:\nthe probe could not reach the chain even "
+                        "after retrying. Wait and re-run,\nor add your own "
+                        "endpoints under rpc.endpoints in config.yaml."
+                        if screen.unverifiable >= len(taxed)
+                        else ""
+                    ),
                     file=sys.stderr,
                 )
                 return 1

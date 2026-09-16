@@ -72,6 +72,11 @@ SELECTOR_DECIMALS = "0x313ce567"
 # the knob that decides whether the burst is ~120 calls in flight or ~1,200.
 MAX_CONCURRENT_PROBES = 8
 
+# Unreachable tokens are retried before being refused, because a public
+# endpoint blinking must not cost a day of observation.
+PROBE_RETRIES = 2
+PROBE_RETRY_DELAY_SECONDS = 3.0
+
 
 def keccak256(data: bytes) -> bytes:
     """Keccak-256 as Ethereum uses it, which is not NIST SHA3-256."""
@@ -205,6 +210,30 @@ class TransferTaxScreen:
             await asyncio.gather(
                 *(probe(chain, address) for chain, address in wanted)
             )
+
+            # Retry what could not be reached. Refusing an unverifiable
+            # token is right; refusing it because a public endpoint blinked
+            # is not. One run hit an outage during this pass and every one
+            # of 119 routes came back unverifiable within a single second
+            # -- the screen was correct and the whole run was still lost.
+            # A transient failure deserves another look before it costs a
+            # day of observation.
+            for attempt in range(PROBE_RETRIES):
+                stale = [key for key, value in self.cache.items() if value is None]
+                if not stale:
+                    break
+                logger.info(
+                    "retrying %d unreachable token(s), attempt %d of %d",
+                    len(stale),
+                    attempt + 1,
+                    PROBE_RETRIES,
+                )
+                await asyncio.sleep(PROBE_RETRY_DELAY_SECONDS * (attempt + 1))
+                for key in stale:
+                    del self.cache[key]
+                await asyncio.gather(
+                    *(probe(chain, address) for chain, address in stale)
+                )
 
         kept: list[Route] = []
         rejected: dict[str, dict[str, int]] = {}
