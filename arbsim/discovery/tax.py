@@ -32,8 +32,9 @@ from __future__ import annotations
 import asyncio
 import logging
 
+from ..core.keccak import keccak256, selector  # noqa: F401 - re-exported
 from ..core.models import Route
-from ..exchanges.evm_rpc import RpcReverted
+from ..exchanges.evm_rpc import RpcError, RpcReverted
 
 logger = logging.getLogger(__name__)
 
@@ -78,25 +79,6 @@ PROBE_RETRIES = 2
 PROBE_RETRY_DELAY_SECONDS = 3.0
 
 
-def keccak256(data: bytes) -> bytes:
-    """Keccak-256 as Ethereum uses it, which is not NIST SHA3-256."""
-    try:
-        from eth_hash.auto import keccak
-
-        return keccak(data)
-    except ImportError:  # pragma: no cover - exercised by whichever is installed
-        from Crypto.Hash import keccak as _keccak
-
-        digest = _keccak.new(digest_bits=256)
-        digest.update(data)
-        return digest.digest()
-
-
-def selector(signature: str) -> str:
-    """The 4-byte function selector for a Solidity signature."""
-    return "0x" + keccak256(signature.encode()).hex()[:8]
-
-
 class TransferTaxScreen:
     """Probes route tokens for transfer fees and reports which are taxed."""
 
@@ -134,7 +116,13 @@ class TransferTaxScreen:
         selectors = [SELECTOR_DECIMALS] + [selector(sig) for sig in TAX_SIGNATURES]
         try:
             answers = await self.rpc.call_batch(chain, address, selectors)
-        except Exception as exc:  # noqa: BLE001 - nothing was learned
+        except (RpcError, OSError, asyncio.TimeoutError) as exc:
+            # Deliberately narrow. A broad ``except Exception`` here once
+            # swallowed a ModuleNotFoundError from the selector helper and
+            # recorded it as "this token could not be reached" -- 79 tokens
+            # failing in two seconds without a single network call, three
+            # times, each costing a 24-hour run. Only a genuine transport
+            # failure may be read as an outage; a bug must crash.
             self.unreachable += 1
             self.last_error = f"{type(exc).__name__}: {exc}"
             logger.debug("probe failed for %s on %s: %s", address, chain, exc)

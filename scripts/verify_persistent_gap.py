@@ -45,6 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from arbsim.config import Config
+from arbsim.core.keccak import keccak256, selector
 from arbsim.exchanges.evm_rpc import (
     EvmRpcClient,
     decode_address,
@@ -92,24 +93,6 @@ TAX_SIGNATURES = (
     "_feeRate()",
     "transferFee()",
 )
-
-
-def keccak256(data: bytes) -> bytes:
-    """Keccak-256, as Ethereum uses it (not NIST SHA3-256)."""
-    try:
-        from eth_hash.auto import keccak
-
-        return keccak(data)
-    except ImportError:
-        from Crypto.Hash import keccak as _keccak
-
-        digest = _keccak.new(digest_bits=256)
-        digest.update(data)
-        return digest.digest()
-
-
-def selector(signature: str) -> str:
-    return "0x" + keccak256(signature.encode()).hex()[:8]
 
 
 def decode_string(raw: str) -> str:
