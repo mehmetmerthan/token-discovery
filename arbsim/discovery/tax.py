@@ -108,6 +108,8 @@ class TransferTaxScreen:
         """Tokens whose control call failed, so no probe was possible."""
         self.unverifiable = 0
         """Routes dropped because their token could not be checked at all."""
+        self.last_error: str = ""
+        """Why the most recent probe failed, so an outage can be named."""
 
     async def taxes_for(self, chain: str, address: str) -> dict[str, int] | None:
         """Fee getters this token answers, by signature.
@@ -115,42 +117,41 @@ class TransferTaxScreen:
         ``{}`` means probed and clean.  ``None`` means the token could not be
         probed at all, which is a different answer and must not be collapsed
         into the first: an absent function and an unreachable endpoint both
-        raise, so without the control call a failing RPC would certify every
-        token on the chain as clean.
+        raise, so treating them alike certifies what was never seen.
+
+        One batched request per token rather than fifteen separate ones.  At
+        fifteen apiece a route set is well over a thousand calls, and public
+        endpoints answered that burst inconsistently -- two runs lost their
+        first minute to every token coming back unverifiable while the same
+        endpoints tested healthy at 200 ms.  ``decimals()`` rides along in
+        the same batch as the control: if it answers, the node reached the
+        contract, so a missing fee getter is a real absence.
         """
         key = (chain, address.lower())
         if key in self.cache:
             return self.cache[key]
 
+        selectors = [SELECTOR_DECIMALS] + [selector(sig) for sig in TAX_SIGNATURES]
         try:
-            control = await self.rpc.call(chain, address, SELECTOR_DECIMALS)
-        except Exception:  # noqa: BLE001 - unreachable, not clean
-            control = None
-        if not control or control == "0x":
+            answers = await self.rpc.call_batch(chain, address, selectors)
+        except Exception as exc:  # noqa: BLE001 - nothing was learned
             self.unreachable += 1
+            self.last_error = f"{type(exc).__name__}: {exc}"
+            logger.debug("probe failed for %s on %s: %s", address, chain, exc)
+            self.cache[key] = None
+            return None
+
+        control, fees = answers[0], answers[1:]
+        if control is None or not control or control == "0x":
+            # The contract did not answer the one call every ERC-20 answers,
+            # so its silence on the fee getters says nothing either.
+            self.unreachable += 1
+            self.last_error = "decimals() did not answer"
             self.cache[key] = None
             return None
 
         found: dict[str, int] = {}
-        for signature in TAX_SIGNATURES:
-            try:
-                raw = await self.rpc.call(chain, address, selector(signature))
-            except RpcReverted:
-                # The node answered and said there is no such function. That
-                # is a real answer, and the only one that may be read as a
-                # pass.
-                self.probes += 1
-                continue
-            except Exception:  # noqa: BLE001 - we learned nothing at all
-                # Throttled, timed out, or malformed. Indistinguishable from
-                # a revert until the errors were split, which is exactly how
-                # a 5% token got certified clean and traded 31 times: the
-                # probe fires ~1,200 rapid eth_calls and public endpoints
-                # throttle partway through. One unanswered signature is
-                # enough to make the whole verdict unsound.
-                self.unreachable += 1
-                self.cache[key] = None
-                return None
+        for signature, raw in zip(TAX_SIGNATURES, fees):
             self.probes += 1
             if not raw or raw == "0x":
                 continue

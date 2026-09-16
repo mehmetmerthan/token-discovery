@@ -9,6 +9,8 @@ to settle.
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import math
 
@@ -573,3 +575,87 @@ class TestPercentile:
     def test_empty_and_single(self):
         assert percentile([], 0.5) == 0.0
         assert percentile([4.0], 0.9) == 4.0
+
+
+class TestBatchedCallAndFallback:
+    """Batching cut the probe from 15 requests per token to one.
+
+    Not every node implements it. Base's public endpoint answers a batch
+    with a single object rather than an array, which is a property of the
+    endpoint and not of the contract -- so it must never read as "this
+    token could not be checked". Two runs lost their first minute to
+    exactly that confusion.
+    """
+
+    class _Node:
+        """Answers batches, or refuses to, on demand."""
+
+        def __init__(self, supports_batch: bool, reverts=()):
+            self.supports_batch = supports_batch
+            self.reverts = set(reverts)
+            self.posts = 0
+
+        async def post(self, chain, payload):
+            self.posts += 1
+            if isinstance(payload, list) and not self.supports_batch:
+                return {"jsonrpc": "2.0", "error": {"message": "batch not supported"}}
+            if isinstance(payload, list):
+                out = []
+                for item in payload:
+                    data = item["params"][0]["data"]
+                    if data in self.reverts:
+                        out.append({"id": item["id"], "error": {"message": "reverted"}})
+                    else:
+                        out.append({"id": item["id"], "result": "0x" + "1".rjust(64, "0")})
+                return out
+            data = payload["params"][0]["data"]
+            if data in self.reverts:
+                return {"error": {"message": "reverted"}}
+            return {"result": "0x" + "1".rjust(64, "0")}
+
+    def _client(self, node):
+        from arbsim.exchanges.evm_rpc import EvmRpcClient
+
+        client = EvmRpcClient()
+        client._post = node.post
+        return client
+
+    def test_a_batch_returns_one_result_per_selector(self):
+        node = self._Node(supports_batch=True)
+        client = self._client(node)
+        out = asyncio.run(client.call_batch("bsc", "0xtoken", ["0xaa", "0xbb", "0xcc"]))
+        assert len(out) == 3
+        assert all(value is not None for value in out)
+        assert node.posts == 1, "the whole point is one request"
+
+    def test_a_reverting_call_inside_a_batch_is_none_not_a_failure(self):
+        node = self._Node(supports_batch=True, reverts={"0xbb"})
+        out = asyncio.run(
+            self._client(node).call_batch("bsc", "0xtoken", ["0xaa", "0xbb"])
+        )
+        assert out[0] is not None
+        assert out[1] is None
+
+    def test_a_node_without_batching_falls_back_to_single_calls(self):
+        node = self._Node(supports_batch=False)
+        client = self._client(node)
+        out = asyncio.run(client.call_batch("base", "0xtoken", ["0xaa", "0xbb"]))
+        assert out == ["0x" + "1".rjust(64, "0")] * 2
+        assert "base" in client._no_batch
+
+    def test_the_fallback_is_remembered_per_chain(self):
+        """One probe, not one per token, should pay for the discovery."""
+        node = self._Node(supports_batch=False)
+        client = self._client(node)
+        asyncio.run(client.call_batch("base", "0xa", ["0xaa"]))
+        posts_after_first = node.posts
+        asyncio.run(client.call_batch("base", "0xb", ["0xaa"]))
+        # Second token goes straight to single calls: one post, no batch probe.
+        assert node.posts == posts_after_first + 1
+
+    def test_a_revert_still_reads_as_absent_in_the_fallback(self):
+        node = self._Node(supports_batch=False, reverts={"0xbb"})
+        out = asyncio.run(
+            self._client(node).call_batch("base", "0xtoken", ["0xaa", "0xbb"])
+        )
+        assert out[1] is None

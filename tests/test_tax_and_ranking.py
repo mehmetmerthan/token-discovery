@@ -57,7 +57,26 @@ class TestSelectorDerivation:
         assert selector("getReserves()") == evm_rpc.SELECTOR_GET_RESERVES
 
 
-class _StubRpc:
+
+class _BatchFromCall:
+    """Gives a stub the batch semantics the real client has.
+
+    A batch succeeds or fails as one request; within a successful batch an
+    individual call that reverts comes back as ``None``. Modelling that is
+    the point -- it is exactly the distinction the screen relies on.
+    """
+
+    async def call_batch(self, chain: str, to: str, selectors: list[str]):
+        results = []
+        for data in selectors:
+            try:
+                results.append(await self.call(chain, to, data))
+            except RpcReverted:
+                results.append(None)
+        return results
+
+
+class _StubRpc(_BatchFromCall):
     """Answers the tax getters a scripted set of tokens implements.
 
     Every real ERC-20 answers ``decimals()``, and the screen asks it first to
@@ -187,7 +206,7 @@ class TestTransferTaxScreen:
         back as clean. One unanswered signature makes the verdict unsound.
         """
 
-        class ThrottleAfter:
+        class ThrottleAfter(_BatchFromCall):
             """Answers decimals(), then starts refusing like a real endpoint."""
 
             def __init__(self, budget: int):
@@ -398,7 +417,7 @@ class TestTransientFailuresAreRetried:
     seconds.
     """
 
-    class _FlakyRpc:
+    class _FlakyRpc(_BatchFromCall):
         """Fails every probe until ``heal_after`` attempts have been made."""
 
         def __init__(self, heal_after: int):

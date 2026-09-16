@@ -281,6 +281,8 @@ class EvmRpcClient:
         self.request_count = 0
         self.rotation_count = 0
         self.failure_count = 0
+        self._no_batch: set[str] = set()
+        """Chains whose endpoint answered a batch with a single object."""
 
     async def __aenter__(self) -> EvmRpcClient:
         self._session = aiohttp.ClientSession(
@@ -367,6 +369,76 @@ class EvmRpcClient:
             # learned nothing and must not pretend otherwise.
             raise RpcUnavailable(f"eth_call gave no result for {to}: {body}")
         return body["result"]
+
+    async def call_batch(
+        self, chain: str, to: str, selectors: list[str]
+    ) -> list[str | None]:
+        """Many ``eth_call``s to one contract in a single HTTP request.
+
+        Probing a token one signature at a time costs 15 round trips; a
+        route set costs well over a thousand, and public endpoints answer
+        that burst unevenly -- sometimes wholly, sometimes not at all. A
+        batch is one request per token, which is both fifteen times less
+        load and one failure mode instead of fifteen.
+
+        Returns a result per selector, ``None`` where that particular call
+        failed while the request as a whole succeeded (an absent function).
+        Raises :class:`RpcUnavailable` when nothing came back, so "the node
+        said no" stays distinct from "the node said nothing".
+        """
+        payload = [
+            {
+                "jsonrpc": "2.0",
+                "id": index,
+                "method": "eth_call",
+                "params": [{"to": to, "data": selector}, "latest"],
+            }
+            for index, selector in enumerate(selectors)
+        ]
+        if chain in self._no_batch:
+            return await self._call_each(chain, to, selectors)
+
+        body = await self._post(chain, payload)
+        if not isinstance(body, list):
+            # Not every node implements JSON-RPC batching; Base's public
+            # endpoint answers a batch with a single object. That is a
+            # property of the endpoint, not of the contract, so it must not
+            # read as "this token could not be checked" -- fall back to one
+            # call at a time and remember not to batch this chain again.
+            logger.info(
+                "%s does not support batched eth_call; falling back", chain
+            )
+            self._no_batch.add(chain)
+            return await self._call_each(chain, to, selectors)
+
+        answers: dict[int, str | None] = {}
+        for entry in body:
+            if not isinstance(entry, dict):
+                continue
+            index = entry.get("id")
+            if not isinstance(index, int):
+                continue
+            answers[index] = entry.get("result") if "error" not in entry else None
+        if not answers:
+            raise RpcUnavailable(f"batch eth_call returned nothing for {to}")
+        return [answers.get(index) for index in range(len(selectors))]
+
+    async def _call_each(
+        self, chain: str, to: str, selectors: list[str]
+    ) -> list[str | None]:
+        """Sequential fallback with the same contract as a batch.
+
+        A revert becomes ``None``; anything that means we did not reach the
+        node propagates, so the caller still distinguishes "no such
+        function" from "no answer".
+        """
+        results: list[str | None] = []
+        for data in selectors:
+            try:
+                results.append(await self.call(chain, to, data))
+            except RpcReverted:
+                results.append(None)
+        return results
 
     async def block_number(self, chain: str) -> int:
         body = await self._post(
