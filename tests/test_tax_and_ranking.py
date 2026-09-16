@@ -28,6 +28,7 @@ from arbsim.discovery.tax import (
     keccak256,
     selector,
 )
+from arbsim.exchanges.evm_rpc import RpcReverted, RpcUnavailable
 from arbsim.report.aggregate import (
     PERSISTENT_GAP_MULTIPLE,
     PERSISTENT_GAP_RATE,
@@ -84,15 +85,18 @@ class _StubRpc:
     async def call(self, chain: str, to: str, data: str) -> str:
         self.calls += 1
         if self.dead:
-            raise RuntimeError("endpoint unavailable")
+            raise RpcUnavailable("all endpoints failed")
         if to.lower() in self.unreachable:
-            raise RuntimeError("no code at address")
+            raise RpcReverted("no code at address")
         if data == SELECTOR_DECIMALS:
             return "0x" + f"{18:064x}"
         for signature, value in self.answers.get(to.lower(), {}).items():
             if selector(signature) == data:
                 return "0x" + f"{value:064x}"
-        raise RuntimeError("execution reverted")  # absent function
+        # A node that answers "no such function" raises RpcReverted; only
+        # that may be read as a pass. A throttled or dead endpoint raises
+        # RpcUnavailable and must make the whole verdict unsound.
+        raise RpcReverted("execution reverted")
 
 
 def _route(token: str, address: str, chain: str = "bsc"):
@@ -169,6 +173,51 @@ class TestTransferTaxScreen:
         )
         assert kept == []
         assert set(rejected) == {"GIGGLE", "AERO"}
+
+    @pytest.mark.asyncio
+    async def test_throttling_partway_through_does_not_certify_a_token(self):
+        """How the taxed token got through the second time.
+
+        The probe fires up to 15 eth_calls per token. Public endpoints
+        throttle partway through a burst, and until the RPC errors were
+        split, a throttled call was indistinguishable from "no such
+        function" -- so a token whose fee getters were never reached came
+        back as clean. One unanswered signature makes the verdict unsound.
+        """
+
+        class ThrottleAfter:
+            """Answers decimals(), then starts refusing like a real endpoint."""
+
+            def __init__(self, budget: int):
+                self.budget = budget
+
+            def supports(self, chain: str) -> bool:
+                return True
+
+            async def call(self, chain: str, to: str, data: str) -> str:
+                if data == SELECTOR_DECIMALS:
+                    return "0x" + f"{18:064x}"
+                if self.budget <= 0:
+                    raise RpcUnavailable("all endpoints failed: 429")
+                self.budget -= 1
+                raise RpcReverted("execution reverted")
+
+        screen = TransferTaxScreen(ThrottleAfter(budget=3))
+        kept, rejected = await screen.screen([_route("GIGGLE", "0xgiggle")])
+        assert kept == []
+        assert "GIGGLE" in rejected
+        assert screen.unreachable == 1
+
+    @pytest.mark.asyncio
+    async def test_a_fully_answered_probe_still_passes_a_clean_token(self):
+        """Fail-closed must not degrade into refuse-everything."""
+        screen = TransferTaxScreen(_StubRpc({}))
+        kept, rejected = await screen.screen(
+            [_route("AERO", "0xaero", "base"), _route("TUT", "0xtut")]
+        )
+        assert {r.token_symbol for r in kept} == {"AERO", "TUT"}
+        assert rejected == {}
+        assert screen.unreachable == 0
 
     @pytest.mark.asyncio
     async def test_an_unsupported_chain_is_kept_not_refused(self):

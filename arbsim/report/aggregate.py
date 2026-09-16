@@ -78,6 +78,8 @@ class RouteSummary:
     declined_unproven_edge: int = 0
     declined_uneconomic_size: int = 0
     declined_unprofitable_taker: int = 0
+    rejected_turnover: int = 0
+    rejected_implausible_outcome: int = 0
     declined_participation: int = 0
     trimmed_to_participation: int = 0
     costs: CostLedger = field(default_factory=CostLedger)
@@ -160,6 +162,8 @@ class RouteSummary:
             "declined_unproven_edge": self.declined_unproven_edge,
             "declined_uneconomic_size": self.declined_uneconomic_size,
             "declined_unprofitable_taker": self.declined_unprofitable_taker,
+            "rejected_turnover": self.rejected_turnover,
+            "rejected_implausible_outcome": self.rejected_implausible_outcome,
             "declined_participation": self.declined_participation,
             "trimmed_to_participation": self.trimmed_to_participation,
             "costs": self.costs.as_dict(),
@@ -495,6 +499,8 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.declined_unproven_edge = bot.stats.declined_unproven_edge
     summary.declined_uneconomic_size = bot.stats.declined_uneconomic_size
     summary.declined_unprofitable_taker = bot.stats.declined_unprofitable_taker
+    summary.rejected_turnover = bot.stats.rejected_turnover
+    summary.rejected_implausible_outcome = bot.stats.rejected_implausible_outcome
     summary.declined_participation = bot.stats.declined_participation
     summary.trimmed_to_participation = bot.stats.trimmed_to_participation
     summary.costs = bot.ledger

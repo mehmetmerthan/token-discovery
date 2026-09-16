@@ -33,6 +33,7 @@ import asyncio
 import logging
 
 from ..core.models import Route
+from ..exchanges.evm_rpc import RpcReverted
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,10 @@ MAX_PLAUSIBLE_TAX = 10_000
 # both just raise.  Without the control call a failing RPC would silently
 # certify every token as clean.
 SELECTOR_DECIMALS = "0x313ce567"
+
+# Tokens probed at once. Each costs up to 15 sequential eth_calls, so this is
+# the knob that decides whether the burst is ~120 calls in flight or ~1,200.
+MAX_CONCURRENT_PROBES = 8
 
 
 def keccak256(data: bytes) -> bytes:
@@ -125,8 +130,22 @@ class TransferTaxScreen:
         for signature in TAX_SIGNATURES:
             try:
                 raw = await self.rpc.call(chain, address, selector(signature))
-            except Exception:  # noqa: BLE001 - an absent function reverts, which is a pass
+            except RpcReverted:
+                # The node answered and said there is no such function. That
+                # is a real answer, and the only one that may be read as a
+                # pass.
+                self.probes += 1
                 continue
+            except Exception:  # noqa: BLE001 - we learned nothing at all
+                # Throttled, timed out, or malformed. Indistinguishable from
+                # a revert until the errors were split, which is exactly how
+                # a 5% token got certified clean and traded 31 times: the
+                # probe fires ~1,200 rapid eth_calls and public endpoints
+                # throttle partway through. One unanswered signature is
+                # enough to make the whole verdict unsound.
+                self.unreachable += 1
+                self.cache[key] = None
+                return None
             self.probes += 1
             if not raw or raw == "0x":
                 continue
@@ -170,8 +189,21 @@ class TransferTaxScreen:
         # been a third way to pass a token the screen never looked at.
         if wanted:
             logger.info("probing %d tokens for transfer taxes", len(wanted))
+            # Bounded, because failing closed only helps if we do not cause
+            # the failure ourselves. Unbounded, this fires 14 eth_calls per
+            # token -- roughly 1,200 at once -- and public endpoints throttle
+            # partway through. Every throttled probe is now a dropped route,
+            # so an unbounded burst would reject most of the universe for no
+            # reason. Fixing the screen and fixing the load it creates are
+            # the same fix.
+            limiter = asyncio.Semaphore(MAX_CONCURRENT_PROBES)
+
+            async def probe(chain: str, address: str) -> None:
+                async with limiter:
+                    await self.taxes_for(chain, address)
+
             await asyncio.gather(
-                *(self.taxes_for(chain, address) for chain, address in wanted)
+                *(probe(chain, address) for chain, address in wanted)
             )
 
         kept: list[Route] = []

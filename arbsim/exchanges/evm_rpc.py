@@ -86,7 +86,27 @@ PUBLIC_ENDPOINTS: dict[str, tuple[str, ...]] = {
 
 
 class RpcError(RuntimeError):
-    """A JSON-RPC call failed on every available endpoint."""
+    """A JSON-RPC call did not return a result."""
+
+
+class RpcReverted(RpcError):
+    """The node answered and the call itself failed.
+
+    Usually because the contract has no such function.  This is an *answer*:
+    the chain was reached and told us something definite.
+    """
+
+
+class RpcUnavailable(RpcError):
+    """No endpoint answered, so nothing was learned.
+
+    Kept distinct from :class:`RpcReverted` because collapsing the two is how
+    a screen certifies what it never saw.  The transfer-tax probe fires
+    roughly 1,200 rapid ``eth_call``s across the route set; when public
+    endpoints throttle that burst, every ``RpcError`` looked like "this
+    contract has no fee getter" and the tokens were passed as clean.  A
+    taxed token traded 31 times on the back of it.
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -323,7 +343,9 @@ class EvmRpcClient:
             return body
 
         self.failure_count += 1
-        raise RpcError(f"all endpoints failed for {chain}: {'; '.join(errors)}")
+        raise RpcUnavailable(
+            f"all endpoints failed for {chain}: {'; '.join(errors)}"
+        )
 
     async def call(self, chain: str, to: str, data: str) -> str:
         """Single ``eth_call``, returning the raw hex result."""
@@ -336,8 +358,14 @@ class EvmRpcClient:
                 "params": [{"to": to, "data": data}, "latest"],
             },
         )
+        if isinstance(body, dict) and "error" in body:
+            # The node answered; the call itself failed. Almost always a
+            # missing function, which for a probe is a real answer.
+            raise RpcReverted(f"eth_call reverted for {to}: {body['error']}")
         if not isinstance(body, dict) or "result" not in body:
-            raise RpcError(f"eth_call failed for {to}: {body}")
+            # Answered with neither a result nor an error: malformed, so we
+            # learned nothing and must not pretend otherwise.
+            raise RpcUnavailable(f"eth_call gave no result for {to}: {body}")
         return body["result"]
 
     async def block_number(self, chain: str) -> int:

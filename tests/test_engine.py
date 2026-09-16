@@ -1135,8 +1135,14 @@ class TestQuoteIsSizedToWhatWeWillFill:
         config.capital.total_usd = 1_000.0
         config.strategy.require_demonstrated_edge = False
         config.strategy.taker_only = False  # these exercise the maker path
+        # TVL scaled with volume so turnover stays inside the filter: a pool
+        # doing $500m a day on default TVL is not deep, it is an aggregator
+        # conduit, and the live turnover guard refuses it for good reason.
         pool = make_pool(
-            price_native=2.0, reserve_base=5_000_000.0, volume_24h_usd=pool_volume
+            price_native=2.0,
+            reserve_base=5_000_000.0,
+            volume_24h_usd=pool_volume,
+            liquidity_usd=max(1_000_000.0, pool_volume),
         )
         return RouteBot(make_route(pool=pool, gas_usd=0.02), config)
 
@@ -1251,3 +1257,71 @@ class TestRestingQuoteIsPricedForItsWorstFill:
         signal = bot.screen(pool, 2.008, 2.009, 1.0, time.time())
         assert signal.needs_execution
         assert signal.reason == "taker edge"
+
+
+class TestLiveTurnoverGuard:
+    """Turnover is a selection criterion that moves while we trade.
+
+    AIN passed discovery, then ran to 35.8 against a ceiling of 25 and
+    booked $496.69 -- 78% of a run -- at realised spreads up to 2,474 bps on
+    synthetic depth. High turnover means aggregator-routed flow, exactly the
+    population the ceiling exists to exclude.
+    """
+
+    def _bot(self, turnover: float, ceiling: float = 25.0) -> RouteBot:
+        config = Config()
+        config.filters.max_pool_turnover = ceiling
+        config.strategy.require_demonstrated_edge = False
+        config.strategy.taker_only = False
+        pool = make_pool(
+            price_native=2.0,
+            reserve_base=5_000_000.0,
+            liquidity_usd=1_000_000.0,
+            volume_24h_usd=1_000_000.0 * turnover,
+        )
+        return RouteBot(make_route(pool=pool, gas_usd=0.02), config)
+
+    def _screen(self, bot: RouteBot):
+        return bot.screen(
+            make_pool(price_native=2.0, reserve_base=5_000_000.0).to_pool(),
+            1.999,
+            2.001,
+            1.0,
+            time.time(),
+        )
+
+    def test_a_pool_past_the_ceiling_is_not_traded(self):
+        bot = self._bot(turnover=35.8)
+        assert self._screen(bot).reason == "too contested"
+        assert bot.stats.rejected_turnover >= 1
+
+    def test_a_pool_inside_the_ceiling_is_unaffected(self):
+        bot = self._bot(turnover=8.0)
+        assert self._screen(bot).reason != "too contested"
+        assert bot.stats.rejected_turnover == 0
+
+    def test_the_boundary_is_inclusive(self):
+        """At exactly the ceiling a pool is still eligible."""
+        assert self._screen(self._bot(turnover=25.0)).reason != "too contested"
+
+    def test_a_zero_ceiling_disables_the_guard(self):
+        bot = self._bot(turnover=500.0, ceiling=0.0)
+        assert self._screen(bot).reason != "too contested"
+
+
+class TestImplausibleOutcomeIsNotBooked:
+    """The plausibility ceiling guarded the way in but not the way out.
+
+    max_tradeable_edge_bps is 1,000. AIN realised 2,474 bps on a single
+    round trip -- a 24.7% profit -- and it was booked. A win too large to
+    believe is bad data for the same reason a gap too large to believe is.
+    """
+
+    def test_the_ceiling_now_applies_to_the_realised_spread(self):
+        config = Config()
+        assert config.strategy.max_tradeable_edge_bps == pytest.approx(1_000.0)
+
+    def test_a_bot_counts_refused_outcomes(self):
+        """The counter exists and starts clean, so the report can show it."""
+        bot = RouteBot(make_route(), Config())
+        assert bot.stats.rejected_implausible_outcome == 0

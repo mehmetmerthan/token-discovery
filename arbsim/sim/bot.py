@@ -141,6 +141,10 @@ class BotStats:
     """Cycles where no quote was rested because the market never showed a gap."""
     declined_uneconomic_size: int = 0
     """Trades refused because fixed gas would have dominated the notional."""
+    rejected_turnover: int = 0
+    """Cycles skipped because the pool became too contested to be our kind."""
+    rejected_implausible_outcome: int = 0
+    """Cycles whose realised spread was too large to be real, so not booked."""
     declined_unprofitable_taker: int = 0
     """Taker cycles that priced out negative and were therefore not sent."""
 
@@ -206,6 +210,26 @@ class RouteBot:
                 feed_price,
                 divergence * 100.0,
             )
+            return False
+        return True
+
+    def _pool_is_still_eligible(self, pool_snapshot) -> bool:
+        """Re-check the discovery filter that can change while we trade.
+
+        Turnover is the one selection criterion that moves. TVL and volume
+        are both live figures, so a pool inside the ceiling at discovery can
+        drift outside it hours later -- AIN ran to 35.8 against a limit of
+        25 and booked $496.69, 78% of a run, at realised spreads up to 2,474
+        bps on synthetic depth. High turnover means aggregator-routed flow,
+        which is exactly the population the ceiling exists to exclude, and a
+        stale snapshot of it is not a reason to keep trading.
+        """
+        ceiling = self.config.filters.max_pool_turnover
+        if ceiling <= 0:
+            return True
+        turnover = getattr(pool_snapshot, "turnover", 0.0)
+        if turnover > ceiling:
+            self.stats.rejected_turnover += 1
             return False
         return True
 
@@ -418,6 +442,8 @@ class RouteBot:
             return RouteSignal(self.route.route_id, False, "no dex price")
         if not self._pool_is_fresh(now):
             return RouteSignal(self.route.route_id, False, "stale pool")
+        if not self._pool_is_still_eligible(self.route.pool):
+            return RouteSignal(self.route.route_id, False, "too contested")
         if not self._reference_is_trustworthy(reference):
             return RouteSignal(self.route.route_id, False, "reference mismatch")
 
@@ -502,6 +528,8 @@ class RouteBot:
 
         reference = reference_price_usd(self.route, pool, bridge_price_usd)
         if reference <= 0 or not self._pool_is_fresh(now):
+            return []
+        if not self._pool_is_still_eligible(self.route.pool):
             return []
         if not self._reference_is_trustworthy(reference):
             return []
@@ -853,6 +881,20 @@ class RouteBot:
         # decision, not a suppressed loss -- the loss only exists if we act.
         if trip.profit_usd < self.config.capital.min_profit_usd:
             self.stats.declined_unprofitable_taker += 1
+            return None
+        # A win too large to believe is bad data, exactly as a gap too large
+        # to believe is. The screening ceiling only sees the edge we measure
+        # going in; AIN priced out at 2,474 bps on the way out and booked
+        # $496.69 -- 78% of a run -- on a pool whose own capacity model said
+        # zero. Refusing an implausible *outcome* closes the side of that
+        # guard which was open.
+        if trip.realised_spread_bps > self.config.strategy.max_tradeable_edge_bps:
+            self.stats.rejected_implausible_outcome += 1
+            logger.debug(
+                "%s: implausible outcome %.0f bps not booked",
+                self.route.route_id,
+                trip.realised_spread_bps,
+            )
             return None
         self.stats.taker_executions += 1
         return self._settle(
