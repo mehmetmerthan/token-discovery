@@ -78,11 +78,33 @@ class RouteSummary:
     declined_unproven_edge: int = 0
     declined_uneconomic_size: int = 0
     declined_unprofitable_taker: int = 0
+    chain_confirmed_cycles: int = 0
     rejected_turnover: int = 0
     rejected_implausible_outcome: int = 0
     declined_participation: int = 0
     trimmed_to_participation: int = 0
     costs: CostLedger = field(default_factory=CostLedger)
+
+    @property
+    def is_tradeable(self) -> bool:
+        """Whether this route could ever have booked a trade.
+
+        A pool the chain reader cannot answer is screened every cycle and
+        confirmed never, so it accumulates edge samples and books nothing.
+        Over 24 hours CVX did exactly that and ranked *first*, on a Curve
+        pool that exposes coins()/balances() rather than getReserves(); T
+        and SKY did the same, SKY showing a 414.8 bps edge it had no way to
+        act on. A ranking is a list of things to go and trade, so a route
+        that cannot trade does not belong at the top of it.
+
+        Judged on observed confirmations rather than on a chain allowlist,
+        because the reason a pool is unreadable varies -- V4's singleton,
+        Curve's interface, a chain with no reader -- and the consequence
+        does not.
+        """
+        if self.ticks <= 0:
+            return True
+        return self.chain_confirmed_cycles > 0 or self.trades > 0
 
     @property
     def headroom_bps(self) -> float:
@@ -162,6 +184,8 @@ class RouteSummary:
             "declined_unproven_edge": self.declined_unproven_edge,
             "declined_uneconomic_size": self.declined_uneconomic_size,
             "declined_unprofitable_taker": self.declined_unprofitable_taker,
+            "chain_confirmed_cycles": self.chain_confirmed_cycles,
+            "is_tradeable": self.is_tradeable,
             "rejected_turnover": self.rejected_turnover,
             "rejected_implausible_outcome": self.rejected_implausible_outcome,
             "declined_participation": self.declined_participation,
@@ -302,17 +326,24 @@ class TokenSummary:
         return monthly_equivalent(self.roi, self.duration_hours / 24.0)
 
     @property
+    def is_tradeable(self) -> bool:
+        """Whether any of this token's routes can actually be acted on."""
+        return any(route.is_tradeable for route in self.routes)
+
+    @property
     def is_viable(self) -> bool:
         """Whether the structural case for this token holds at all.
 
         Requires a positive margin over costs, a gap that appeared more than
-        once, and enough depth to clear the minimum trade size.
+        once, enough depth to clear the minimum trade size, a gap that does
+        close, and a pool we can actually confirm before trading it.
         """
         return (
             self.headroom_bps > 0
             and self.opportunity_rate > 0
             and self.capacity_usd > 0
             and not self.gap_never_closes
+            and self.is_tradeable
         )
 
     @property
@@ -361,6 +392,10 @@ class TokenSummary:
             # Not merely unscored: ranking it at all would put a structural
             # price difference at the top of a list of things to trade.
             return 0.0
+        if not self.is_tradeable:
+            # An unconfirmable pool books nothing however wide its gap.
+            # CVX ranked first over 24 hours on exactly this.
+            return 0.0
         if not self.is_viable and self.profit_usd <= 0:
             return 0.0
         realised = max(0.0, self.realised_usd_per_hour)
@@ -380,6 +415,7 @@ class TokenSummary:
             "token": self.token,
             "score": round(self.score(), 4),
             "viable": self.is_viable,
+            "tradeable": self.is_tradeable,
             "strategies": self.strategies,
             "routes": len(self.routes),
             "trades": self.trades,
@@ -499,15 +535,21 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.declined_unproven_edge = bot.stats.declined_unproven_edge
     summary.declined_uneconomic_size = bot.stats.declined_uneconomic_size
     summary.declined_unprofitable_taker = bot.stats.declined_unprofitable_taker
+    summary.chain_confirmed_cycles = bot.stats.chain_confirmed_cycles
     summary.rejected_turnover = bot.stats.rejected_turnover
     summary.rejected_implausible_outcome = bot.stats.rejected_implausible_outcome
     summary.declined_participation = bot.stats.declined_participation
     summary.trimmed_to_participation = bot.stats.trimmed_to_participation
     summary.costs = bot.ledger
 
-    notional = config.capital.resolved_max_trade_usd()
-    summary.breakeven_bps = _route_breakeven(bot, config, notional)
-    summary.capacity_usd = _route_capacity(bot, config, notional)
+    nominal = config.capital.resolved_max_trade_usd()
+    # Break-even is quoted at the size this route actually trades; capacity
+    # stays on the nominal size, since it answers "how much would the venues
+    # absorb", not "how much did we send".
+    summary.breakeven_bps = _route_breakeven(
+        bot, config, _reference_notional(bot, nominal)
+    )
+    summary.capacity_usd = _route_capacity(bot, config, nominal)
 
     # Implausible readings are excluded here exactly as they are excluded
     # from trading, so a bad snapshot cannot inflate the structural score of
@@ -559,6 +601,28 @@ def _route_breakeven(bot: RouteBot, config: Config, notional: float) -> float:
     return breakeven_spread_bps(
         bot.route, config, notional, dex_slippage, cex_slippage
     )
+
+
+def _reference_notional(bot: RouteBot, nominal: float) -> float:
+    """The trade size break-even should be quoted at.
+
+    Gas is fixed, so cost in basis points depends entirely on size, and a
+    break-even computed at the nominal $300 is not comparable to trades that
+    happened at $87.  BNKR reported a break-even of 182.7 bps and a headroom
+    of -119.6 while trading 23 times at a median realised 42.7 bps: the
+    figure was right for $300 and meaningless for what it did.  Seven of the
+    twelve tokens that traded showed negative headroom for this reason
+    alone.
+
+    The median is used rather than the mean so one unusually large or small
+    clip does not move the number the whole column is read against.
+    """
+    sizes = [
+        trade.notional_usd for trade in bot.trades if trade.notional_usd > 0
+    ]
+    if not sizes:
+        return nominal
+    return statistics.median(sizes)
 
 
 def _route_capacity(bot: RouteBot, config: Config, notional: float) -> float:

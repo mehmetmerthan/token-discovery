@@ -299,6 +299,7 @@ def _token(opportunity_rate: float, ticks: int, headroom: float = 50.0,
     config = Config()
     route = RouteSummary(route=make_route())
     route.ticks = ticks
+    route.chain_confirmed_cycles = ticks  # a route we can confirm
     route.opportunity_rate = opportunity_rate
     route.breakeven_bps = 50.0
     route.edge_mean_bps = 50.0 * edge_multiple
@@ -371,6 +372,7 @@ class TestRankingUsesTheSustainableFigure:
         route = RouteSummary(route=make_route(pool=pool))
         route.route.cex_volume_24h_usd = pool_volume
         route.ticks = 360
+        route.chain_confirmed_cycles = 360  # confirmable
         route.opportunity_rate = 0.5
         route.breakeven_bps = 50.0
         route.edge_mean_bps = 60.0
@@ -449,3 +451,104 @@ class TestTransientFailuresAreRetried:
         kept, rejected = await screen.screen([_route("AERO", "0xaero", "base")])
         assert kept == []
         assert "AERO" in rejected
+
+
+class TestUnconfirmableRoutesDoNotRank:
+    """A pool the chain reader cannot answer books nothing, ever.
+
+    Over 24 hours CVX ranked *first* with zero trades, on a Curve pool that
+    exposes coins()/balances() rather than getReserves(). T and SKY did the
+    same; SKY showed a 414.8 bps edge and 47.2% opportunity rate it had no
+    way to act on, with not a single rejection recorded because it never
+    reached tier-2 at all. A ranking is a list of things to go and trade.
+    """
+
+    def _token(self, *, confirmed: int, trades: int = 0, ticks: int = 4_319):
+        config = Config()
+        route = RouteSummary(route=make_route())
+        route.ticks = ticks
+        route.chain_confirmed_cycles = confirmed
+        route.trades = trades
+        route.opportunity_rate = 0.47
+        route.breakeven_bps = 130.0
+        route.edge_mean_bps = 185.0
+        route.edge_p90_bps = 414.8
+        route.capacity_usd = 300.0
+        token = TokenSummary(token="SKY", routes=[route], config=config)
+        token.capital_usd = 1_000.0
+        token.duration_hours = 24.0
+        return token
+
+    def test_a_never_confirmed_route_scores_zero(self):
+        token = self._token(confirmed=0)
+        assert not token.is_tradeable
+        assert token.score() == 0.0
+
+    def test_a_never_confirmed_route_is_not_viable(self):
+        """Even with 284 bps of apparent headroom."""
+        token = self._token(confirmed=0)
+        assert token.headroom_bps > 280
+        assert not token.is_viable
+
+    def test_a_confirmable_route_is_unaffected(self):
+        token = self._token(confirmed=4_000)
+        assert token.is_tradeable
+        assert token.is_viable
+
+    def test_a_route_that_traded_counts_as_tradeable(self):
+        """Trades are proof by construction, whatever the counter says."""
+        token = self._token(confirmed=0, trades=5)
+        assert token.is_tradeable
+
+    def test_a_fresh_route_is_not_condemned_before_it_runs(self):
+        """Zero ticks means no evidence, not bad evidence."""
+        token = self._token(confirmed=0, ticks=0)
+        assert token.is_tradeable
+
+
+class TestBreakevenIsQuotedAtTheTradedSize:
+    """Gas is fixed, so cost in basis points depends entirely on size.
+
+    BNKR reported a break-even of 182.7 bps and a headroom of -119.6 while
+    trading 23 times at a median realised 42.7 bps. The figure was right for
+    $300 and meaningless for the ~$87 it actually traded. Seven of the twelve
+    tokens that traded showed negative headroom for this reason alone.
+    """
+
+    class _Trade:
+        def __init__(self, notional: float):
+            self.notional_usd = notional
+
+    class _Bot:
+        def __init__(self, sizes):
+            self.trades = [
+                TestBreakevenIsQuotedAtTheTradedSize._Trade(s) for s in sizes
+            ]
+
+    def _reference(self, sizes, nominal=300.0):
+        from arbsim.report.aggregate import _reference_notional
+
+        return _reference_notional(self._Bot(sizes), nominal)
+
+    def test_an_untraded_route_still_uses_the_nominal_size(self):
+        assert self._reference([]) == pytest.approx(300.0)
+
+    def test_a_traded_route_uses_its_median_clip(self):
+        assert self._reference([50.0, 87.0, 250.0]) == pytest.approx(87.0)
+
+    def test_one_outsized_clip_does_not_move_the_figure(self):
+        """The median is chosen over the mean for exactly this."""
+        assert self._reference([80.0, 85.0, 90.0, 5_000.0]) == pytest.approx(87.5)
+
+    def test_zero_sized_records_are_ignored(self):
+        assert self._reference([0.0, 0.0, 100.0]) == pytest.approx(100.0)
+
+    def test_smaller_trades_imply_a_higher_breakeven(self):
+        """The property the column was getting wrong, stated directly."""
+        from arbsim.sim.quoting import breakeven_spread_bps
+
+        route = make_route(gas_usd=0.15)
+        config = Config()
+        at_nominal = breakeven_spread_bps(route, config, 300.0, 0.0, 0.0)
+        at_traded = breakeven_spread_bps(route, config, 87.0, 0.0, 0.0)
+        assert at_traded > at_nominal

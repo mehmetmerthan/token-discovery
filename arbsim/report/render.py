@@ -368,6 +368,31 @@ def _verdict(
         lines.append(
             f"  {len(viable)} token(s) show a structural edge over costs: {names}"
         )
+    unconfirmable = [
+        token
+        for token in summary.tokens
+        if not token.is_tradeable and token.edge_p90_bps > 0
+    ]
+    if unconfirmable:
+        names = ", ".join(token.token for token in unconfirmable[:12])
+        lines.append("")
+        lines.append(
+            f"  {len(unconfirmable)} token(s) EXCLUDED: pool cannot be read on"
+        )
+        lines.append(f"  chain, so it can never be traded -- {names}")
+        lines.append(
+            "  These are screened every cycle and confirmed never, so they"
+        )
+        lines.append(
+            "  accumulate an edge they have no way to act on. Uniswap V4 keeps"
+        )
+        lines.append(
+            "  pools in one singleton contract and Curve exposes"
+        )
+        lines.append(
+            "  coins()/balances(), so neither answers the probe."
+        )
+
     standing = [token for token in summary.tokens if token.gap_never_closes]
     if standing:
         names = ", ".join(token.token for token in standing[:12])
