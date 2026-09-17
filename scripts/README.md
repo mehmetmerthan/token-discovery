@@ -136,3 +136,36 @@ finds, because RPC is how a swap is executed, how `amountOutMin` is computed,
 and how on-chain balances are read. The question here is narrower: whether the
 *research* numbers are trustworthy, and whether DexScreener is good enough for
 the long observation run.
+
+
+## measure_gap_persistence.py / analyse_gap_persistence.py
+
+How long does a gap stay open?
+
+Every one of the 332 trades in the 24-hour run recorded exactly 0.00 bps of
+drift, because the simulated taker executes in the same instant it observes a
+price. There is no clock between deciding and filling, and real execution
+takes one to three seconds. That is the largest untested assumption in the
+system.
+
+The tempting fix -- a delay parameter on the simulator -- would be a guess
+wearing the clothes of evidence: set it to one second and the strategy
+profits, set it to five and it does not. So this measures instead. The
+recorder samples the shortlisted routes about once a second, pool price read
+from the chain and top of book from KuCoin, and writes the raw series. The
+analyser turns it into a survival curve.
+
+    python -m scripts.measure_gap_persistence --duration 14400 --interval 1
+    python -m scripts.analyse_gap_persistence out/persistence.jsonl
+
+Survival is reported two ways because they disagree and only one answers the
+trader's question. *By episode* counts each opening once: of the chances that
+arrive, what share can I take? *By sample* counts observations, so a few long
+episodes dominate -- and that is not hypothetical, a sample-weighted 92% once
+hid an episode-level 43% in the feed-lag study. Episodes still open when the
+recording stops are reported as censored rather than counted as deaths,
+because treating them as deaths understates persistence exactly where it
+matters.
+
+What it cannot measure is competition: whether *we* win the race for a gap
+others can also see is only answerable by participating.
