@@ -195,7 +195,13 @@ def report(series: dict[str, list[dict]], margin_bps: float) -> None:
         "\n  The episode figure is the one that answers 'can I take the chances"
         "\n  that arrive'; a sample-weighted 92% once hid an episode-level 43%."
     )
-    _verdict(all_episodes)
+    print(
+        "\n  Both pooled figures are also dominated by whichever route opens the"
+        "\n  most gaps, which is not the route that earns the most. Read the"
+        "\n  per-route numbers above; the pooled ones only describe the mix of"
+        "\n  routes that happened to be watched."
+    )
+    _verdict(series, margin_bps)
 
 
 def _survival_line(episodes: list[dict]) -> str:
@@ -218,39 +224,84 @@ def _sample_weighted_line(episodes: list[dict]) -> str:
     return "  ".join(parts)
 
 
-def _verdict(episodes: list[dict]) -> None:
-    survived, known = survival(episodes, 3.0)
-    if known == 0:
-        print("\n  VERDICT: too few completed episodes to judge; record longer.")
-        return
-    share = survived / known
+def _verdict(series: dict[str, list[dict]], margin_bps: float) -> None:
+    """Judge per route, never on a pooled episode count.
+
+    Pooling was the first version and it was wrong in a way that would have
+    killed a working strategy. Across five routes it printed 35% survival
+    at three seconds, because one route -- BNKR -- opened 202 of the 238
+    episodes while earning a tenth of the profit; the two routes carrying
+    three quarters of the profit survived at 91% and 100%. Averaging over
+    episodes weights by how often a route *offers* a chance, and what
+    matters is how often the chances you actually take are still there.
+    """
+    rows = []
+    for route in sorted(series):
+        episodes = find_episodes(series[route], margin_bps)
+        survived, known = survival(episodes, 3.0)
+        token = series[route][0].get("token", route[:12])
+        rows.append(
+            (token, None if known == 0 else survived / known, len(episodes))
+        )
+
+    judged = [row for row in rows if row[1] is not None]
     print("\n" + "=" * 96)
     print("VERDICT")
     print("=" * 96)
-    print(
-        f"  {100 * share:.0f}% of gaps are still open after 3 seconds "
-        f"({survived} of {known} completed episodes)."
-    )
-    if share >= 0.7:
+    if not judged:
+        print("  No completed episodes on any route; record longer.")
+        return
+
+    print("  Survival at 3 seconds, per route:")
+    for token, share, count in sorted(judged, key=lambda row: -row[1]):
+        print(f"    {token:10} {100 * share:3.0f}%   ({count} episodes)")
+    for token, share, count in rows:
+        if share is None:
+            print(f"    {token:10}  n/a   (no episode ever cleared cost)")
+
+    fast = [row[0] for row in judged if row[1] < 0.5]
+    slow = [row[0] for row in judged if row[1] >= 0.5]
+    print()
+    if slow:
         print(
-            "  A two-to-three second round trip would forgo a minority of\n"
-            "  opportunities. Latency is a cost, not a disqualifier -- which\n"
-            "  leaves competition as the remaining unknown, and only a live\n"
-            "  test can measure that."
+            f"  {len(slow)} route(s) keep a majority of their gaps open past"
+            " three seconds:"
         )
-    elif share >= 0.3:
+        print(f"  {', '.join(slow)}.")
         print(
-            "  Latency costs a large share of the opportunities. The edge is\n"
-            "  real but the round trip has to be engineered down: a node, an\n"
-            "  event-driven loop, no polling interval."
+            "  There, latency is a cost rather than a disqualifier, and"
+            " competition"
         )
-    else:
         print(
-            "  Most gaps die inside the time it takes to act on them. This is\n"
-            "  the answer that costs nothing to learn and would have cost real\n"
-            "  money to discover: the strategy does not survive its own\n"
-            "  execution latency at this polling rate."
+            "  becomes the only remaining unknown -- which nothing but a live"
+            " test"
         )
+        print("  can measure.")
+    if fast:
+        print(
+            f"\n  {len(fast)} route(s) lose most of their gaps inside three"
+            " seconds:"
+        )
+        print(f"  {', '.join(fast)}.")
+        print(
+            "  Check how many of their episodes the simulator already"
+            " converts: gaps"
+        )
+        print(
+            "  dying in about a second are lost to the polling interval long"
+            " before"
+        )
+        print(
+            "  latency applies, so dropping such a route costs less than its"
+            " trade"
+        )
+        print("  count suggests.")
+    if not slow:
+        print(
+            "\n  No route survives on a majority of its gaps. That is the"
+            " answer that"
+        )
+        print("  costs two days rather than real money.")
 
 
 def main(argv: list[str] | None = None) -> int:
