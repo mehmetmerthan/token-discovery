@@ -169,6 +169,7 @@ class DexPool:
         reserve_base: float | None = None,
         reserve_quote: float | None = None,
         observed_at: float | None = None,
+        fee_bps: float | None = None,
     ) -> DexPool:
         """Return this pool re-priced at ``price_native``, from chain truth.
 
@@ -206,6 +207,13 @@ class DexPool:
             new_quote = half_value_usd * price_native / price_usd
             source = "chain_synthetic"
 
+        # A declared fee replaces the venue guess. Concentrated pools pick a
+        # tier at creation and only they know it; the table assumed one value
+        # per venue and was wrong both ways -- 1% tiers read as 0.25%, 0.01%
+        # tiers read the same -- which is what turned $126.95 of simulated
+        # profit into $18.22 once the real tiers were read.
+        fee = self.fee if fee_bps is None else fee_bps / 10_000.0
+
         return replace(
             self,
             price_native=price_native,
@@ -214,6 +222,7 @@ class DexPool:
             reserve_quote=new_quote,
             reserve_source=source,
             reserve_error=0.0,
+            fee=fee,
             fetched_at=observed_at if observed_at is not None else time.time(),
         )
 

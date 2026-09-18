@@ -250,6 +250,7 @@ class SimulationEngine:
                     reserve_base=reading.reserve_base,
                     reserve_quote=reading.reserve_quote,
                     observed_at=reading.observed_at,
+                    fee_bps=reading.fee_bps,
                 )
             except ValueError as exc:
                 logger.debug("cannot reprice %s: %s", route_id, exc)

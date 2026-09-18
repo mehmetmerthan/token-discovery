@@ -35,6 +35,33 @@ logger = logging.getLogger(__name__)
 # getAmountsOut(uint256,address[]) on the UniswapV2-style router.
 SELECTOR_GET_AMOUNTS_OUT = "0xd06ca61f"
 
+# quoteExactInputSingle((address,address,uint256,uint24,uint160)) on QuoterV2.
+# The struct form, which Uniswap V3 and PancakeSwap V3 both use. The older
+# flat signature exists on QuoterV1 and takes its arguments in a different
+# order, so calling the wrong one would decode a fee tier as an amount.
+SELECTOR_QUOTE_EXACT_INPUT_SINGLE = "0xc6a5026a"
+
+# QuoterV2 per chain. A concentrated pool cannot be priced by a V2 router:
+# that router finds a path through *constant product* pools, which are
+# different pools with different liquidity. Quoting one and comparing it to
+# a model of the other produced a -4,032 bps "disagreement" that was
+# entirely an artefact of asking the wrong contract.
+V3_QUOTERS: dict[str, str] = {
+    "ethereum": "0x61fFE014bA17989E743c5F6cB21bF9697530B21e",
+    "base": "0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a",
+    "arbitrum": "0x61fFE014bA17989E743c5F6cB21bF9697530B21e",
+    "optimism": "0x61fFE014bA17989E743c5F6cB21bF9697530B21e",
+    "polygon": "0x61fFE014bA17989E743c5F6cB21bF9697530B21e",
+}
+
+# PancakeSwap runs its own V3 deployment with its own quoter.
+PANCAKE_V3_QUOTERS: dict[str, str] = {
+    "bsc": "0xB048Bbc1Ee6b733FFfCFb9e9CeF7375518e25997",
+    "base": "0xB048Bbc1Ee6b733FFfCFb9e9CeF7375518e25997",
+    "ethereum": "0xB048Bbc1Ee6b733FFfCFb9e9CeF7375518e25997",
+    "arbitrum": "0xB048Bbc1Ee6b733FFfCFb9e9CeF7375518e25997",
+}
+
 # The canonical V2-style router per chain and DEX. Only these are quoted;
 # anything else falls back to the pool model and is labelled as such, which
 # is better than quoting the wrong contract and believing the answer.
@@ -107,6 +134,43 @@ def router_for(chain: str, dex: str) -> str | None:
     return ROUTERS.get((chain.lower(), dex.lower()))
 
 
+def quoter_for(chain: str, dex: str) -> str | None:
+    """The concentrated-liquidity quoter for a venue, if we know one."""
+    chain = chain.lower()
+    if "pancake" in dex.lower():
+        return PANCAKE_V3_QUOTERS.get(chain)
+    return V3_QUOTERS.get(chain)
+
+
+def encode_quote_exact_input_single(
+    token_in: str, token_out: str, amount_in: int, fee_pips: int
+) -> str:
+    """ABI-encode QuoterV2's struct argument.
+
+    A struct of static members is encoded inline, in declaration order:
+    tokenIn, tokenOut, amountIn, fee, sqrtPriceLimitX96. The limit is zero,
+    meaning "no limit", which is what we want for a quote.
+    """
+    words = []
+    for address in (token_in, token_out):
+        clean = address.lower().removeprefix("0x")
+        if len(clean) != 40:
+            raise ValueError(f"not an address: {address!r}")
+        words.append(clean.rjust(64, "0"))
+    words.append(f"{amount_in:064x}")
+    words.append(f"{fee_pips:064x}")
+    words.append(f"{0:064x}")
+    return SELECTOR_QUOTE_EXACT_INPUT_SINGLE + "".join(words)
+
+
+def decode_quote_exact_input_single(raw: str) -> int:
+    """First return word of QuoterV2 is ``amountOut``."""
+    body = raw[2:] if raw.startswith("0x") else raw
+    if len(body) < 64:
+        raise ValueError(f"short quoter return: {raw!r}")
+    return int(body[:64], 16)
+
+
 async def quote_exact_in(
     rpc,
     chain: str,
@@ -117,13 +181,36 @@ async def quote_exact_in(
     decimals_in: int,
     decimals_out: int,
     model_out: float,
+    kind: str = "v2",
+    fee_bps: float | None = None,
 ) -> RouterQuote | None:
-    """Ask the router what a swap of this size would actually return.
+    """Ask the venue what this swap would actually return.
 
-    ``None`` where no router is known for the venue or the call fails: an
-    unanswered quote must not be reported as agreement, for the same reason
-    an unprobed token must not be reported as clean.
+    Dispatches on the pool's family, because the two cannot be substituted.
+    A V2 router asked about a concentrated pool does not decline -- it finds
+    a path through whatever constant-product pools exist and answers about
+    *those*. That produced a -4,032 bps "disagreement" on TUT, which was not
+    a pricing discovery but the wrong contract answering confidently. A quote
+    from a different pool is worse than no quote.
+
+    ``None`` means the swap could not be priced, which is a distinct answer
+    from "priced and agrees" and must not be collapsed into it.
     """
+    if kind == "v3":
+        return await _quote_v3(
+            rpc, chain, dex, token_in, token_out, amount_in_raw,
+            decimals_in, decimals_out, model_out, fee_bps,
+        )
+    return await _quote_v2(
+        rpc, chain, dex, token_in, token_out, amount_in_raw,
+        decimals_in, decimals_out, model_out,
+    )
+
+
+async def _quote_v2(
+    rpc, chain, dex, token_in, token_out, amount_in_raw,
+    decimals_in, decimals_out, model_out,
+) -> RouterQuote | None:
     router = router_for(chain, dex)
     if router is None:
         return None
@@ -138,10 +225,45 @@ async def quote_exact_in(
     except (RpcError, ValueError) as exc:
         logger.debug("router quote failed on %s/%s: %s", chain, dex, exc)
         return None
-
     return RouterQuote(
         amount_in=amount_in_raw / 10**decimals_in,
         amount_out=amounts[-1] / 10**decimals_out,
         model_out=model_out,
         router=router,
+    )
+
+
+async def _quote_v3(
+    rpc, chain, dex, token_in, token_out, amount_in_raw,
+    decimals_in, decimals_out, model_out, fee_bps,
+) -> RouterQuote | None:
+    """Price a concentrated pool through its quoter, at its own fee tier.
+
+    The tier is required rather than defaulted: QuoterV2 addresses a *pool*
+    by (tokenIn, tokenOut, fee), so a guessed tier silently quotes a
+    different pool -- the same mistake as using the V2 router, one level
+    down. Without the declared tier there is nothing safe to ask.
+    """
+    quoter = quoter_for(chain, dex)
+    if quoter is None or fee_bps is None:
+        return None
+    fee_pips = int(round(fee_bps * 100.0))
+    try:
+        data = encode_quote_exact_input_single(
+            token_in, token_out, amount_in_raw, fee_pips
+        )
+    except ValueError as exc:
+        logger.debug("cannot encode v3 quote for %s/%s: %s", chain, dex, exc)
+        return None
+    try:
+        raw = await rpc.call(chain, quoter, data)
+        amount_out = decode_quote_exact_input_single(raw)
+    except (RpcError, ValueError) as exc:
+        logger.debug("v3 quote failed on %s/%s: %s", chain, dex, exc)
+        return None
+    return RouterQuote(
+        amount_in=amount_in_raw / 10**decimals_in,
+        amount_out=amount_out / 10**decimals_out,
+        model_out=model_out,
+        router=quoter,
     )

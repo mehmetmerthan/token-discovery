@@ -45,6 +45,7 @@ SELECTOR_SLOT0 = "0x3850c7bd"
 SELECTOR_TOKEN0 = "0x0dfe1681"
 SELECTOR_TOKEN1 = "0xd21220a7"
 SELECTOR_DECIMALS = "0x313ce567"
+SELECTOR_FEE = "0xddca3f43"
 
 TWO_POW_96 = 1 << 96
 TWO_POW_192 = 1 << 192
@@ -224,6 +225,22 @@ class PoolIdentity:
     kind: str
     """``v2`` if the pool answers getReserves, ``v3`` if it answers slot0."""
 
+    fee_bps: float | None = None
+    """The pool's own declared fee, for families that have one.
+
+    A concentrated pool chooses a tier when it is created and reports it
+    through ``fee()`` in hundredths of a basis point.  The fee table in
+    ``costs.py`` guesses one value per venue instead, and the guess was
+    wrong in both directions: TUT and BR sat on 1% tiers modelled as 0.25%,
+    which put their true break-even 75 bps above what every run reported and
+    turned $126.95 of simulated profit into $18.22.  PLAY, AKE and DGAI sat
+    on 0.01% tiers, so their cost was overstated by 24 bps and they looked
+    worse than they are.
+
+    ``None`` means the pool has no such function, which is the normal answer
+    for a constant-product pool where the venue's fixed fee is correct.
+    """
+
 
 @dataclass(frozen=True)
 class ChainPrice:
@@ -242,6 +259,14 @@ class ChainPrice:
     """Quote tokens per base token, in the route's own orientation."""
     reserve_base: float | None = None
     reserve_quote: float | None = None
+    fee_bps: float | None = None
+    """The pool's declared fee where it has one, carried from its identity.
+
+    Concentrated pools choose a tier at creation and only they know it. The
+    venue fee table guessed instead, and guessed wrong in both directions --
+    1% tiers modelled as 0.25%, 0.01% tiers modelled the same way -- which
+    is what turned $126.95 of simulated profit into $18.22.
+    """
     block_number: int = 0
     observed_at: float = 0.0
 
@@ -485,6 +510,19 @@ class EvmRpcClient:
                 self.call(chain, token0, SELECTOR_DECIMALS),
                 self.call(chain, token1, SELECTOR_DECIMALS),
             )
+
+            # Read the declared tier where the family has one. A constant
+            # product pool has no fee() and the venue's fixed fee is right;
+            # a concentrated pool chooses its tier and only it knows.
+            fee_bps: float | None = None
+            if kind == "v3":
+                try:
+                    raw = await self.call(chain, address, SELECTOR_FEE)
+                    # Reported in hundredths of a basis point: 10000 is 1%.
+                    fee_bps = decode_uint(raw) / 100.0
+                except (RpcError, ValueError) as exc:
+                    logger.debug("no fee() on %s: %s", key, exc)
+
             resolved = PoolIdentity(
                 chain=chain,
                 address=address,
@@ -493,6 +531,7 @@ class EvmRpcClient:
                 decimals0=decode_uint(decimals0_raw),
                 decimals1=decode_uint(decimals1_raw),
                 kind=kind,
+                fee_bps=fee_bps,
             )
         except (RpcError, ValueError) as exc:
             logger.debug("cannot identify %s: %s", key, exc)
@@ -566,6 +605,7 @@ class EvmRpcClient:
             price_native=(1.0 / price) if inverted else price,
             reserve_base=reserve_base,
             reserve_quote=reserve_quote,
+            fee_bps=identified.fee_bps,
             observed_at=time.time(),
         )
 
