@@ -95,6 +95,16 @@ strategy:
   # a 94.1% win rate over the same run.
   require_demonstrated_edge: true
   min_edge_samples: 60
+  # A trade captures a gross gap and pays costs out of it, so realised plus
+  # costs is the gap it implies -- and that gap either existed or it did not.
+  # Edge samples are the record: one per cycle, taken during screening. BR
+  # implied 619 bps on a route whose observations topped out at 250 and took
+  # 52% of a two-hour run; the global 1,000 bps ceiling let it through
+  # because 503.6 is not large in absolute terms. 1.0 means the implied gap
+  # may not exceed the widest observed. A genuine new high is not lost: a
+  # gap the feed can see is on record before it can be traded. What cannot
+  # get on record is one only the chain-confirmed price shows.
+  max_outcome_multiple: 1.0
 
 filters:
   # Pool selection, Section 4.

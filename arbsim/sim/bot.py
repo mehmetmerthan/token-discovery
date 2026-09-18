@@ -233,6 +233,45 @@ class RouteBot:
             return False
         return True
 
+    def _outcome_is_believable(self, trip) -> bool:
+        """Refuse a win implying a gap wider than any this route has shown.
+
+        A trade captures a gross gap and pays costs out of it, so the gap it
+        implies is ``realised + costs``. That gap either existed or it did
+        not, and the route's own edge samples are the record of what existed
+        -- one per cycle, taken during screening, for the whole run.
+
+        The global ceiling this replaces could not see that. BR realised
+        503.6 bps and paid 115.5, implying a 619 bps gap on a route whose
+        observations topped out at 250. It passed because 503.6 is under
+        1,000. One trade, 52% of a two-hour run. ANYONE implied 394 where
+        366 was the widest ever seen.
+
+        The mechanism is that screening measures the gap on the feed price
+        while execution prices on the chain-confirmed one, so a sharp
+        divergence between them manufactures a gap at execution that
+        screening never recorded. The chain is the better price and the
+        trade is correctly *priced*; what is unevidenced is that the
+        opportunity was ever there.
+
+        Costs are taken from the ledger rather than re-modelled, so the
+        implied gap is what the cycle actually paid, not what it expected.
+        """
+        strategy = self.config.strategy
+        realised = trip.realised_spread_bps
+        if realised > strategy.max_tradeable_edge_bps:
+            return False
+        if self.spread_samples.count < strategy.min_edge_samples:
+            # No history to contradict; the absolute ceiling is all we have.
+            return True
+        observed_max = self.spread_samples.maximum
+        if observed_max <= 0 or trip.notional_usd <= 0:
+            return True
+
+        cost_bps = trip.ledger.total_usd / trip.notional_usd * 10_000.0
+        implied_gross = realised + cost_bps
+        return implied_gross <= observed_max * strategy.max_outcome_multiple
+
     def _edge_is_plausible(self, edge_bps: float) -> bool:
         """Reject gaps too large to be a real, capturable opportunity."""
         if edge_bps > self.config.strategy.max_tradeable_edge_bps:
@@ -888,7 +927,7 @@ class RouteBot:
         # $496.69 -- 78% of a run -- on a pool whose own capacity model said
         # zero. Refusing an implausible *outcome* closes the side of that
         # guard which was open.
-        if trip.realised_spread_bps > self.config.strategy.max_tradeable_edge_bps:
+        if not self._outcome_is_believable(trip):
             self.stats.rejected_implausible_outcome += 1
             logger.debug(
                 "%s: implausible outcome %.0f bps not booked",

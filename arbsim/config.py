@@ -343,6 +343,24 @@ class StrategyConfig:
     earned $220.22 at a 94.1% win rate over the same run.
     """
 
+    max_outcome_multiple: float = 1.0
+    """Largest realised spread, as a multiple of the widest gap observed.
+
+    A trade cannot capture more than the widest gap that existed less the
+    cost of capturing it, so a realised spread beyond a route's own observed
+    range means the execution price disagrees with everything measured about
+    that route. BR realised 503.6 bps where its observations topped out at
+    250 and its break-even was 115 -- one trade, 52% of a two-hour run --
+    and the global 1,000 bps ceiling let it through.
+
+    1.0 means the implied gap may not exceed the widest one observed. A
+    genuine new high is not lost by this: edge samples are taken during
+    screening, every cycle, before any trade in that cycle -- so a gap the
+    feed can see is already on record by the time it could be traded. What
+    cannot get on record is a gap only the chain-confirmed price shows,
+    which is exactly the case this refuses.
+    """
+
     min_edge_samples: int = 60
     """Observations required before ``require_demonstrated_edge`` will judge.
 
