@@ -1,0 +1,248 @@
+"""Signed KuCoin requests: balances, orders, fills.
+
+Separate from ``arbsim.exchanges.kucoin`` on purpose.  That client reads
+public data and can be run by anyone; this one authenticates and can move
+money, and the two should not be one object where a typo reaches the wrong
+half.
+
+KuCoin signs the concatenation ``timestamp + METHOD + endpoint + body`` with
+HMAC-SHA256 under the API secret, base64-encoded, and separately signs the
+passphrase with the same secret (the v2 scheme, selected by the
+``KC-API-KEY-VERSION: 2`` header).  Two details bite:
+
+* the endpoint in the signature must include the query string exactly as
+  sent, so the signed string and the URL are built from one value rather
+  than assembled twice;
+* the body must be the byte-identical JSON that is transmitted, so it is
+  serialised once and reused, never re-encoded.
+
+Every method here is also reachable in a dry mode that returns what it
+would have sent.  That is not a convenience: it makes the unarmed path run
+the same argument-building and signing code as the armed one, so a rehearsal
+exercises what the real thing will do.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass, field
+
+from .credentials import KuCoinCredentials
+
+logger = logging.getLogger(__name__)
+
+BASE_URL = "https://api.kucoin.com"
+
+
+class OrderRejected(RuntimeError):
+    """The exchange refused an order, or we refused to send it."""
+
+
+@dataclass
+class SignedRequest:
+    """Exactly what would go over the wire, for signing and for rehearsal."""
+
+    method: str
+    endpoint: str
+    body: str
+    headers: dict = field(default_factory=dict)
+
+    @property
+    def url(self) -> str:
+        return BASE_URL + self.endpoint
+
+
+@dataclass
+class OrderResult:
+    """What came back, normalised. ``dry`` means nothing was sent."""
+
+    order_id: str
+    symbol: str
+    side: str
+    size_quote_usd: float
+    dry: bool
+    raw: dict = field(default_factory=dict)
+    request: "SignedRequest | None" = None
+    """What was, or would have been, sent.
+
+    Retained on a rehearsal so an operator can read the exact order before
+    arming anything -- the point of a dry run is to be inspected, and an
+    order you cannot see is not one you have reviewed.
+    """
+
+
+def sign_request(
+    credentials: KuCoinCredentials,
+    method: str,
+    endpoint: str,
+    body: str = "",
+    timestamp_ms: int | None = None,
+) -> SignedRequest:
+    """Build the signed headers for one request.
+
+    ``endpoint`` must already carry its query string: the signature covers
+    the path *as sent*, and building it twice is how signatures silently
+    stop matching when a parameter is added.
+    """
+    stamp = str(timestamp_ms if timestamp_ms is not None else int(time.time() * 1000))
+    payload = f"{stamp}{method.upper()}{endpoint}{body}"
+    secret = credentials.secret.encode()
+    signature = base64.b64encode(
+        hmac.new(secret, payload.encode(), hashlib.sha256).digest()
+    ).decode()
+    passphrase = base64.b64encode(
+        hmac.new(secret, credentials.passphrase.encode(), hashlib.sha256).digest()
+    ).decode()
+    return SignedRequest(
+        method=method.upper(),
+        endpoint=endpoint,
+        body=body,
+        headers={
+            "KC-API-KEY": credentials.key,
+            "KC-API-SIGN": signature,
+            "KC-API-TIMESTAMP": stamp,
+            "KC-API-PASSPHRASE": passphrase,
+            "KC-API-KEY-VERSION": "2",
+            "Content-Type": "application/json",
+        },
+    )
+
+
+class KuCoinTrader:
+    """Authenticated KuCoin access, refusing to send anything unless armed.
+
+    ``armed`` is passed in rather than read from anywhere, so the object
+    cannot arm itself and a caller cannot arm it by accident.
+    """
+
+    def __init__(self, session, credentials: KuCoinCredentials, armed: bool = False):
+        self.session = session
+        self.credentials = credentials
+        self.armed = armed
+        self.requests_sent = 0
+        self.dry_requests = 0
+
+    async def _send(self, request: SignedRequest, dry_result: dict) -> dict:
+        """Transmit, or return what would have been transmitted.
+
+        The rehearsal returns after the same signing and serialisation the
+        real call performs, so an error in either shows up dry.
+        """
+        if not self.armed:
+            self.dry_requests += 1
+            logger.info(
+                "DRY %s %s body=%s", request.method, request.endpoint, request.body
+            )
+            return {"dry": True, "request": request, **dry_result}
+
+        self.requests_sent += 1
+        async with self.session.request(
+            request.method,
+            request.url,
+            data=request.body or None,
+            headers=request.headers,
+        ) as response:
+            payload = await response.json(content_type=None)
+        if not isinstance(payload, dict):
+            raise OrderRejected(f"unexpected response: {payload!r}")
+        if str(payload.get("code")) != "200000":
+            raise OrderRejected(
+                f"{request.method} {request.endpoint} -> {payload.get('code')}: "
+                f"{payload.get('msg')}"
+            )
+        return payload
+
+    async def accounts(self) -> dict[str, float]:
+        """Available balance per currency.
+
+        Reads the *available* figure, not the total: funds held against a
+        resting order are not ours to spend, and treating them as spendable
+        is how an account double-commits.
+        """
+        endpoint = "/api/v1/accounts?type=trade"
+        request = sign_request(self.credentials, "GET", endpoint)
+        payload = await self._send(request, {"data": []})
+        balances: dict[str, float] = {}
+        for row in payload.get("data") or []:
+            if not isinstance(row, dict):
+                continue
+            currency = row.get("currency")
+            try:
+                available = float(row.get("available") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if currency:
+                balances[currency] = balances.get(currency, 0.0) + available
+        return balances
+
+    async def place_market_order(
+        self,
+        symbol: str,
+        side: str,
+        funds_usd: float | None = None,
+        size_base: float | None = None,
+        client_id: str | None = None,
+    ) -> OrderResult:
+        """Send a market order, sized in quote currency or in base units.
+
+        A buy is sized in ``funds`` (quote spent) and a sell in ``size``
+        (base sold), which is what KuCoin accepts and also what the two legs
+        naturally know: entering a cycle we know the dollars, leaving it we
+        know the tokens.
+        """
+        side = side.lower()
+        if side not in ("buy", "sell"):
+            raise OrderRejected(f"side must be buy or sell, got {side!r}")
+        if (funds_usd is None) == (size_base is None):
+            raise OrderRejected("specify exactly one of funds_usd or size_base")
+
+        order: dict = {
+            "clientOid": client_id or uuid.uuid4().hex,
+            "symbol": symbol,
+            "side": side,
+            "type": "market",
+        }
+        if funds_usd is not None:
+            if funds_usd <= 0:
+                raise OrderRejected(f"non-positive funds {funds_usd}")
+            order["funds"] = f"{funds_usd:.8f}".rstrip("0").rstrip(".")
+        else:
+            if size_base is None or size_base <= 0:
+                raise OrderRejected(f"non-positive size {size_base}")
+            order["size"] = f"{size_base:.12f}".rstrip("0").rstrip(".")
+
+        # Serialised once and reused: the signature must cover the exact
+        # bytes transmitted, and re-encoding is how the two diverge.
+        body = json.dumps(order, separators=(",", ":"))
+        request = sign_request(self.credentials, "POST", "/api/v1/orders", body)
+        payload = await self._send(
+            request, {"data": {"orderId": f"dry-{order['clientOid'][:12]}"}}
+        )
+        data = payload.get("data") or {}
+        return OrderResult(
+            order_id=str(data.get("orderId", "")),
+            symbol=symbol,
+            side=side,
+            size_quote_usd=float(funds_usd or 0.0),
+            dry=bool(payload.get("dry")),
+            raw=payload if not payload.get("dry") else {},
+            request=request,
+        )
+
+    async def order_status(self, order_id: str) -> dict:
+        """What actually filled, which is not what we asked for.
+
+        A market order's realised price is only knowable after the fact, and
+        the difference between it and the expected price is the number this
+        whole exercise is trying to measure.
+        """
+        endpoint = f"/api/v1/orders/{order_id}"
+        request = sign_request(self.credentials, "GET", endpoint)
+        payload = await self._send(request, {"data": {"id": order_id, "dry": True}})
+        return payload.get("data") or {}
