@@ -221,6 +221,8 @@ async def observe_route(
         model_out,
         kind=identity.kind,
         fee_bps=identity.fee_bps,
+        stable=identity.stable,
+        factory=identity.factory,
     )
     if quoted is None:
         observation.note = f"no quoter answered for a {identity.kind} pool"

@@ -46,6 +46,10 @@ SELECTOR_TOKEN0 = "0x0dfe1681"
 SELECTOR_TOKEN1 = "0xd21220a7"
 SELECTOR_DECIMALS = "0x313ce567"
 SELECTOR_FEE = "0xddca3f43"
+SELECTOR_STABLE = "0x22be3de1"
+SELECTOR_FACTORY = "0xc45a0155"
+# getFee(address pool, bool stable) on a Solidly factory, in basis points.
+SELECTOR_GET_FEE = "0xcc56b2c5"
 
 TWO_POW_96 = 1 << 96
 TWO_POW_192 = 1 << 192
@@ -225,6 +229,23 @@ class PoolIdentity:
     kind: str
     """``v2`` if the pool answers getReserves, ``v3`` if it answers slot0."""
 
+    stable: bool | None = None
+    """Whether a Solidly pool uses the stable curve, as the pool reports it.
+
+    Only Solidly forks answer ``stable()``. A plain constant-product pool
+    does not, so the presence of an answer is how the family is told apart
+    -- and the router needs the flag to address the right pool, since a
+    Solidly factory deploys a stable and a volatile pool for the same pair.
+    Guessing it would quote the wrong one.
+    """
+
+    factory: str = ""
+    """The Solidly factory that deployed the pool, read rather than assumed.
+
+    Aerodrome's router takes the factory as part of each hop, and forks
+    share router code across different factories.
+    """
+
     fee_bps: float | None = None
     """The pool's own declared fee, for families that have one.
 
@@ -259,6 +280,10 @@ class ChainPrice:
     """Quote tokens per base token, in the route's own orientation."""
     reserve_base: float | None = None
     reserve_quote: float | None = None
+    stable: bool | None = None
+    """Solidly curve flag, carried from the pool's identity."""
+    factory: str = ""
+    """Solidly factory, carried from the pool's identity."""
     fee_bps: float | None = None
     """The pool's declared fee where it has one, carried from its identity.
 
@@ -523,6 +548,40 @@ class EvmRpcClient:
                 except (RpcError, ValueError) as exc:
                     logger.debug("no fee() on %s: %s", key, exc)
 
+            # A Solidly fork answers stable() and factory(); a plain constant
+            # product pool answers neither. The answer decides the family and
+            # supplies what its router needs to address this exact pool -- a
+            # Solidly factory deploys both a stable and a volatile pool for
+            # the same pair, so the flag is not cosmetic.
+            stable: bool | None = None
+            factory = ""
+            if kind == "v2":
+                try:
+                    stable = bool(decode_uint(await self.call(
+                        chain, address, SELECTOR_STABLE)))
+                    factory = decode_address(await self.call(
+                        chain, address, SELECTOR_FACTORY))
+                    kind = "solidly"
+                except (RpcError, ValueError):
+                    stable = None
+
+            # A Solidly factory sets a fee per pool, so the venue default is
+            # a guess here exactly as it was for concentrated pools. Both
+            # Aerodrome pools we trade charge 100 bps against the table's 30
+            # -- measured against their own reserves, not inferred -- which
+            # is 70 bps of cost on routes whose median realised spread was
+            # 38. Asking the factory is the only way to know.
+            if kind == "solidly" and factory:
+                try:
+                    data = (
+                        SELECTOR_GET_FEE
+                        + address.lower().removeprefix("0x").rjust(64, "0")
+                        + f"{1 if stable else 0:064x}"
+                    )
+                    fee_bps = float(decode_uint(await self.call(chain, factory, data)))
+                except (RpcError, ValueError) as exc:
+                    logger.debug("no getFee for %s: %s", key, exc)
+
             resolved = PoolIdentity(
                 chain=chain,
                 address=address,
@@ -531,6 +590,8 @@ class EvmRpcClient:
                 decimals0=decode_uint(decimals0_raw),
                 decimals1=decode_uint(decimals1_raw),
                 kind=kind,
+                stable=stable,
+                factory=factory,
                 fee_bps=fee_bps,
             )
         except (RpcError, ValueError) as exc:
@@ -575,10 +636,14 @@ class EvmRpcClient:
             )
             return None
 
-        selector = SELECTOR_GET_RESERVES if identified.kind == "v2" else SELECTOR_SLOT0
+        selector = (
+            SELECTOR_GET_RESERVES
+            if identified.kind in ("v2", "solidly")
+            else SELECTOR_SLOT0
+        )
         try:
             raw = await self.call(chain, address, selector)
-            if identified.kind == "v2":
+            if identified.kind in ("v2", "solidly"):
                 reserve0, reserve1, _ = decode_reserves(raw)
                 price = price_from_reserves(
                     reserve0, reserve1, identified.decimals0, identified.decimals1
@@ -605,6 +670,8 @@ class EvmRpcClient:
             price_native=(1.0 / price) if inverted else price,
             reserve_base=reserve_base,
             reserve_quote=reserve_quote,
+            stable=identified.stable,
+            factory=identified.factory,
             fee_bps=identified.fee_bps,
             observed_at=time.time(),
         )

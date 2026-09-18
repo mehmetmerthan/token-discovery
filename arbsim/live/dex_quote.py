@@ -41,6 +41,19 @@ SELECTOR_GET_AMOUNTS_OUT = "0xd06ca61f"
 # order, so calling the wrong one would decode a fee tier as an amount.
 SELECTOR_QUOTE_EXACT_INPUT_SINGLE = "0xc6a5026a"
 
+# getAmountsOut(uint256,(address,address,bool,address)[]) on a Solidly router.
+# Aerodrome and Velodrome take an array of Route structs rather than a flat
+# address path, because a Solidly factory deploys a stable and a volatile
+# pool for the same pair and the hop has to say which. Calling the UniV2
+# signature here does not fail cleanly -- it reverts, which at least is
+# honest, but quoting the wrong curve would not be.
+SELECTOR_SOLIDLY_AMOUNTS_OUT = "0x5509a1ac"
+
+SOLIDLY_ROUTERS: dict[str, str] = {
+    "base": "0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43",      # Aerodrome
+    "optimism": "0xa062aE8A9c5e11aaA026fc2670B0D65cCc8B2858",  # Velodrome
+}
+
 # QuoterV2 per chain. A concentrated pool cannot be priced by a V2 router:
 # that router finds a path through *constant product* pools, which are
 # different pools with different liquidity. Quoting one and comparing it to
@@ -134,6 +147,36 @@ def router_for(chain: str, dex: str) -> str | None:
     return ROUTERS.get((chain.lower(), dex.lower()))
 
 
+def solidly_router_for(chain: str) -> str | None:
+    return SOLIDLY_ROUTERS.get(chain.lower())
+
+
+def encode_solidly_amounts_out(
+    amount_in: int, token_in: str, token_out: str, stable: bool, factory: str
+) -> str:
+    """ABI-encode ``getAmountsOut(uint256, Route[])`` for one hop.
+
+    The array is dynamic so the second argument is an offset; the Route
+    struct has only static members, so its elements sit inline after the
+    length word. ``stable`` and ``factory`` come from the pool itself --
+    guessing either would address a different pool with the same pair.
+    """
+    members = []
+    for address in (token_in, token_out):
+        clean = address.lower().removeprefix("0x")
+        if len(clean) != 40:
+            raise ValueError(f"not an address: {address!r}")
+        members.append(clean.rjust(64, "0"))
+    members.append(f"{1 if stable else 0:064x}")
+    clean_factory = factory.lower().removeprefix("0x")
+    if len(clean_factory) != 40:
+        raise ValueError(f"not a factory address: {factory!r}")
+    members.append(clean_factory.rjust(64, "0"))
+
+    words = [f"{amount_in:064x}", f"{0x40:064x}", f"{1:064x}"] + members
+    return SELECTOR_SOLIDLY_AMOUNTS_OUT + "".join(words)
+
+
 def quoter_for(chain: str, dex: str) -> str | None:
     """The concentrated-liquidity quoter for a venue, if we know one."""
     chain = chain.lower()
@@ -183,6 +226,8 @@ async def quote_exact_in(
     model_out: float,
     kind: str = "v2",
     fee_bps: float | None = None,
+    stable: bool | None = None,
+    factory: str = "",
 ) -> RouterQuote | None:
     """Ask the venue what this swap would actually return.
 
@@ -200,6 +245,11 @@ async def quote_exact_in(
         return await _quote_v3(
             rpc, chain, dex, token_in, token_out, amount_in_raw,
             decimals_in, decimals_out, model_out, fee_bps,
+        )
+    if kind == "solidly":
+        return await _quote_solidly(
+            rpc, chain, token_in, token_out, amount_in_raw,
+            decimals_in, decimals_out, model_out, stable, factory,
         )
     return await _quote_v2(
         rpc, chain, dex, token_in, token_out, amount_in_raw,
@@ -266,4 +316,39 @@ async def _quote_v3(
         amount_out=amount_out / 10**decimals_out,
         model_out=model_out,
         router=quoter,
+    )
+
+
+async def _quote_solidly(
+    rpc, chain, token_in, token_out, amount_in_raw,
+    decimals_in, decimals_out, model_out, stable, factory,
+) -> RouterQuote | None:
+    """Price a Solidly pool through its router, on the curve it actually uses.
+
+    ``stable`` and ``factory`` are required rather than defaulted, for the
+    same reason a V3 quote requires its fee tier: a Solidly factory deploys
+    both a stable and a volatile pool for the same pair, so a guessed flag
+    quotes the other one. Without them there is nothing safe to ask.
+    """
+    router = solidly_router_for(chain)
+    if router is None or stable is None or not factory:
+        return None
+    try:
+        data = encode_solidly_amounts_out(
+            amount_in_raw, token_in, token_out, stable, factory
+        )
+    except ValueError as exc:
+        logger.debug("cannot encode solidly quote on %s: %s", chain, exc)
+        return None
+    try:
+        raw = await rpc.call(chain, router, data)
+        amounts = decode_amounts_out(raw, expected=2)
+    except (RpcError, ValueError) as exc:
+        logger.debug("solidly quote failed on %s: %s", chain, exc)
+        return None
+    return RouterQuote(
+        amount_in=amount_in_raw / 10**decimals_in,
+        amount_out=amounts[-1] / 10**decimals_out,
+        model_out=model_out,
+        router=router,
     )
