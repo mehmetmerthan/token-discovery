@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .config import Config
 from .discovery.discover import DiscoveryPipeline, DiscoveryResult
+from .discovery.fees import PoolFeeReader
 from .discovery.tax import TransferTaxScreen
 from .exchanges.dexscreener import DexScreenerClient
 from .exchanges.evm_rpc import EvmRpcClient
@@ -293,6 +294,32 @@ async def run_all(config: Config) -> int:
         },
         timeout_seconds=config.rpc.timeout_seconds,
     ) as rpc:
+        # Fees first: a route dropped for its tax need not be priced, but a
+        # route kept must be priced correctly from its first cycle. The table
+        # was wrong for 49 of 128 pools by up to 75 bps.
+        fee_reader = PoolFeeReader(rpc)
+        discovery.routes = await fee_reader.apply(discovery.routes)
+        audit = fee_reader.audit
+        if audit.corrected:
+            print(
+                f"\nCorrected {len(audit.corrected)} pool fee(s) from the chain "
+                f"(worst {audit.worst_bps:.0f} bps):"
+            )
+            for token, old_bps, new_bps in sorted(
+                audit.corrected, key=lambda row: -abs(row[2] - row[1])
+            )[:12]:
+                print(
+                    f"  {token:<12} {old_bps:6.1f} -> {new_bps:6.1f} bps "
+                    f"({new_bps - old_bps:+.1f})"
+                )
+            if len(audit.corrected) > 12:
+                print(f"  ... and {len(audit.corrected) - 12} more")
+        if audit.unreadable:
+            print(
+                f"\n{len(audit.unreadable)} pool(s) kept an assumed fee; their"
+                " cost is unverified."
+            )
+
         if config.filters.reject_transfer_tax_tokens:
             screen = TransferTaxScreen(rpc)
             screened, taxed = await screen.screen(discovery.routes)
