@@ -330,7 +330,11 @@ def _cost_table(tokens: list[TokenSummary], config) -> str:
                 route.pool.chain_id,
                 route.pool.dex_id,
                 f"{route.pool.liquidity_usd:,.0f}",
-                f"{route.pool.fee * 10_000:.0f}bp",
+                # A star marks a fee the pool itself declared rather than one
+                # assumed from the venue. The unmarked ones are guesses, and
+                # a guess was wrong by 75 bps on two routes that traded.
+                f"{route.pool.fee * 10_000:.0f}bp"
+                + ("*" if route.pool.fee_source == "declared" else ""),
                 cex_fee_label,
                 f"{route.gas_usd:.3f}",
                 f"{_dex_slippage_bps(best):.1f}bp",

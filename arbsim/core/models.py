@@ -115,6 +115,16 @@ class DexPool:
     ``synthetic`` when balanced reserves were derived from TVL instead."""
     reserve_error: float = 0.0
     """Relative disagreement between the reserve ratio and the quoted price."""
+    fee_source: str = "table"
+    """``table`` when the fee is the venue's assumed default, ``declared``
+    when the pool itself reported it through ``fee()``.
+
+    The distinction has to survive a refresh.  The feed knows nothing about
+    fee tiers, so every refreshed record carries the table guess; without a
+    marker, a pool confirmed on chain at its real 1% tier silently reverts
+    to the assumed 0.25% on the next cycle, and which value the report shows
+    depends on whether a refresh or a confirmation happened last.  TUT was
+    confirmed 91 times out of 166 and still reported 25 bps."""
     fetched_at: float = field(default_factory=time.time)
 
     @property
@@ -212,7 +222,10 @@ class DexPool:
         # per venue and was wrong both ways -- 1% tiers read as 0.25%, 0.01%
         # tiers read the same -- which is what turned $126.95 of simulated
         # profit into $18.22 once the real tiers were read.
-        fee = self.fee if fee_bps is None else fee_bps / 10_000.0
+        if fee_bps is None:
+            fee, fee_source = self.fee, self.fee_source
+        else:
+            fee, fee_source = fee_bps / 10_000.0, "declared"
 
         return replace(
             self,
@@ -223,6 +236,7 @@ class DexPool:
             reserve_source=source,
             reserve_error=0.0,
             fee=fee,
+            fee_source=fee_source,
             fetched_at=observed_at if observed_at is not None else time.time(),
         )
 
@@ -248,6 +262,7 @@ class DexPool:
             "turnover": round(self.turnover, 4),
             "age_days": round(self.age_days, 1),
             "fee_bps": round(self.fee * 10_000, 2),
+            "fee_source": self.fee_source,
             "amm_model": self.amm_model.value,
             "concentrated": self.is_concentrated,
             "reserve_source": self.reserve_source,

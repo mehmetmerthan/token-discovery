@@ -393,11 +393,26 @@ def _preserve_orientation(current, refreshed):
     may be the reverse of how the route uses it.  Re-orienting by address
     keeps the route's base token fixed; if the refresh cannot be matched the
     previous snapshot is retained rather than silently flipping the pair.
+
+    A declared fee is carried across for the same reason orientation is: the
+    feed cannot know it, so every refreshed record arrives with the venue's
+    table guess.  Dropping the chain's answer would mean the fee shown -- and
+    the break-even computed from it -- depended on whether a refresh or a
+    confirmation happened last in the cycle.  TUT was confirmed 91 times out
+    of 166 and still reported 25 bps against a real tier of 100.
     """
+    from dataclasses import replace
+
     from ..discovery.pools import orient_to_token
 
     oriented = orient_to_token(refreshed, current.base_address)
-    return oriented if oriented is not None else current
+    if oriented is None:
+        return current
+    if current.fee_source == "declared":
+        oriented = replace(
+            oriented, fee=current.fee, fee_source="declared"
+        )
+    return oriented
 
 
 def _bridge_prices(tickers: dict[str, dict]) -> dict[str, float]:
