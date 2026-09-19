@@ -137,6 +137,10 @@ class BotStats:
     """Cycles skipped because the route had used up its share of the flow."""
     trimmed_to_participation: int = 0
     """Trades sized down to the flow the venues actually support."""
+    declined_shallow_pool: int = 0
+    """Cycles refused because the pool's measured depth is below the floor."""
+    trimmed_to_depth: int = 0
+    """Trades sized down to the largest size the router was seen to honour."""
     declined_unproven_edge: int = 0
     """Cycles where no quote was rested because the market never showed a gap."""
     declined_uneconomic_size: int = 0
@@ -423,12 +427,35 @@ class RouteBot:
             floor = max(floor, self.route.gas_usd / fraction)
         return floor
 
+    def _cap_to_measured_depth(self, notional: float) -> float:
+        """Trim a trade to the size the pool was measured to honour.
+
+        A concentrated pool's reported liquidity is a total, not a depth,
+        and three of fifty-seven audited pools paid far less than the model
+        predicted as size grew -- SUSHI by 4,128 bps at $1,000. Above the
+        measured ceiling the model's output is not what the router gives,
+        so trading there books a win the venue would not have paid.
+        """
+        ceiling = self.route.max_notional_usd
+        if ceiling is None:
+            return notional  # never audited; size as before
+        if notional <= ceiling:
+            return notional
+        if ceiling < self.economic_notional_floor():
+            self.stats.declined_shallow_pool += 1
+            return 0.0
+        self.stats.trimmed_to_depth += 1
+        return ceiling
+
     def _cap_to_participation(self, notional: float, now: float) -> float:
         """Trim a trade to the participation budget, or drop it if too small.
 
         Trimming rather than refusing is what a real operator would do: take
         the size the market supports instead of standing aside entirely.
         """
+        notional = self._cap_to_measured_depth(notional)
+        if notional <= 0.0:
+            return 0.0
         budget = self.participation_budget_usd(now)
         if notional <= budget:
             return notional

@@ -66,6 +66,13 @@ class RouteSummary:
     edge_max_bps: float = 0.0
     opportunity_rate: float = 0.0
     capacity_usd: float = 0.0
+    max_notional_usd: float | None = None
+    """Measured depth ceiling: the largest size the router was seen to honour.
+
+    ``None`` means the pool was never audited. Distinguishing that from a
+    measured zero is the whole point -- an unasked question must never read
+    as a clean answer.
+    """
     ticks: int = 0
     quotes_placed: int = 0
     requotes: int = 0
@@ -83,6 +90,8 @@ class RouteSummary:
     rejected_implausible_outcome: int = 0
     declined_participation: int = 0
     trimmed_to_participation: int = 0
+    declined_shallow_pool: int = 0
+    trimmed_to_depth: int = 0
     costs: CostLedger = field(default_factory=CostLedger)
 
     @property
@@ -172,6 +181,10 @@ class RouteSummary:
             "headroom_bps": round(self.headroom_bps, 2),
             "opportunity_rate": round(self.opportunity_rate, 4),
             "capacity_usd": round(self.capacity_usd, 2),
+            "max_notional_usd": (
+                None if self.max_notional_usd is None
+                else round(self.max_notional_usd, 2)
+            ),
             "ticks": self.ticks,
             "quotes_placed": self.quotes_placed,
             "requotes": self.requotes,
@@ -190,6 +203,8 @@ class RouteSummary:
             "rejected_implausible_outcome": self.rejected_implausible_outcome,
             "declined_participation": self.declined_participation,
             "trimmed_to_participation": self.trimmed_to_participation,
+            "declined_shallow_pool": self.declined_shallow_pool,
+            "trimmed_to_depth": self.trimmed_to_depth,
             "costs": self.costs.as_dict(),
         }
 
@@ -540,6 +555,8 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.rejected_implausible_outcome = bot.stats.rejected_implausible_outcome
     summary.declined_participation = bot.stats.declined_participation
     summary.trimmed_to_participation = bot.stats.trimmed_to_participation
+    summary.declined_shallow_pool = bot.stats.declined_shallow_pool
+    summary.trimmed_to_depth = bot.stats.trimmed_to_depth
     summary.costs = bot.ledger
 
     nominal = config.capital.resolved_max_trade_usd()
@@ -550,6 +567,7 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
         bot, config, _reference_notional(bot, nominal)
     )
     summary.capacity_usd = _route_capacity(bot, config, nominal)
+    summary.max_notional_usd = bot.route.max_notional_usd
 
     # Implausible readings are excluded here exactly as they are excluded
     # from trading, so a bad snapshot cannot inflate the structural score of

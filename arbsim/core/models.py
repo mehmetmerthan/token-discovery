@@ -301,6 +301,16 @@ class Route:
     venue genuinely supports is the binding constraint, not the gap.
     """
     notes: tuple[str, ...] = ()
+    max_notional_usd: float | None = None
+    """Largest trade the pool honours, measured against its router.
+
+    ``None`` means depth was never audited, and the engine sizes as it
+    always has.  A number is a measured ceiling: above it the router pays
+    materially less than the model predicts, because the pool's liquidity
+    does not sit where ``liquidity_usd`` implies.  Zero means the pool
+    failed at the smallest size the engine can send, or could not be quoted
+    at all -- either way it must not be sized against.
+    """
 
     @property
     def route_id(self) -> str:

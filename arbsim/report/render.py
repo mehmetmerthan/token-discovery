@@ -151,6 +151,7 @@ def _data_quality(summary: RunSummary) -> str:
         "no_flow": 0, "trimmed": 0, "unproven": 0,
         "too_small": 0, "unprofitable": 0,
         "contested": 0, "implausible_out": 0,
+        "shallow": 0, "trimmed_depth": 0,
     }
     for token in summary.tokens:
         for route in token.routes:
@@ -165,6 +166,8 @@ def _data_quality(summary: RunSummary) -> str:
             totals["unprofitable"] += route.declined_unprofitable_taker
             totals["contested"] += route.rejected_turnover
             totals["implausible_out"] += route.rejected_implausible_outcome
+            totals["shallow"] += route.declined_shallow_pool
+            totals["trimmed_depth"] += route.trimmed_to_depth
     if not any(totals.values()):
         return ""
 
@@ -179,6 +182,8 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  priced out unprofitable, never sent     {totals['unprofitable']:>8,}"
         f"\n  too small to carry its own gas          {totals['too_small']:>8,}"
         f"\n  pool became too contested               {totals['contested']:>8,}"
+        f"\n  pool too shallow at any tradeable size  {totals['shallow']:>8,}"
+        f"\n  trades sized down to measured depth     {totals['trimmed_depth']:>8,}"
         f"\n  no market flow left to trade against    {totals['no_flow']:>8,}"
         f"\n  trades sized down to available flow     {totals['trimmed']:>8,}"
     )
