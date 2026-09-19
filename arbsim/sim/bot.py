@@ -25,12 +25,14 @@ from __future__ import annotations
 
 import logging
 import time
+import zlib
 from dataclasses import dataclass
 
 from ..config import Config
-from ..core.amm import Pool
+from ..core.amm import Pool, spot_price
 from ..core.costs import CostLedger
 from ..core.stats import ReservoirSample
+from .drift import ExecutionDrift, latency_for
 from ..core.models import Direction, Route, Strategy
 from ..core.orderbook import OrderBook
 from ..core.profit import RoundTrip
@@ -141,6 +143,14 @@ class BotStats:
     """Cycles refused because the pool's measured depth is below the floor."""
     trimmed_to_depth: int = 0
     """Trades sized down to the largest size the router was seen to honour."""
+    drifted_trades: int = 0
+    """Trades displaced by the pool moving while the transaction flew."""
+    undrifted_trades: int = 0
+    """Trades with too little chain history to displace: a gap, not a pass."""
+    drift_cost_usd: float = 0.0
+    """Profit given back to adverse moves in flight."""
+    drift_gain_usd: float = 0.0
+    """Profit received from favourable ones; drift is symmetric."""
     declined_unproven_edge: int = 0
     """Cycles where no quote was rested because the market never showed a gap."""
     declined_uneconomic_size: int = 0
@@ -175,6 +185,16 @@ class RouteBot:
         self.last_trade_reference: float = 0.0
         self.price_source: str = "feed"
         self.traded_notional_usd: float = 0.0
+        self.drift = ExecutionDrift(
+            latency_seconds=config.execution.latency_seconds.get(
+                route.pool.chain_id, latency_for(route.pool.chain_id)
+            ),
+            # Per route, so one route's trade sequence does not shift every
+            # other route's draws and make runs incomparable. crc32 rather
+            # than hash(): Python randomises string hashing per process, so
+            # a "seeded" model built on it would reproduce nothing.
+            seed=config.execution.drift_seed ^ zlib.crc32(route.route_id.encode()),
+        )
         self._participation_budget_usd: float = 0.0
         self._participation_accrued_at: float = 0.0
 
@@ -236,6 +256,42 @@ class RouteBot:
             self.stats.rejected_turnover += 1
             return False
         return True
+
+    def _apply_execution_drift(self, trip) -> None:
+        """Displace the settled cycle by how far the pool moves in flight.
+
+        Applied to ``usd_in`` -- the proceeds of the leg that executes on
+        chain -- because that is what a moved pool actually changes. The
+        cost side is untouched: gas is paid regardless, which is precisely
+        why an adverse move can turn a thin win into a loss rather than
+        merely a smaller win.
+
+        A route with too little chain history drifts zero and trades as it
+        always did. That is a gap, not a safe default, so it is counted.
+        """
+        if not self.config.execution.model_drift:
+            return
+        if not self.drift.ready:
+            self.stats.undrifted_trades += 1
+            return
+        displacement_bps = self.drift.draw_bps()
+        if displacement_bps == 0.0:
+            return
+        adjustment = trip.notional_usd * displacement_bps / 10_000.0
+        trip.usd_in += adjustment
+        trip.legs.append(
+            {
+                "leg": "execution drift",
+                "bps": round(displacement_bps, 2),
+                "usd": round(adjustment, 6),
+                "latency_s": self.drift.latency_seconds,
+            }
+        )
+        self.stats.drifted_trades += 1
+        if adjustment < 0:
+            self.stats.drift_cost_usd += -adjustment
+        else:
+            self.stats.drift_gain_usd += adjustment
 
     def _outcome_is_believable(self, trip) -> bool:
         """Refuse a win implying a gap wider than any this route has shown.
@@ -582,6 +638,12 @@ class RouteBot:
         self.price_source = price_source
         if price_source == "chain":
             self.stats.chain_confirmed_cycles += 1
+            # Only the chain series describes how the pool really moves.
+            # Feeding it the feed would measure the feed's refresh cadence
+            # instead, which is the mistake that made a stale snapshot look
+            # like a 128 bps model error. ``spot_price`` rather than a
+            # DexPool field: what arrives here is the AMM snapshot.
+            self.drift.observe(now, spot_price(pool))
         view = MarketView(
             route=self.route,
             pool=pool,
@@ -962,6 +1024,12 @@ class RouteBot:
                 trip.realised_spread_bps,
             )
             return None
+        # Everything above decided on the price we can see, which is right:
+        # that is genuinely all a taker knows. What follows is the part the
+        # engine could not previously represent -- the pool moving while
+        # the transaction is in flight, which is how a decided win becomes
+        # a loss. The decision stands; only the outcome is displaced.
+        self._apply_execution_drift(trip)
         self.stats.taker_executions += 1
         return self._settle(
             trip,

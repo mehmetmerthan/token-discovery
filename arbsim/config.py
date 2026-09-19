@@ -582,6 +582,34 @@ class RuntimeConfig:
 
 
 @dataclass
+class ExecutionConfig:
+    """How the engine represents the gap between deciding and filling.
+
+    Without this the simulator cannot lose a trade: it prices a cycle,
+    decides on that price, and fills at the same price. Forty-two of
+    forty-two trades won in the twelve-hour run for exactly that reason,
+    which made the headline profit an upper bound rather than an estimate.
+    """
+
+    model_drift: bool = True
+    """Displace a settled cycle by how far its pool moves in flight.
+
+    On by default. Off reproduces the old can't-lose behaviour, which is
+    occasionally useful for comparison and never useful for a decision.
+    """
+
+    drift_seed: int = 0
+    """Seeded so two runs of the same configuration are comparable.
+
+    Drift is the only randomness in the engine; leaving it unseeded would
+    make every run differ for reasons unrelated to what changed.
+    """
+
+    latency_seconds: dict[str, float] = field(default_factory=dict)
+    """Per-chain override of the time from submitting to landing."""
+
+
+@dataclass
 class Config:
     """Root configuration object."""
 
@@ -591,6 +619,7 @@ class Config:
     filters: FilterConfig = field(default_factory=FilterConfig)
     rpc: RpcConfig = field(default_factory=RpcConfig)
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
+    execution: ExecutionConfig = field(default_factory=ExecutionConfig)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Config:

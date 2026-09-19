@@ -92,6 +92,10 @@ class RouteSummary:
     trimmed_to_participation: int = 0
     declined_shallow_pool: int = 0
     trimmed_to_depth: int = 0
+    drifted_trades: int = 0
+    undrifted_trades: int = 0
+    drift_cost_usd: float = 0.0
+    drift_gain_usd: float = 0.0
     costs: CostLedger = field(default_factory=CostLedger)
 
     @property
@@ -205,6 +209,10 @@ class RouteSummary:
             "trimmed_to_participation": self.trimmed_to_participation,
             "declined_shallow_pool": self.declined_shallow_pool,
             "trimmed_to_depth": self.trimmed_to_depth,
+            "drifted_trades": self.drifted_trades,
+            "undrifted_trades": self.undrifted_trades,
+            "drift_cost_usd": round(self.drift_cost_usd, 6),
+            "drift_gain_usd": round(self.drift_gain_usd, 6),
             "costs": self.costs.as_dict(),
         }
 
@@ -557,6 +565,10 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.trimmed_to_participation = bot.stats.trimmed_to_participation
     summary.declined_shallow_pool = bot.stats.declined_shallow_pool
     summary.trimmed_to_depth = bot.stats.trimmed_to_depth
+    summary.drifted_trades = bot.stats.drifted_trades
+    summary.undrifted_trades = bot.stats.undrifted_trades
+    summary.drift_cost_usd = bot.stats.drift_cost_usd
+    summary.drift_gain_usd = bot.stats.drift_gain_usd
     summary.costs = bot.ledger
 
     nominal = config.capital.resolved_max_trade_usd()

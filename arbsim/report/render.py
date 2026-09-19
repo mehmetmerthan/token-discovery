@@ -152,7 +152,9 @@ def _data_quality(summary: RunSummary) -> str:
         "too_small": 0, "unprofitable": 0,
         "contested": 0, "implausible_out": 0,
         "shallow": 0, "trimmed_depth": 0,
+        "drifted": 0, "undrifted": 0,
     }
+    drift_cost = drift_gain = 0.0
     for token in summary.tokens:
         for route in token.routes:
             totals["mismatch"] += route.rejected_reference_mismatch
@@ -168,6 +170,10 @@ def _data_quality(summary: RunSummary) -> str:
             totals["implausible_out"] += route.rejected_implausible_outcome
             totals["shallow"] += route.declined_shallow_pool
             totals["trimmed_depth"] += route.trimmed_to_depth
+            totals["drifted"] += route.drifted_trades
+            totals["undrifted"] += route.undrifted_trades
+            drift_cost += route.drift_cost_usd
+            drift_gain += route.drift_gain_usd
     if not any(totals.values()):
         return ""
 
