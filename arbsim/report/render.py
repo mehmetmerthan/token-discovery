@@ -170,10 +170,15 @@ def _data_quality(summary: RunSummary) -> str:
 
     return (
         "\nDATA QUALITY (cycles discarded, never traded)"
+        f"\n  edge never demonstrated, so never sent  {totals['unproven']:>8,}"
         f"\n  rebuilt price disagreed with the feed   {totals['mismatch']:>8,}"
         f"\n  gap too large to be a real opportunity  {totals['implausible']:>8,}"
+        f"\n  win too large to be real                {totals['implausible_out']:>8,}"
         f"\n  price unmoved since this route traded   {totals['stale']:>8,}"
         f"\n  pool snapshot too old to trust          {totals['old']:>8,}"
+        f"\n  priced out unprofitable, never sent     {totals['unprofitable']:>8,}"
+        f"\n  too small to carry its own gas          {totals['too_small']:>8,}"
+        f"\n  pool became too contested               {totals['contested']:>8,}"
         f"\n  no market flow left to trade against    {totals['no_flow']:>8,}"
         f"\n  trades sized down to available flow     {totals['trimmed']:>8,}"
     )
