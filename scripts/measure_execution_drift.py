@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import statistics
 import sys
@@ -191,6 +192,28 @@ async def main(argv: list[str] | None = None) -> int:
                 await asyncio.sleep(max(0.0, args.interval - elapsed))
         except KeyboardInterrupt:
             print("\nstopped early; reporting what was measured\n")
+
+    # Write the series before printing. A summary that cannot be re-analysed
+    # is a number you have to trust rather than check, and the first version
+    # of this script accepted --output and silently discarded it -- which is
+    # how the measurement behind the drift model nearly had to be repeated.
+    written = 0
+    with open(args.output, "w", encoding="utf-8") as handle:
+        for token, points in series.items():
+            for timestamp, price in points:
+                handle.write(
+                    json.dumps(
+                        {
+                            "t": round(timestamp, 3),
+                            "token": token,
+                            "chain": chains.get(token, ""),
+                            "price": price,
+                        }
+                    )
+                    + "\n"
+                )
+                written += 1
+    print(f"\n  wrote {written:,} observations to {args.output}")
 
     print("\n" + "=" * 96)
     print("EXECUTION DRIFT -- absolute pool price change over a latency window, bps")
