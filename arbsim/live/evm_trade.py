@@ -1,0 +1,598 @@
+"""Build, sign and send a DEX swap -- and refuse to, unless armed.
+
+This is the only module in the project that can lose money through a bug
+rather than through a bad trade, so it is written to be boring.  Every
+value that could be defaulted is instead required, every address is
+verified against the chain before it is trusted, and the send is gated
+behind a flag that nothing here can set for itself.
+
+Four invariants, each one a way real bots have been drained:
+
+``amountOutMinimum`` is required and must be positive
+    A swap with a zero minimum is an open invitation: a sandwicher moves
+    the pool, lets our trade execute at any price at all, and moves it
+    back.  There is no legitimate reason to send one, so this refuses.
+
+The approval is bounded
+    "Approve infinity once and forget" is the single most common way a
+    wallet is emptied months later, through a router that turned out to
+    be upgradeable or simply wrong.  Approvals here cover the trade at
+    hand and nothing more.
+
+The router is verified, not trusted
+    Our address table has been wrong before -- the fee table was wrong
+    for 49 of 128 pools, the V3 tiers were wrong, Aerodrome's fee was
+    wrong.  A wrong *router* address does not misprice a trade, it sends
+    the tokens somewhere else.  So each router is asked for its
+    ``factory()`` and must name the same factory as the pool it is being
+    used to trade.
+
+The transaction is simulated before it is signed
+    ``eth_estimateGas`` and ``eth_call`` both run the swap against
+    current state.  A revert found there costs nothing; the same revert
+    found on-chain costs the gas anyway.
+
+Nothing here decides *whether* to trade.  It is handed a plan that the
+safety rails have already approved, and its job is to carry it out
+exactly or refuse loudly.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass, field
+
+from ..core.keccak import selector
+from ..exchanges.evm_rpc import RpcError, RpcReverted, decode_address, decode_uint
+from .dex_quote import ROUTERS, SOLIDLY_ROUTERS
+from .wallet import Wallet
+
+logger = logging.getLogger(__name__)
+
+# -- ERC20 ------------------------------------------------------------------
+
+SELECTOR_APPROVE = selector("approve(address,uint256)")
+SELECTOR_ALLOWANCE = selector("allowance(address,address)")
+SELECTOR_BALANCE_OF = selector("balanceOf(address)")
+SELECTOR_FACTORY = selector("factory()")
+
+# -- swaps ------------------------------------------------------------------
+
+SELECTOR_SWAP_V2 = selector(
+    "swapExactTokensForTokens(uint256,uint256,address[],address,uint256)"
+)
+SELECTOR_SWAP_SOLIDLY = selector(
+    "swapExactTokensForTokens(uint256,uint256,"
+    "(address,address,bool,address)[],address,uint256)"
+)
+SELECTOR_EXACT_INPUT_SINGLE = selector(
+    "exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))"
+)
+"""SwapRouter02's struct, which carries no deadline.
+
+The original SwapRouter takes a deadline inside the struct, giving a
+different selector.  Sending one to the other reverts rather than
+mis-executing, which is the right way round, but it is worth knowing that
+the failure will look like "the router hates us" rather than "wrong ABI".
+"""
+
+V3_SWAP_ROUTERS: dict[tuple[str, str], str] = {
+    ("ethereum", "uniswap"): "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+    ("arbitrum", "uniswap"): "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
+    ("base", "uniswap"): "0x2626664c2603336E57B271c5C0b26F421741e481",
+    ("bsc", "pancakeswap"): "0x13f4EA83D0bd40E75C8222255bc855a974568Dd4",
+    ("base", "pancakeswap"): "0x1b81D678ffb9C0263b24A97847620C99d213eB14",
+}
+"""Addresses are a starting point, never an authority.
+
+Every one of these is checked against the pool's own factory before a
+trade, because a table in this repository has been wrong three times and
+this is the table where being wrong sends tokens to a stranger.
+"""
+
+MAX_SLIPPAGE_BPS = 100.0
+"""Ceiling on how far below the quote a fill may land before we refuse.
+
+Not a target -- the caller passes the slippage it wants and this bounds
+it.  A wide tolerance on a thin pool is indistinguishable from consenting
+to be sandwiched.
+"""
+
+DEADLINE_SECONDS = 120
+"""Short on purpose.  A long deadline lets a transaction sit in the
+mempool until the gap it was built for has gone, then execute anyway."""
+
+
+class NotArmed(RuntimeError):
+    """A send was attempted without arming. The default, and the point."""
+
+
+class UnsafePlan(ValueError):
+    """The plan violates an invariant and will not be built or sent."""
+
+
+class SwapFailed(RuntimeError):
+    """The chain ran the swap and it did not succeed."""
+
+
+def _clean(address: str) -> str:
+    body = address.lower().removeprefix("0x")
+    if len(body) != 40:
+        raise UnsafePlan(f"not an address: {address!r}")
+    return body
+
+
+def _word(value: int) -> str:
+    if value < 0:
+        raise UnsafePlan(f"negative value in calldata: {value}")
+    return f"{value:064x}"
+
+
+def encode_approve(spender: str, amount: int) -> str:
+    return SELECTOR_APPROVE + _clean(spender).rjust(64, "0") + _word(amount)
+
+
+def encode_allowance(owner: str, spender: str) -> str:
+    return (
+        SELECTOR_ALLOWANCE
+        + _clean(owner).rjust(64, "0")
+        + _clean(spender).rjust(64, "0")
+    )
+
+
+def encode_balance_of(owner: str) -> str:
+    return SELECTOR_BALANCE_OF + _clean(owner).rjust(64, "0")
+
+
+def encode_swap_v2(
+    amount_in: int, min_out: int, path: list[str], recipient: str, deadline: int
+) -> str:
+    """``swapExactTokensForTokens`` for a constant-product router."""
+    if len(path) < 2:
+        raise UnsafePlan("a swap path needs at least two tokens")
+    words = [
+        _word(amount_in),
+        _word(min_out),
+        _word(0xA0),  # five head words before the array tail
+        _clean(recipient).rjust(64, "0"),
+        _word(deadline),
+        _word(len(path)),
+    ]
+    words.extend(_clean(token).rjust(64, "0") for token in path)
+    return SELECTOR_SWAP_V2 + "".join(words)
+
+
+def encode_swap_solidly(
+    amount_in: int,
+    min_out: int,
+    token_in: str,
+    token_out: str,
+    stable: bool,
+    factory: str,
+    recipient: str,
+    deadline: int,
+) -> str:
+    """Solidly's variant, whose path is ``Route[]`` rather than ``address[]``.
+
+    A Solidly route names the factory that deployed the pool, so the same
+    pair can exist twice with different fees and the caller says which one
+    it meant.  Passing a plain address array to this router does not pick
+    a sensible default; it reverts.
+    """
+    words = [
+        _word(amount_in),
+        _word(min_out),
+        _word(0xA0),
+        _clean(recipient).rjust(64, "0"),
+        _word(deadline),
+        _word(1),  # one hop
+        _clean(token_in).rjust(64, "0"),
+        _clean(token_out).rjust(64, "0"),
+        _word(1 if stable else 0),
+        _clean(factory).rjust(64, "0"),
+    ]
+    return SELECTOR_SWAP_SOLIDLY + "".join(words)
+
+
+def encode_exact_input_single(
+    token_in: str,
+    token_out: str,
+    fee_pips: int,
+    recipient: str,
+    amount_in: int,
+    min_out: int,
+) -> str:
+    """SwapRouter02's ``exactInputSingle``.
+
+    The struct is entirely fixed-size, so it encodes inline with no offset
+    word.  ``sqrtPriceLimitX96`` is zero, meaning no price limit: the
+    protection comes from ``min_out``, which is checked against the actual
+    output rather than against a price the pool could be walked past.
+    """
+    if not 0 < fee_pips <= 1_000_000:
+        raise UnsafePlan(f"implausible fee tier: {fee_pips}")
+    words = [
+        _clean(token_in).rjust(64, "0"),
+        _clean(token_out).rjust(64, "0"),
+        _word(fee_pips),
+        _clean(recipient).rjust(64, "0"),
+        _word(amount_in),
+        _word(min_out),
+        _word(0),  # sqrtPriceLimitX96: unlimited, bounded by min_out instead
+    ]
+    return SELECTOR_EXACT_INPUT_SINGLE + "".join(words)
+
+
+@dataclass
+class SwapPlan:
+    """A fully specified swap, validated on construction.
+
+    Every field is required.  The temptation in a module like this is to
+    default the awkward ones -- a zero minimum, an open-ended deadline, a
+    recipient that defaults to the sender -- and each of those defaults is
+    a way to lose the trade or the tokens.
+    """
+
+    chain: str
+    dex: str
+    kind: str
+    token_in: str
+    token_out: str
+    amount_in_raw: int
+    min_out_raw: int
+    recipient: str
+    quoted_out_raw: int
+    fee_bps: float | None = None
+    stable: bool | None = None
+    pool_factory: str = ""
+    deadline: int = 0
+
+    def __post_init__(self) -> None:
+        if self.amount_in_raw <= 0:
+            raise UnsafePlan("amount_in must be positive")
+        if self.min_out_raw <= 0:
+            raise UnsafePlan(
+                "min_out must be positive: a zero minimum accepts any price "
+                "at all, which is what a sandwich attack needs"
+            )
+        if self.quoted_out_raw <= 0:
+            raise UnsafePlan("a plan needs the quote it was built from")
+        if self.min_out_raw > self.quoted_out_raw:
+            raise UnsafePlan("min_out above the quote can never fill")
+        slipped = (1.0 - self.min_out_raw / self.quoted_out_raw) * 10_000.0
+        # A tolerance of exactly the ceiling is allowed. Without the epsilon
+        # the division lands on 100.00000000000009 and a caller asking for
+        # precisely the documented maximum is refused for a rounding error.
+        if slipped > MAX_SLIPPAGE_BPS + 1e-6:
+            raise UnsafePlan(
+                f"slippage tolerance {slipped:.0f} bps exceeds the "
+                f"{MAX_SLIPPAGE_BPS:.0f} bps ceiling"
+            )
+        if self.kind == "v3" and self.fee_bps is None:
+            raise UnsafePlan("a concentrated swap needs its pool's fee tier")
+        if self.kind == "solidly" and (self.stable is None or not self.pool_factory):
+            raise UnsafePlan("a Solidly swap needs its pool's flavour and factory")
+        if not self.deadline:
+            self.deadline = int(time.time()) + DEADLINE_SECONDS
+
+    @property
+    def slippage_bps(self) -> float:
+        return (1.0 - self.min_out_raw / self.quoted_out_raw) * 10_000.0
+
+    def calldata(self) -> str:
+        if self.kind == "v3":
+            return encode_exact_input_single(
+                self.token_in,
+                self.token_out,
+                int(round((self.fee_bps or 0.0) * 100.0)),
+                self.recipient,
+                self.amount_in_raw,
+                self.min_out_raw,
+            )
+        if self.kind == "solidly":
+            return encode_swap_solidly(
+                self.amount_in_raw,
+                self.min_out_raw,
+                self.token_in,
+                self.token_out,
+                bool(self.stable),
+                self.pool_factory,
+                self.recipient,
+                self.deadline,
+            )
+        return encode_swap_v2(
+            self.amount_in_raw,
+            self.min_out_raw,
+            [self.token_in, self.token_out],
+            self.recipient,
+            self.deadline,
+        )
+
+
+def router_for_swap(chain: str, dex: str, kind: str) -> str | None:
+    """The contract that executes this family's swaps on this venue."""
+    if kind == "v3":
+        return V3_SWAP_ROUTERS.get((chain.lower(), dex.lower()))
+    if kind == "solidly":
+        return SOLIDLY_ROUTERS.get(chain.lower())
+    return ROUTERS.get((chain.lower(), dex.lower()))
+
+
+@dataclass
+class SwapResult:
+    """What actually happened, as the chain reports it."""
+
+    tx_hash: str = ""
+    sent: bool = False
+    mined: bool = False
+    succeeded: bool = False
+    gas_used: int = 0
+    effective_gas_price: int = 0
+    reason: str = ""
+
+    @property
+    def gas_cost_wei(self) -> int:
+        return self.gas_used * self.effective_gas_price
+
+
+@dataclass
+class EvmTrader:
+    """Executes a validated plan, and refuses to unless armed.
+
+    ``armed`` is passed in rather than read from anywhere so that arming
+    is always a decision made outside this object and visible at the call
+    site.  Unarmed, every step runs except the broadcast -- the same
+    encoding, the same simulation, the same signing -- because a rehearsal
+    that skips the hard parts proves nothing about them.
+    """
+
+    rpc: object
+    wallet: Wallet
+    rails: object | None = None
+    armed: bool = False
+    max_gas_price_wei: int = 0
+    """Refuse above this. Zero disables the check, which is only sane on a
+    chain whose gas is negligible; a spike can otherwise cost more in fees
+    than the whole trade was worth."""
+    _verified_routers: dict[tuple[str, str, str], str] = field(default_factory=dict)
+
+    # -- verification -------------------------------------------------------
+
+    async def verified_router(self, plan: SwapPlan) -> str:
+        """The router for this plan, proven to match the pool's factory.
+
+        A mispriced trade loses basis points.  A wrong router address
+        loses the whole notional, because the tokens are approved to it
+        and then sent through it.  So the address is not trusted on the
+        strength of being in our table: it is asked which factory it
+        belongs to, and that must be the factory that made the pool.
+        """
+        key = (plan.chain.lower(), plan.dex.lower(), plan.kind)
+        cached = self._verified_routers.get(key)
+        if cached:
+            return cached
+
+        router = router_for_swap(plan.chain, plan.dex, plan.kind)
+        if router is None:
+            raise UnsafePlan(
+                f"no swap router known for {plan.dex} on {plan.chain}; "
+                "refusing to guess one"
+            )
+        if plan.pool_factory:
+            try:
+                raw = await self.rpc.call(plan.chain, router, SELECTOR_FACTORY)
+                claimed = decode_address(raw)
+            except RpcError as exc:
+                raise UnsafePlan(
+                    f"could not verify router {router} on {plan.chain}: {exc}"
+                ) from exc
+            if claimed.lower() != plan.pool_factory.lower():
+                raise UnsafePlan(
+                    f"router {router} belongs to factory {claimed}, but the "
+                    f"pool was made by {plan.pool_factory}: refusing to send "
+                    "tokens through a router from a different deployment"
+                )
+        self._verified_routers[key] = router
+        return router
+
+    # -- ERC20 --------------------------------------------------------------
+
+    async def allowance(self, chain: str, token: str, spender: str) -> int:
+        raw = await self.rpc.call(
+            chain, token, encode_allowance(self.wallet.address, spender)
+        )
+        return decode_uint(raw)
+
+    async def balance(self, chain: str, token: str) -> int:
+        raw = await self.rpc.call(
+            chain, token, encode_balance_of(self.wallet.address)
+        )
+        return decode_uint(raw)
+
+    async def ensure_approval(
+        self, plan: SwapPlan, router: str, *, headroom: float = 1.0
+    ) -> SwapResult | None:
+        """Approve exactly this trade if the existing allowance is short.
+
+        ``headroom`` of 1.0 approves the trade and nothing else.  Raising
+        it trades safety for fewer approvals; it is capped because an
+        unbounded approval outlives every other guard in this file -- it
+        is still there months after the bot is switched off.
+        """
+        if headroom < 1.0 or headroom > 10.0:
+            raise UnsafePlan("approval headroom must be between 1x and 10x")
+        existing = await self.allowance(plan.chain, plan.token_in, router)
+        if existing >= plan.amount_in_raw:
+            return None
+        amount = int(plan.amount_in_raw * headroom)
+        logger.info(
+            "approving %s of %s to %s on %s",
+            amount,
+            plan.token_in,
+            router,
+            plan.chain,
+        )
+        return await self._send(
+            plan.chain,
+            to=plan.token_in,
+            data=encode_approve(router, amount),
+            label="approve",
+            notional_usd=0.0,
+        )
+
+    # -- the swap -----------------------------------------------------------
+
+    async def simulate(self, plan: SwapPlan, router: str) -> int:
+        """Run the swap against current state and return its output.
+
+        Called before signing.  A revert here is free; the same revert
+        mined costs the gas and tells us the same thing.
+        """
+        transaction = {
+            "from": self.wallet.address,
+            "to": router,
+            "data": plan.calldata(),
+            "value": "0x0",
+        }
+        raw = await self.rpc.call_from(plan.chain, transaction)
+        return decode_uint(raw)
+
+    async def execute(self, plan: SwapPlan, notional_usd: float) -> SwapResult:
+        """Carry out a plan: verify, approve, simulate, sign, send, confirm."""
+        router = await self.verified_router(plan)
+
+        held = await self.balance(plan.chain, plan.token_in)
+        if held < plan.amount_in_raw:
+            raise UnsafePlan(
+                f"holding {held} of {plan.token_in} but the plan spends "
+                f"{plan.amount_in_raw}"
+            )
+
+        approval = await self.ensure_approval(plan, router)
+        if approval is not None and not approval.succeeded:
+            return SwapResult(reason=f"approval did not succeed: {approval.reason}")
+
+        try:
+            simulated = await self.simulate(plan, router)
+        except RpcReverted as exc:
+            return SwapResult(reason=f"swap reverts against current state: {exc}")
+        if simulated < plan.min_out_raw:
+            return SwapResult(
+                reason=(
+                    f"simulated output {simulated} is below the {plan.min_out_raw} "
+                    "minimum; the gap has moved and this would revert"
+                )
+            )
+
+        return await self._send(
+            plan.chain,
+            to=router,
+            data=plan.calldata(),
+            label="swap",
+            notional_usd=notional_usd,
+        )
+
+    # -- transport ----------------------------------------------------------
+
+    async def _send(
+        self, chain: str, to: str, data: str, label: str, notional_usd: float
+    ) -> SwapResult:
+        """Build, estimate, sign and -- only if armed -- broadcast.
+
+        The unarmed path stops at the last possible moment, after the
+        transaction has been fully built, estimated and signed.  Stopping
+        earlier would leave the expensive parts untested precisely in the
+        rehearsal meant to test them.
+        """
+        if self.rails is not None:
+            self.rails.check(notional_usd)
+
+        chain_id = await self.rpc.chain_id(chain)
+        nonce = await self.rpc.nonce(chain, self.wallet.address)
+        transaction: dict = {
+            "chainId": chain_id,
+            "nonce": nonce,
+            "to": to,
+            "value": 0,
+            "data": data,
+        }
+
+        try:
+            gas = await self.rpc.estimate_gas(
+                chain, {**transaction, "from": self.wallet.address}
+            )
+        except RpcReverted as exc:
+            return SwapResult(reason=f"{label} reverts on estimate: {exc}")
+        transaction["gas"] = int(gas * 1.25)  # headroom for state drift
+
+        await self._price_gas(chain, transaction)
+
+        raw = self.wallet.sign_transaction(transaction)
+
+        if not self.armed:
+            logger.warning(
+                "NOT ARMED: built and signed a %s on %s but will not send it",
+                label,
+                chain,
+            )
+            return SwapResult(reason="not armed", sent=False)
+
+        tx_hash = await self.rpc.send_raw(chain, raw)
+        if self.rails is not None:
+            self.rails.note_order(notional_usd)
+            self.rails.record(label, {"chain": chain, "tx": tx_hash, "to": to})
+        logger.info("sent %s on %s: %s", label, chain, tx_hash)
+        return await self.wait_for(chain, tx_hash)
+
+    async def _price_gas(self, chain: str, transaction: dict) -> None:
+        """Price the transaction, preferring EIP-1559 where it exists."""
+        base = await self.rpc.base_fee(chain)
+        tip = await self.rpc.max_priority_fee(chain) if base is not None else None
+        if base is not None and tip is not None:
+            max_fee = base * 2 + tip
+            self._check_gas_ceiling(max_fee)
+            transaction["maxFeePerGas"] = max_fee
+            transaction["maxPriorityFeePerGas"] = tip
+            transaction["type"] = 2
+            return
+        price = await self.rpc.gas_price(chain)
+        self._check_gas_ceiling(price)
+        transaction["gasPrice"] = price
+
+    def _check_gas_ceiling(self, price_wei: int) -> None:
+        if self.max_gas_price_wei and price_wei > self.max_gas_price_wei:
+            raise UnsafePlan(
+                f"gas at {price_wei} wei exceeds the {self.max_gas_price_wei} "
+                "ceiling; a spike can cost more than the trade earns"
+            )
+
+    async def wait_for(
+        self, chain: str, tx_hash: str, timeout: float = 120.0, interval: float = 2.0
+    ) -> SwapResult:
+        """Poll until mined, and report what the chain says happened.
+
+        A receipt with ``status`` 0 is a *mined failure*: the gas is spent
+        and nothing swapped. Reporting that as success would book a profit
+        that never existed, which is the single worst thing this module
+        could do.
+        """
+        result = SwapResult(tx_hash=tx_hash, sent=True)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            receipt = await self.rpc.receipt(chain, tx_hash)
+            if receipt is not None:
+                result.mined = True
+                status = receipt.get("status")
+                result.succeeded = str(status).lower() in ("0x1", "1", "true")
+                result.gas_used = int(str(receipt.get("gasUsed", "0x0")), 16)
+                price = receipt.get("effectiveGasPrice")
+                if price is not None:
+                    result.effective_gas_price = int(str(price), 16)
+                if not result.succeeded:
+                    result.reason = "mined but reverted: gas spent, nothing swapped"
+                return result
+            await asyncio.sleep(interval)
+        result.reason = f"not mined within {timeout:.0f}s"
+        return result

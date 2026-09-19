@@ -499,6 +499,105 @@ class EvmRpcClient:
             raise RpcError(f"eth_blockNumber failed: {body}")
         return int(body["result"], 16)
 
+    # -- the write path -----------------------------------------------------
+    #
+    # Everything above this line reads. Everything below can spend money, so
+    # each method answers exactly one question and none of them decide
+    # anything: the decisions live in live/evm_trade.py behind the safety
+    # rails, and keeping the transport dumb is what makes those rails the
+    # only way through.
+
+    async def _result(self, chain: str, method: str, params: list) -> object:
+        """One JSON-RPC call, distinguishing a refusal from a silence."""
+        body = await self._post(
+            chain, {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        )
+        if isinstance(body, dict) and "error" in body:
+            raise RpcReverted(f"{method} failed on {chain}: {body['error']}")
+        if not isinstance(body, dict) or "result" not in body:
+            raise RpcUnavailable(f"{method} gave no result on {chain}: {body}")
+        return body["result"]
+
+    async def chain_id(self, chain: str) -> int:
+        """The chain's own id, read rather than taken from our table.
+
+        Signing with the wrong id makes the transaction replayable on
+        whichever chain does use it, so the number is asked for rather
+        than assumed -- our table is exactly the kind of value that has
+        been wrong three times in this project.
+        """
+        return int(str(await self._result(chain, "eth_chainId", [])), 16)
+
+    async def nonce(self, chain: str, address: str) -> int:
+        """Next usable nonce, counting transactions still in the mempool.
+
+        ``pending`` rather than ``latest``: a nonce that ignores our own
+        unmined transaction collides with it, and the collision replaces
+        one trade with another rather than failing safely.
+        """
+        return int(
+            str(await self._result(chain, "eth_getTransactionCount", [address, "pending"])),
+            16,
+        )
+
+    async def gas_price(self, chain: str) -> int:
+        """Legacy gas price in wei."""
+        return int(str(await self._result(chain, "eth_gasPrice", [])), 16)
+
+    async def max_priority_fee(self, chain: str) -> int | None:
+        """EIP-1559 tip, or None on a chain that does not offer one."""
+        try:
+            return int(str(await self._result(chain, "eth_maxPriorityFeePerGas", [])), 16)
+        except RpcError:
+            return None
+
+    async def base_fee(self, chain: str) -> int | None:
+        """Base fee of the latest block, or None before EIP-1559."""
+        try:
+            block = await self._result(chain, "eth_getBlockByNumber", ["latest", False])
+        except RpcError:
+            return None
+        if not isinstance(block, dict):
+            return None
+        raw = block.get("baseFeePerGas")
+        return int(str(raw), 16) if raw is not None else None
+
+    async def estimate_gas(self, chain: str, transaction: dict) -> int:
+        """Gas the node thinks this costs, which also proves it would run.
+
+        A revert surfaces here as ``RpcReverted`` rather than as a mined
+        failure, which is the cheapest place to find out: an estimate
+        costs nothing and a reverted transaction still pays for its gas.
+        """
+        return int(str(await self._result(chain, "eth_estimateGas", [transaction])), 16)
+
+    async def call_from(self, chain: str, transaction: dict) -> str:
+        """``eth_call`` with a sender, to simulate a transaction exactly.
+
+        ``estimate_gas`` says whether it runs; this says what it returns,
+        which is how a swap's real output is checked before sending.
+        """
+        return str(await self._result(chain, "eth_call", [transaction, "latest"]))
+
+    async def send_raw(self, chain: str, raw_hex: str) -> str:
+        """Broadcast a signed transaction and return its hash.
+
+        The only method in this class that changes the world.  It is
+        deliberately incapable of building or signing anything: a caller
+        must have already gone through the rails to have a raw string.
+        """
+        if not raw_hex.startswith("0x"):
+            raw_hex = "0x" + raw_hex
+        return str(await self._result(chain, "eth_sendRawTransaction", [raw_hex]))
+
+    async def receipt(self, chain: str, tx_hash: str) -> dict | None:
+        """Receipt once mined, or None while still pending."""
+        try:
+            got = await self._result(chain, "eth_getTransactionReceipt", [tx_hash])
+        except RpcReverted:
+            return None
+        return got if isinstance(got, dict) else None
+
     # -- pool reads ---------------------------------------------------------
 
     async def identity(self, chain: str, address: str) -> PoolIdentity | None:
