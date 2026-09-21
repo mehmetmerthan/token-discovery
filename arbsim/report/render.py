@@ -153,8 +153,11 @@ def _data_quality(summary: RunSummary) -> str:
         "contested": 0, "implausible_out": 0,
         "shallow": 0, "trimmed_depth": 0,
         "drifted": 0, "undrifted": 0, "no_inventory": 0,
+        "drift_capped": 0, "book_unchanged": 0, "book_consumed": 0,
+        "impacted": 0,
+        "levels_gone": 0, "levels_refilled": 0, "levels_expired": 0,
     }
-    drift_cost = drift_gain = 0.0
+    drift_cost = drift_gain = drift_capped_usd = book_trim_usd = 0.0
     for token in summary.tokens:
         for route in token.routes:
             totals["mismatch"] += route.rejected_reference_mismatch
@@ -173,8 +176,17 @@ def _data_quality(summary: RunSummary) -> str:
             totals["no_inventory"] += route.declined_no_inventory
             totals["drifted"] += route.drifted_trades
             totals["undrifted"] += route.undrifted_trades
+            totals["drift_capped"] += route.drift_gain_capped
+            totals["book_unchanged"] += route.declined_book_unchanged
+            totals["book_consumed"] += route.declined_book_consumed
+            totals["impacted"] += route.impacted_trades
+            totals["levels_gone"] += route.book_levels_gone
+            totals["levels_refilled"] += route.book_levels_refilled
+            totals["levels_expired"] += route.book_levels_expired_unchanged
             drift_cost += route.drift_cost_usd
             drift_gain += route.drift_gain_usd
+            drift_capped_usd += route.drift_gain_capped_usd
+            book_trim_usd += route.book_trim_usd
     if not any(totals.values()):
         return ""
 
@@ -194,6 +206,17 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  no inventory left on the side to trade  {totals['no_inventory']:>8,}"
         f"\n  no market flow left to trade against    {totals['no_flow']:>8,}"
         f"\n  trades sized down to available flow     {totals['trimmed']:>8,}"
+        f"\n  trades displaced by in-flight drift     {totals['drifted']:>8,}"
+        f"   (cost ${drift_cost:,.2f}, gain ${drift_gain:,.2f})"
+        f"\n  trades too new to chain to be drifted   {totals['undrifted']:>8,}"
+        f"\n  favourable drift capped at widest gap   {totals['drift_capped']:>8,}"
+        f"   (removed ${drift_capped_usd:,.2f})"
+        f"\n  book unchanged since our last fill      {totals['book_unchanged']:>8,}"
+        f"\n  only crossing depth was one we had taken {totals['book_consumed']:>7,}"
+        f"\n  crossing depth our own fills had taken  ${book_trim_usd:>11,.2f}"
+        f"\n  levels we took: gone / refilled / same  {totals['levels_gone']:>8,}"
+        f" / {totals['levels_refilled']:,} / {totals['levels_expired']:,}"
+        f"\n  trades priced with our own swap in pool {totals['impacted']:>8,}"
     )
 
 

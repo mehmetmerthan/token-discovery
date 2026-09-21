@@ -27,7 +27,7 @@ import logging
 from ..config import Config
 from ..core.amm import Pool, Side, amount_in_for_out, amount_out, slippage_exact
 from ..core.models import Direction, Route, Strategy
-from ..core.orderbook import Fill, OrderBook
+from ..core.orderbook import BookFill, Fill, OrderBook
 from ..core.profit import RoundTrip
 from .quoting import venue_fees
 
@@ -77,6 +77,16 @@ class MarketView:
             if self.bridge_price_usd <= 0:
                 return False
         return True
+
+    def with_pool(self, pool: Pool) -> MarketView:
+        """The same instant, priced against a different pool state."""
+        return MarketView(
+            route=self.route,
+            pool=pool,
+            token_book=self.token_book,
+            bridge_book=self.bridge_book,
+            bridge_price_usd=self.bridge_price_usd,
+        )
 
 
 def execute_maker_cycle(
@@ -204,6 +214,7 @@ def _sell_token_on_dex(
     trip.ledger.dex_slippage_usd += gross_usd * slippage
     trip.ledger.add_gas(route.pool.chain_id, fees.gas_usd)
     trip.spend(fees.gas_usd, "gas", chain=route.pool.chain_id)
+    trip.dex_swap = (Side.SELL_BASE, token_quantity)
 
     if view.is_triangular:
         trip.legs.append(
@@ -258,6 +269,7 @@ def _buy_token_on_dex(
     trip.ledger.dex_slippage_usd += gross_usd * slippage
     trip.ledger.add_gas(route.pool.chain_id, fees.gas_usd)
     trip.spend(fees.gas_usd, "gas", chain=route.pool.chain_id)
+    trip.dex_swap = (Side.BUY_BASE, quote_needed)
 
     if view.is_triangular:
         trip.legs.append(
@@ -311,6 +323,7 @@ def _buy_token_on_dex_for_notional(
     trip.ledger.dex_fees_usd += notional_usd * view.pool.fee
     trip.ledger.dex_slippage_usd += notional_usd * slippage
     trip.ledger.add_gas(route.pool.chain_id, fees.gas_usd)
+    trip.dex_swap = (Side.BUY_BASE, quote_in)
 
     conversion_usd = (
         notional_usd * fees.stable_conversion_fee
@@ -354,6 +367,7 @@ def _sell_token_on_cex(
     fee_usd = fill.quote_amount * fees.cex_market_fee
     trip.ledger.cex_fees_usd += fee_usd
     trip.ledger.cex_slippage_usd += fill.quote_amount * fill.slippage
+    trip.fills.append(BookFill(view.route.cex_symbol, "bids", fill))
     trip.receive(
         fill.quote_amount - fee_usd,
         "cex_market_sell_token",
@@ -377,6 +391,7 @@ def _buy_token_on_cex(
     fee_usd = fill.quote_amount * fees.cex_market_fee
     trip.ledger.cex_fees_usd += fee_usd
     trip.ledger.cex_slippage_usd += fill.quote_amount * fill.slippage
+    trip.fills.append(BookFill(view.route.cex_symbol, "asks", fill))
     trip.spend(
         fill.quote_amount + fee_usd,
         "cex_market_buy_token",
@@ -401,6 +416,7 @@ def _sell_bridge_on_cex(
     fee_usd = fill.quote_amount * fees.effective_bridge_market_fee
     trip.ledger.cex_fees_usd += fee_usd
     trip.ledger.cex_slippage_usd += fill.quote_amount * fill.slippage
+    trip.fills.append(BookFill(view.route.bridge_symbol, "bids", fill))
     trip.receive(
         fill.quote_amount - fee_usd,
         "cex_market_sell_bridge",
@@ -424,6 +440,7 @@ def _buy_bridge_on_cex(
     fee_usd = fill.quote_amount * fees.effective_bridge_market_fee
     trip.ledger.cex_fees_usd += fee_usd
     trip.ledger.cex_slippage_usd += fill.quote_amount * fill.slippage
+    trip.fills.append(BookFill(view.route.bridge_symbol, "asks", fill))
     trip.spend(
         fill.quote_amount + fee_usd,
         "cex_market_buy_bridge",

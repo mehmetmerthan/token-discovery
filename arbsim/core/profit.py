@@ -137,6 +137,14 @@ class RoundTrip:
     ledger: CostLedger = field(default_factory=CostLedger)
     legs: list[dict] = field(default_factory=list)
     aborted_reason: str = ""
+    fills: list = field(default_factory=list)
+    """Every CEX book walked by this cycle, as :class:`BookFill` entries.
+
+    What a cycle took from a book is what the next cycle must not find
+    there again; the bot records these into its book memory."""
+    dex_swap: tuple | None = None
+    """``(Side, amount_in)`` of the swap this cycle sent to the pool, in the
+    pool's own units, so the bot can carry our price impact forward."""
 
     @property
     def profit_usd(self) -> float:

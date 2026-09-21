@@ -608,6 +608,36 @@ class ExecutionConfig:
     latency_seconds: dict[str, float] = field(default_factory=dict)
     """Per-chain override of the time from submitting to landing."""
 
+    model_book_memory: bool = True
+    """Remove our own earlier fills from each fresh order-book snapshot.
+
+    The engine walks a new level-2 snapshot every cycle and, until this
+    existed, removed nothing from it: a resting order nobody else took was
+    eaten again six seconds later, as long as the pool had moved 5 bps in
+    any direction. In the 16.8-hour run 133 of AKE's 273 trades and 110 of
+    COQ's 300 were same-direction follow-ups one or two cycles after the
+    previous fill. Off reproduces that behaviour, for comparison only.
+    """
+
+    book_memory_seconds: float = 120.0
+    """How long a level we took from stays reduced, if it stays in the book.
+
+    An assumption about how fast makers re-post at a price they were just
+    hit at. The run counts what happened to every remembered level -- gone,
+    refilled, or expired unchanged -- so the number can be checked.
+    """
+
+    model_own_impact: bool = True
+    """Carry our own swap's price impact into the next cycle's pool.
+
+    The pool snapshot is replaced from the feed or the chain every cycle,
+    so the move our own trade would have made was never in the price the
+    next trade was decided on: 1-2 bps at $166 on AKE's synthetic side, 8
+    bps at $300 on COQ's reported one. It is applied only where it makes
+    the next price worse, until real flow has moved the pool past where
+    our trade would have left it, or the gap has closed.
+    """
+
 
 @dataclass
 class Config:

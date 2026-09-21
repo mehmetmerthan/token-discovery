@@ -136,6 +136,9 @@ class KuCoinClient:
             bids=data.get("bids", []),
             asks=data.get("asks", []),
             timestamp_ms=int(data.get("time", 0)),
+            # KuCoin sends the sequence as a digit string; absent reads as
+            # 0, which the book treats as "unknown", never as "unchanged".
+            sequence=_to_int(data.get("sequence")),
         )
 
     async def fetch_orderbooks(
@@ -223,3 +226,12 @@ def _to_float(value: object) -> float:
         return float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0.0
+
+
+def _to_int(value: object) -> int:
+    if value is None or value == "":
+        return 0
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return 0

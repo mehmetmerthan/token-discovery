@@ -97,6 +97,17 @@ class RouteSummary:
     undrifted_trades: int = 0
     drift_cost_usd: float = 0.0
     drift_gain_usd: float = 0.0
+    drift_gain_capped: int = 0
+    drift_gain_capped_usd: float = 0.0
+    taker_executions: int = 0
+    fills: int = 0
+    declined_book_unchanged: int = 0
+    declined_book_consumed: int = 0
+    book_trim_usd: float = 0.0
+    impacted_trades: int = 0
+    book_levels_gone: int = 0
+    book_levels_refilled: int = 0
+    book_levels_expired_unchanged: int = 0
     costs: CostLedger = field(default_factory=CostLedger)
 
     @property
@@ -215,6 +226,17 @@ class RouteSummary:
             "undrifted_trades": self.undrifted_trades,
             "drift_cost_usd": round(self.drift_cost_usd, 6),
             "drift_gain_usd": round(self.drift_gain_usd, 6),
+            "drift_gain_capped": self.drift_gain_capped,
+            "drift_gain_capped_usd": round(self.drift_gain_capped_usd, 6),
+            "taker_executions": self.taker_executions,
+            "maker_fills": self.fills,
+            "declined_book_unchanged": self.declined_book_unchanged,
+            "declined_book_consumed": self.declined_book_consumed,
+            "book_trim_usd": round(self.book_trim_usd, 2),
+            "impacted_trades": self.impacted_trades,
+            "book_levels_gone": self.book_levels_gone,
+            "book_levels_refilled": self.book_levels_refilled,
+            "book_levels_expired_unchanged": self.book_levels_expired_unchanged,
             "costs": self.costs.as_dict(),
         }
 
@@ -572,6 +594,17 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.undrifted_trades = bot.stats.undrifted_trades
     summary.drift_cost_usd = bot.stats.drift_cost_usd
     summary.drift_gain_usd = bot.stats.drift_gain_usd
+    summary.drift_gain_capped = bot.stats.drift_gain_capped
+    summary.drift_gain_capped_usd = bot.stats.drift_gain_capped_usd
+    summary.taker_executions = bot.stats.taker_executions
+    summary.fills = bot.stats.fills
+    summary.declined_book_unchanged = bot.stats.declined_book_unchanged
+    summary.declined_book_consumed = bot.stats.declined_book_consumed
+    summary.book_trim_usd = bot.stats.book_trim_usd
+    summary.impacted_trades = bot.stats.impacted_trades
+    summary.book_levels_gone = bot.book_memory.gone
+    summary.book_levels_refilled = bot.book_memory.refilled
+    summary.book_levels_expired_unchanged = bot.book_memory.expired_unchanged
     summary.costs = bot.ledger
 
     nominal = config.capital.resolved_max_trade_usd()

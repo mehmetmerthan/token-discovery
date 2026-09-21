@@ -135,6 +135,7 @@ def make_book(
     size_per_level: float = 5_000.0,
     step_bps: float = 5.0,
     symbol: str = "TKN-USDT",
+    sequence: int = 0,
 ) -> OrderBook:
     """A symmetric book with uniform depth around ``mid``."""
     half_spread = mid * spread_bps / 20_000.0
@@ -152,6 +153,7 @@ def make_book(
         bids=bids,
         asks=asks,
         timestamp_ms=int(time.time() * 1000),
+        sequence=sequence,
     )
 
 

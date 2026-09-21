@@ -19,7 +19,8 @@ overstates the slippage an order would really pay.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass, field, replace
 
 
 @dataclass(frozen=True)
@@ -46,10 +47,27 @@ class Fill:
     slippage: float
     levels_consumed: int
     exhausted: bool
+    consumed: tuple[tuple[float, float], ...] = ()
+    """``(price, base quantity)`` taken from each level, in walk order.
+
+    What a fill removed from the book is what the book no longer holds for
+    the next fill. A simulator that walks a fresh snapshot every cycle
+    without this list eats the same resting order again and again.
+    """
 
     @property
     def is_empty(self) -> bool:
         return self.base_amount <= 0.0
+
+
+@dataclass(frozen=True)
+class BookFill:
+    """A fill and the market and side of the book it was walked against."""
+
+    symbol: str
+    book_side: str
+    """``asks`` when we bought, ``bids`` when we sold."""
+    fill: Fill
 
 
 @dataclass(frozen=True)
@@ -60,6 +78,12 @@ class OrderBook:
     bids: tuple[Level, ...] = field(default_factory=tuple)
     asks: tuple[Level, ...] = field(default_factory=tuple)
     timestamp_ms: int = 0
+    sequence: int = 0
+    """The venue's update sequence for this snapshot; 0 when unknown.
+
+    Two snapshots with the same sequence are the same book: nothing traded,
+    nothing was placed or pulled. Zero never means "unchanged".
+    """
 
     @classmethod
     def from_raw(
@@ -68,6 +92,7 @@ class OrderBook:
         bids: list[list[str]],
         asks: list[list[str]],
         timestamp_ms: int = 0,
+        sequence: int = 0,
     ) -> OrderBook:
         """Build from KuCoin's ``[[price, size], ...]`` string arrays.
 
@@ -100,6 +125,29 @@ class OrderBook:
             bids=parsed_bids,
             asks=parsed_asks,
             timestamp_ms=timestamp_ms,
+            sequence=sequence,
+        )
+
+    def less(
+        self,
+        asks_taken: dict[float, float] | None,
+        bids_taken: dict[float, float] | None,
+    ) -> OrderBook:
+        """This book with quantities we already took removed from it.
+
+        ``asks_taken``/``bids_taken`` map a price level to the base quantity
+        our own earlier fills consumed there. A level that still shows at
+        that price is reduced by that much and dropped when nothing is
+        left; a level no longer in the snapshot is simply absent, so its
+        entry has no effect. This is how a simulator stops eating the same
+        resting order on every cycle.
+        """
+        if not asks_taken and not bids_taken:
+            return self
+        return replace(
+            self,
+            asks=_subtract(self.asks, asks_taken or {}),
+            bids=_subtract(self.bids, bids_taken or {}),
         )
 
     @property
@@ -144,16 +192,20 @@ class OrderBook:
         base_filled = 0.0
         quote_spent = 0.0
         levels = 0
+        consumed: list[tuple[float, float]] = []
         for level in self.asks:
             levels += 1
             level_quote_capacity = level.price * level.size
             remaining = quote_budget - quote_spent
             if remaining <= level_quote_capacity:
-                base_filled += remaining / level.price
+                taken = remaining / level.price
+                base_filled += taken
                 quote_spent += remaining
+                consumed.append((level.price, taken))
                 break
             base_filled += level.size
             quote_spent += level_quote_capacity
+            consumed.append((level.price, level.size))
         exhausted = quote_spent < quote_budget * (1.0 - 1e-12)
 
         average_price = quote_spent / base_filled if base_filled else 0.0
@@ -167,6 +219,7 @@ class OrderBook:
             slippage=slippage,
             levels_consumed=levels,
             exhausted=exhausted,
+            consumed=tuple(consumed),
         )
 
     def sell_base(self, base_amount: float) -> Fill:
@@ -183,15 +236,18 @@ class OrderBook:
         base_filled = 0.0
         quote_received = 0.0
         levels = 0
+        consumed: list[tuple[float, float]] = []
         for level in self.bids:
             levels += 1
             remaining = base_amount - base_filled
             if remaining <= level.size:
                 base_filled += remaining
                 quote_received += remaining * level.price
+                consumed.append((level.price, remaining))
                 break
             base_filled += level.size
             quote_received += level.size * level.price
+            consumed.append((level.price, level.size))
         exhausted = base_filled < base_amount * (1.0 - 1e-12)
 
         average_price = quote_received / base_filled if base_filled else 0.0
@@ -205,6 +261,7 @@ class OrderBook:
             slippage=slippage,
             levels_consumed=levels,
             exhausted=exhausted,
+            consumed=tuple(consumed),
         )
 
     def depth_quote_within(self, bps: float, side: str) -> float:
@@ -264,4 +321,26 @@ def _empty_fill() -> Fill:
         slippage=0.0,
         levels_consumed=0,
         exhausted=True,
+        consumed=(),
     )
+
+
+def _subtract(levels: tuple[Level, ...], taken: dict[float, float]) -> tuple[Level, ...]:
+    """Reduce each level by the quantity taken at its price; drop empties.
+
+    Prices are matched with a relative tolerance rather than exactly: both
+    sides come from the same parsed decimals, but a float compare that can
+    miss by one ulp would quietly let a level through untouched.
+    """
+    if not taken:
+        return levels
+    kept: list[Level] = []
+    for level in levels:
+        removed = 0.0
+        for price, quantity in taken.items():
+            if math.isclose(price, level.price, rel_tol=1e-12, abs_tol=0.0):
+                removed += quantity
+        left = level.size - removed
+        if left > level.size * 1e-12 and left > 0.0:
+            kept.append(Level(level.price, left) if removed else level)
+    return tuple(kept)

@@ -200,3 +200,26 @@ runtime:
   # min and max stay exact regardless.
   max_edge_samples: 5000
   seed: 7
+
+# How the engine represents what happens between deciding and filling.
+# Every switch here is on because turning it off makes the simulator more
+# optimistic; they exist so a run can show what each one is worth.
+execution:
+  # Displace a settled cycle by how far its pool moves while the
+  # transaction is in flight, drawn from the route's own chain history.
+  model_drift: true
+  drift_seed: 0
+  # Per-chain seconds from submitting to landing; the built-in table is
+  # used for chains not listed here.
+  latency_seconds: {}
+  # Remove our own earlier fills from each fresh order-book snapshot. Half
+  # of AKE's and COQ's profit in the 16.8-hour run was follow-up fills one
+  # or two cycles after the previous one, against a book the simulator
+  # had never taken anything from.
+  model_book_memory: true
+  # How long a level we took from stays reduced while it remains in the
+  # book. The report counts levels gone, refilled and expired unchanged.
+  book_memory_seconds: 120.0
+  # Carry our own swap's price impact into the next cycle's pool, where it
+  # makes the next price worse, until real flow has moved past it.
+  model_own_impact: true
