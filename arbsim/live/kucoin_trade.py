@@ -44,7 +44,7 @@ class OrderRejected(RuntimeError):
     """The exchange refused an order, or we refused to send it."""
 
 
-@dataclass
+@dataclass(repr=False)
 class SignedRequest:
     """Exactly what would go over the wire, for signing and for rehearsal."""
 
@@ -56,6 +56,15 @@ class SignedRequest:
     @property
     def url(self) -> str:
         return BASE_URL + self.endpoint
+
+    def __repr__(self) -> str:
+        # The headers carry the API key in clear and the signature of the
+        # secret. A rehearsal is meant to be printed and read, so what it
+        # prints must not be the credential.
+        return (
+            f"SignedRequest(method={self.method!r}, endpoint={self.endpoint!r}, "
+            f"body={self.body!r}, headers=<{len(self.headers)} redacted>)"
+        )
 
 
 @dataclass
@@ -124,9 +133,14 @@ class KuCoinTrader:
     def __init__(self, session, credentials: KuCoinCredentials, armed: bool = False):
         self.session = session
         self.credentials = credentials
-        self.armed = armed
+        self._armed = bool(armed)
         self.requests_sent = 0
         self.dry_requests = 0
+
+    @property
+    def armed(self) -> bool:
+        """Decided at construction; there is no setter, by design."""
+        return self._armed
 
     async def _send(self, request: SignedRequest, dry_result: dict) -> dict:
         """Transmit, or return what would have been transmitted.

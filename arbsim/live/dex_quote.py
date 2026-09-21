@@ -84,6 +84,11 @@ ROUTERS: dict[tuple[str, str], str] = {
     ("base", "aerodrome"): "0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43",
     ("ethereum", "uniswap"): "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
     ("arbitrum", "uniswap"): "0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24",
+    # JoeRouter02. Verified on chain on 2026-09-21: its factory() and the
+    # COQ/WAVAX pool's factory() both answer 0x9ad6c38b...2f0cfa10, and the
+    # pool answers getReserves(). COQ was the second-largest profit source
+    # of the 16.8-hour run and had never had its depth measured.
+    ("avalanche", "traderjoe"): "0x60aE616a2155Ee3d9A68541Ba4544862310933d4",
 }
 
 

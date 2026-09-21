@@ -132,7 +132,9 @@ class SafetyRails:
 
     # -- the gate -----------------------------------------------------------
 
-    def check(self, notional_usd: float, now: float | None = None) -> None:
+    def check(
+        self, notional_usd: float, now: float | None = None, *, approval: bool = False
+    ) -> None:
         """Raise unless this order may be placed. Order of checks matters.
 
         The kill switch is read first so a halt takes effect even when the
@@ -149,6 +151,13 @@ class SafetyRails:
             raise LimitBreached("live trading is not armed")
 
         self.exposure.roll_if_new_day(now)
+
+        if approval:
+            # A token approval spends gas, not notional, so the per-trade
+            # and daily notional caps do not apply to it; the kill switch
+            # and arming above do. Without this an armed system could never
+            # approve its first trade.
+            return
 
         if notional_usd <= 0:
             raise LimitBreached(f"non-positive notional {notional_usd}")

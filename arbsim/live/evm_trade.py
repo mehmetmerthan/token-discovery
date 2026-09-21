@@ -358,6 +358,18 @@ class EvmTrader:
     than the whole trade was worth."""
     _verified_routers: dict[tuple[str, str, str], str] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # From here on ``armed`` is fixed. It was a plain attribute that any
+        # holder of the object could flip, including between the awaits
+        # inside ``_send``; a decision made at construction should not be
+        # revisable by accident afterwards.
+        object.__setattr__(self, "_sealed", True)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name == "armed" and getattr(self, "_sealed", False):
+            raise AttributeError("armed is decided at construction and cannot be changed")
+        object.__setattr__(self, name, value)
+
     # -- verification -------------------------------------------------------
 
     async def verified_router(self, plan: SwapPlan) -> str:
@@ -506,8 +518,11 @@ class EvmTrader:
         earlier would leave the expensive parts untested precisely in the
         rehearsal meant to test them.
         """
+        # Read once, before any await, so the decision this send acts on is
+        # the one that was true when it started.
+        armed = self.armed
         if self.rails is not None:
-            self.rails.check(notional_usd)
+            self.rails.check(notional_usd, approval=(label == "approve"))
 
         chain_id = await self.rpc.chain_id(chain)
         nonce = await self.rpc.nonce(chain, self.wallet.address)
@@ -531,7 +546,7 @@ class EvmTrader:
 
         raw = self.wallet.sign_transaction(transaction)
 
-        if not self.armed:
+        if not armed:
             logger.warning(
                 "NOT ARMED: built and signed a %s on %s but will not send it",
                 label,

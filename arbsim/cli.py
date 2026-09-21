@@ -315,35 +315,6 @@ async def run_all(config: Config) -> int:
                 )
             if len(audit.corrected) > 12:
                 print(f"  ... and {len(audit.corrected) - 12} more")
-        # Depth next, and for the same reason: a pool's reported liquidity is
-        # a total, not a depth, and three of fifty-seven audited pools paid
-        # far less than the model predicted as size grew. Measuring the
-        # ceiling once here is what keeps the engine from sizing into it.
-        depth_auditor = DepthAuditor(rpc)
-        discovery.routes = await depth_auditor.apply(discovery.routes)
-        depth = depth_auditor.audit
-        print(f"\n{depth.summary()}")
-        for token, shortfall in sorted(depth.dropped, key=lambda row: row[1]):
-            print(f"  dropped {token:<12} {shortfall:>8.0f} bps short at the floor")
-        for token, ceiling, shortfall in sorted(
-            depth.capped, key=lambda row: row[1]
-        ):
-            print(
-                f"  capped  {token:<12} ${ceiling:>7,.0f} "
-                f"({shortfall:.0f} bps short above it)"
-            )
-        if depth.refused:
-            print(
-                f"  {len(depth.refused)} pool(s) were asked and would not price"
-                " even the smallest trade; they will not be sized against."
-            )
-        if depth.unsupported:
-            print(
-                f"  {len(depth.unsupported)} pool(s) sit on venues we have no"
-                " quoter for, so their depth is unverified and their sizing is"
-                " unchanged."
-            )
-
         if audit.unreadable:
             print(
                 f"\n{len(audit.unreadable)} pool(s) kept an assumed fee; their"
@@ -391,6 +362,40 @@ async def run_all(config: Config) -> int:
                     file=sys.stderr,
                 )
                 return 1
+
+        # Depth last, after the tax screen has dropped what it drops, so
+        # router quotes are not spent on routes that will not be simulated.
+        # A pool's reported liquidity is a total, not a depth, and three of
+        # fifty-seven audited pools paid far less than the model predicted
+        # as size grew. Measuring the ceiling once here, from the chain and
+        # in both directions, is what keeps the engine from sizing into it.
+        depth_auditor = DepthAuditor(rpc)
+        discovery.routes = await depth_auditor.apply(discovery.routes)
+        depth = depth_auditor.audit
+        print(f"\n{depth.summary()}")
+        for token, shortfall in sorted(depth.dropped, key=lambda row: row[1]):
+            print(f"  dropped {token:<12} {shortfall:>8.0f} bps short at the floor")
+        for token, ceiling, shortfall in sorted(
+            depth.capped, key=lambda row: row[1]
+        ):
+            print(
+                f"  capped  {token:<12} ${ceiling:>7,.0f} "
+                f"({shortfall:.0f} bps short above it)"
+            )
+        if depth.refused:
+            print(
+                f"  {len(depth.refused)} pool(s) were asked and would not price"
+                " even the smallest trade; they will not be sized against."
+            )
+        if depth.unsupported:
+            print(
+                f"  {len(depth.unsupported)} pool(s) sit on venues we have no"
+                " quoter for, so their depth is unverified and their sizing is"
+                " unchanged."
+            )
+        if not discovery.routes:
+            print("\nEvery route was dropped by the depth audit.", file=sys.stderr)
+            return 1
 
         engine = SimulationEngine(
             routes=discovery.routes,

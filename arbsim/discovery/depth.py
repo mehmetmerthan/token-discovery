@@ -231,53 +231,91 @@ class DepthAuditor:
         if not base or not quote:
             raise ValueError("pool has no token addresses")
 
-        if identity.fee_bps is not None:
-            try:
+        # Price the model from the chain, not the feed. The router answers
+        # from live state while the feed runs about 30 s behind and disagrees
+        # by up to 90 bps during a move; comparing the two charged our own
+        # staleness as depth shortfall against a 25 bps tolerance. The
+        # measurement script confirmed first for exactly this reason; the
+        # production audit did not.
+        reader = getattr(self.rpc, "read_price", None)
+        reading = (
+            await reader(pool_snapshot.chain_id, pool_snapshot.pair_address, base, quote)
+            if reader is not None
+            else None
+        )
+        fee_bps = identity.fee_bps
+        if reading is not None and getattr(reading, "fee_bps", None) is not None:
+            fee_bps = reading.fee_bps
+        try:
+            if reading is not None:
+                pool_snapshot = pool_snapshot.repriced(
+                    price_native=reading.price_native,
+                    reserve_base=reading.reserve_base,
+                    reserve_quote=reading.reserve_quote,
+                    observed_at=reading.observed_at,
+                    fee_bps=fee_bps,
+                )
+            elif fee_bps is not None:
                 pool_snapshot = pool_snapshot.repriced(
                     price_native=pool_snapshot.price_native,
                     reserve_base=pool_snapshot.reserve_base,
                     reserve_quote=pool_snapshot.reserve_quote,
-                    fee_bps=identity.fee_bps,
+                    fee_bps=fee_bps,
                 )
-            except ValueError:
-                pass
+        except ValueError:
+            pass
 
         if base.lower() == identity.token0.lower():
-            decimals_in, decimals_out = identity.decimals0, identity.decimals1
+            base_decimals, quote_decimals = identity.decimals0, identity.decimals1
         else:
-            decimals_in, decimals_out = identity.decimals1, identity.decimals0
+            base_decimals, quote_decimals = identity.decimals1, identity.decimals0
 
         pool = pool_snapshot.to_pool()
         reference = pool_snapshot.price_usd
         if reference <= 0:
             raise ValueError("no reference price")
+        quote_price_usd = (
+            reference / pool_snapshot.price_native if pool_snapshot.price_native > 0 else 0.0
+        )
+
+        # Both directions, because the engine trades both and a concentrated
+        # position can be deep on one side of spot and empty on the other.
+        # The ceiling is the largest size both directions honour.
+        directions = [
+            (Side.SELL_BASE, base, quote, base_decimals, quote_decimals, reference),
+        ]
+        if quote_price_usd > 0:
+            directions.append(
+                (Side.BUY_BASE, quote, base, quote_decimals, base_decimals, quote_price_usd)
+            )
 
         ceiling = 0.0
         for size in self.ladder:
-            quantity = size / reference
-            amount_in_raw = int(quantity * 10**decimals_in)
-            if amount_in_raw <= 0:
-                continue
-            model_out = amount_out(pool, quantity, Side.SELL_BASE)
-            quoted = await quote_exact_in(
-                self.rpc,
-                pool_snapshot.chain_id,
-                pool_snapshot.dex_id,
-                base,
-                quote,
-                amount_in_raw,
-                decimals_in,
-                decimals_out,
-                model_out,
-                kind=identity.kind,
-                fee_bps=identity.fee_bps,
-                stable=identity.stable,
-                factory=identity.factory,
-            )
-            if quoted is None:
-                # Unquotable at this size: stop climbing rather than assume.
-                return ceiling, 0.0
-            if quoted.disagreement_bps < -self.tolerance_bps:
-                return ceiling, quoted.disagreement_bps
+            for side, token_in, token_out, decimals_in, decimals_out, price in directions:
+                quantity = size / price
+                amount_in_raw = int(quantity * 10**decimals_in)
+                if amount_in_raw <= 0:
+                    continue
+                model_out = amount_out(pool, quantity, side)
+                quoted = await quote_exact_in(
+                    self.rpc,
+                    pool_snapshot.chain_id,
+                    pool_snapshot.dex_id,
+                    token_in,
+                    token_out,
+                    amount_in_raw,
+                    decimals_in,
+                    decimals_out,
+                    model_out,
+                    kind=identity.kind,
+                    fee_bps=fee_bps,
+                    stable=identity.stable,
+                    factory=identity.factory,
+                )
+                if quoted is None:
+                    # Unquotable at this size: stop climbing rather than assume.
+                    return ceiling, 0.0
+                if quoted.disagreement_bps < -self.tolerance_bps:
+                    return ceiling, quoted.disagreement_bps
             ceiling = size
         return ceiling, 0.0
