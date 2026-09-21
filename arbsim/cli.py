@@ -140,6 +140,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="exclude V3/V4 pools, whose depth can only be approximated",
     )
     parser.add_argument(
+        "--no-rotation",
+        action="store_true",
+        help=(
+            "never move inventory between the exchange and the chain; a "
+            "bucket that empties stays empty (for comparison only)"
+        ),
+    )
+    parser.add_argument(
         "--no-chain-confirm",
         action="store_true",
         help=(
@@ -213,6 +221,8 @@ def apply_arguments(config: Config, args: argparse.Namespace) -> Config:
         config.filters.reject_transfer_tax_tokens = False
     if args.no_concentrated:
         config.filters.include_concentrated = False
+    if args.no_rotation:
+        config.rotation.enabled = False
     if args.no_chain_confirm:
         config.rpc.enabled = False
     if args.allow_unconfirmed:

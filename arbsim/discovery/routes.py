@@ -22,8 +22,8 @@ import logging
 
 from ..config import Config, STABLE_SYMBOLS, WRAPPED_NATIVE_MAP
 from ..core.costs import gas_for
-from ..core.models import CexSymbol, DexPool, Route, Strategy
-from .universe import QUOTE_CURRENCY, TokenCandidate, Universe
+from ..core.models import CexSymbol, ChainToken, DexPool, Route, Strategy
+from .universe import QUOTE_CURRENCY, TokenCandidate, Universe, map_chain
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +68,7 @@ def build_routes(
                 gas_usd=gas_usd,
                 cex_volume_24h_usd=candidate.market.volume_24h_usd,
                 notes=_notes(pool, quote_symbol),
+                quote_chain_token=_quote_chain_token(quote_symbol, pool.chain_id, universe),
             )
             route.adopt_cex_fees(_market_fees(candidate.market), None)
             routes.append(route)
@@ -96,6 +97,7 @@ def build_routes(
             gas_usd=gas_usd,
             cex_volume_24h_usd=candidate.market.volume_24h_usd,
             notes=_notes(pool, quote_symbol),
+            quote_chain_token=_quote_chain_token(quote_symbol, pool.chain_id, universe),
         )
         route.adopt_cex_fees(
             _market_fees(candidate.market), _market_fees(bridge_market)
@@ -103,6 +105,20 @@ def build_routes(
         routes.append(route)
 
     return routes, counts
+
+
+def _quote_chain_token(
+    quote_symbol: str, chain_id: str, universe: Universe
+) -> ChainToken | None:
+    """How KuCoin moves the pool's quote asset on the pool's chain, if it does."""
+    currencies = getattr(universe, "currencies", None) or {}
+    currency = currencies.get(quote_symbol)
+    if currency is None:
+        return None
+    for kucoin_chain, token in currency.tokens.items():
+        if map_chain(kucoin_chain) == chain_id:
+            return token
+    return None
 
 
 def _market_fees(market: CexSymbol) -> tuple[float, float] | None:

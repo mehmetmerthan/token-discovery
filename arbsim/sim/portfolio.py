@@ -25,6 +25,15 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
+class Transit:
+    """Funds moving between venues: spendable at neither until they land."""
+
+    arrives_at: float
+    bucket: str
+    amount_usd: float
+
+
+@dataclass
 class Inventory:
     """Balances held for one route, valued in USD at each mark.
 
@@ -33,6 +42,10 @@ class Inventory:
     the bridge asset for a triangular one.  ``cex_bridge`` is the bridge
     asset held at the exchange, which a triangular bid consumes when it sells
     the asset it is about to receive on-chain (Eq. 24, Eq. 37).
+
+    ``in_transit`` holds what has left one venue and not yet reached the
+    other.  A withdrawal the exchange is still processing and a deposit the
+    chain is still confirming are worth nothing to either leg meanwhile.
     """
 
     cex_settlement_usd: float = 0.0
@@ -40,6 +53,7 @@ class Inventory:
     cex_bridge_usd: float = 0.0
     dex_token_usd: float = 0.0
     dex_quote_usd: float = 0.0
+    in_transit: list = field(default_factory=list)
 
     @property
     def total_usd(self) -> float:
@@ -49,7 +63,25 @@ class Inventory:
             + self.cex_bridge_usd
             + self.dex_token_usd
             + self.dex_quote_usd
+            + self.in_transit_usd
         )
+
+    @property
+    def in_transit_usd(self) -> float:
+        return sum(transit.amount_usd for transit in self.in_transit)
+
+    def pending_usd(self, bucket: str) -> float:
+        """What is on its way to ``bucket`` and has not arrived."""
+        return sum(t.amount_usd for t in self.in_transit if t.bucket == bucket)
+
+    def settle_transit(self, now: float) -> int:
+        """Land every transfer whose time has come; return how many."""
+        arrived = [t for t in self.in_transit if t.arrives_at <= now]
+        for transit in arrived:
+            setattr(self, transit.bucket, getattr(self, transit.bucket) + transit.amount_usd)
+        if arrived:
+            self.in_transit = [t for t in self.in_transit if t.arrives_at > now]
+        return len(arrived)
 
     def as_dict(self) -> dict:
         return {
@@ -58,6 +90,7 @@ class Inventory:
             "cex_bridge_usd": round(self.cex_bridge_usd, 2),
             "dex_token_usd": round(self.dex_token_usd, 2),
             "dex_quote_usd": round(self.dex_quote_usd, 2),
+            "in_transit_usd": round(self.in_transit_usd, 2),
             "total_usd": round(self.total_usd, 2),
         }
 
@@ -197,6 +230,133 @@ def assess_inventory(
     return RebalanceDecision(side="none")
 
 
+WITHDRAWAL_DELAY_SECONDS: dict[str, float] = {
+    "bsc": 600.0,
+    "base": 600.0,
+    "arbitrum": 600.0,
+    "optimism": 600.0,
+    "polygon": 600.0,
+    "avalanche": 600.0,
+    "ethereum": 900.0,
+}
+"""Seconds from requesting a KuCoin withdrawal to the funds being spendable
+on chain: the exchange's processing plus one confirmation. Assumed, not
+measured; a real operator should replace these with their own timings."""
+
+DEPOSIT_DELAY_SECONDS: dict[str, float] = {
+    "bsc": 120.0,
+    "avalanche": 120.0,
+    "base": 300.0,
+    "arbitrum": 300.0,
+    "optimism": 300.0,
+    "polygon": 600.0,
+    "ethereum": 900.0,
+}
+"""Seconds from sending a deposit to KuCoin crediting it: the chain's
+confirmation count at its block time, plus the exchange's own delay.
+Assumed, not measured."""
+
+
+def withdrawal_delay_seconds(chain: str, config: Config) -> float:
+    rotation = config.rotation
+    key = (chain or "").lower()
+    if key in rotation.withdrawal_delay_seconds:
+        return rotation.withdrawal_delay_seconds[key]
+    return WITHDRAWAL_DELAY_SECONDS.get(key, rotation.default_withdrawal_delay_seconds)
+
+
+def deposit_delay_seconds(chain: str, config: Config) -> float:
+    rotation = config.rotation
+    key = (chain or "").lower()
+    if key in rotation.deposit_delay_seconds:
+        return rotation.deposit_delay_seconds[key]
+    return DEPOSIT_DELAY_SECONDS.get(key, rotation.default_deposit_delay_seconds)
+
+
+@dataclass(frozen=True)
+class RotationOutcome:
+    """What a requested transfer did, or why it did not happen."""
+
+    ok: bool
+    reason: str = ""
+    cost_usd: float = 0.0
+    arrives_in_seconds: float = 0.0
+
+
+def rotate(
+    route: Route,
+    inventory: Inventory,
+    source: str,
+    destination: str,
+    amount_usd: float,
+    config: Config,
+    ledger: CostLedger,
+    asset_price_usd: float,
+    now: float | None,
+) -> RotationOutcome:
+    """Move ``amount_usd`` from one venue's bucket to the other venue's.
+
+    Four moves exist, two per asset: the token and the pool's quote asset
+    can each be withdrawn from the exchange to the chain or deposited from
+    the chain to the exchange.  A withdrawal pays KuCoin's published fee for
+    that asset on that chain (Eq. 9) and must clear its minimum; a deposit
+    pays one on-chain transfer's gas.  Either way the funds are in transit
+    for the chain's delay and spendable at neither venue meanwhile.  With
+    ``now`` of ``None`` the transfer lands at once, which is the paper's
+    instant-rotation reading and exists for comparison.
+
+    Returns why a move was refused rather than silently doing nothing: a
+    token that cannot be withdrawn, or whose minimum exceeds a quarter of
+    the capital, is not tradeable at any spread.
+    """
+    if amount_usd <= 0 or getattr(inventory, source, 0.0) < amount_usd:
+        return RotationOutcome(False, "insufficient source")
+    to_chain = destination.startswith("dex_")
+    asset = route.chain_token if "token" in source else route.quote_chain_token
+    if asset is None:
+        return RotationOutcome(False, "asset unknown on this chain")
+    chain = route.pool.chain_id
+
+    if to_chain:
+        if not asset.withdrawal_enabled:
+            return RotationOutcome(False, "withdrawals disabled")
+        if asset_price_usd <= 0:
+            return RotationOutcome(False, "no price for the asset")
+        minimum_usd = asset.withdrawal_min * asset_price_usd
+        if amount_usd < minimum_usd:
+            return RotationOutcome(False, "below withdrawal minimum")
+        cost = travel_cost(
+            rotated_usd=amount_usd,
+            withdrawal_fee_usd=asset.withdrawal_fee * asset_price_usd,
+            wrapping_fee_rate=0.0,
+            wrapping_fixed_usd=0.0,
+        )
+        if cost.total_usd >= amount_usd:
+            return RotationOutcome(False, "fee exceeds amount")
+        arriving = amount_usd - cost.total_usd
+        cost_usd = cost.total_usd
+        delay = withdrawal_delay_seconds(chain, config)
+        ledger.add_travel(cost)
+    else:
+        if not asset.deposit_enabled:
+            return RotationOutcome(False, "deposits disabled")
+        gas_usd = route.gas_usd
+        if gas_usd >= amount_usd:
+            return RotationOutcome(False, "gas exceeds amount")
+        arriving = amount_usd
+        cost_usd = gas_usd
+        delay = deposit_delay_seconds(chain, config)
+        ledger.add_gas(chain, gas_usd)
+
+    setattr(inventory, source, getattr(inventory, source) - amount_usd)
+    if now is None:
+        setattr(inventory, destination, getattr(inventory, destination) + arriving)
+        delay = 0.0
+    else:
+        inventory.in_transit.append(Transit(now + delay, destination, arriving))
+    return RotationOutcome(True, "", cost_usd, delay)
+
+
 def rotate_liquidity(
     route: Route,
     inventory: Inventory,
@@ -204,38 +364,20 @@ def rotate_liquidity(
     config: Config,
     ledger: CostLedger,
     token_price_usd: float,
+    now: float | None = None,
 ) -> bool:
     """Move ``amount_usd`` of token inventory from the CEX to the chain.
 
     Charges Eq. (9): the CEX withdrawal fee -- taken from KuCoin's published
-    per-chain schedule for this exact token -- plus a bridge fee where one is
-    needed.  Returns False when the rotation is not economic or not possible,
-    which is itself a finding: a route whose token cannot be withdrawn is not
-    tradeable at any spread.
+    per-chain schedule for this exact token.  Returns False when the
+    rotation is not economic or not possible, which is itself a finding: a
+    route whose token cannot be withdrawn is not tradeable at any spread.
+    Instant unless ``now`` is given; see :func:`rotate`.
     """
-    if amount_usd <= 0 or inventory.cex_token_usd < amount_usd:
-        return False
-    chain_token = route.chain_token
-    if chain_token is None or not chain_token.withdrawal_enabled:
-        return False
-
-    withdrawal_usd = chain_token.withdrawal_fee * token_price_usd
-    cost = travel_cost(
-        rotated_usd=amount_usd,
-        withdrawal_fee_usd=withdrawal_usd,
-        wrapping_fee_rate=0.0,
-        wrapping_fixed_usd=0.0,
+    outcome = rotate(
+        route, inventory, "cex_token_usd", "dex_token_usd", amount_usd, config,
+        ledger, token_price_usd, now,
     )
-    if cost.total_usd >= amount_usd:
-        logger.debug(
-            "rotation uneconomic for %s: fee $%.2f on $%.2f",
-            route.token_symbol,
-            cost.total_usd,
-            amount_usd,
-        )
-        return False
-
-    inventory.cex_token_usd -= amount_usd
-    inventory.dex_token_usd += amount_usd - cost.total_usd
-    ledger.add_travel(cost)
-    return True
+    if not outcome.ok:
+        logger.debug("rotation refused for %s: %s", route.token_symbol, outcome.reason)
+    return outcome.ok

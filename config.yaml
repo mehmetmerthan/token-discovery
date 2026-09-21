@@ -223,3 +223,18 @@ execution:
   # Carry our own swap's price impact into the next cycle's pool, where it
   # makes the next price worse, until real flow has moved past it.
   model_own_impact: true
+
+# Inventory travelling between the exchange and the chain. Rotation used
+# to be instant and one-directional; real transfers take minutes and the
+# funds can be used at neither venue meanwhile. --no-rotation switches it
+# off for comparison.
+rotation:
+  enabled: true
+  # Share of the route's capital moved per rotation.
+  rotation_fraction: 0.25
+  # Per-chain overrides in seconds; the built-in table in
+  # arbsim/sim/portfolio.py holds the defaults (assumed, not measured).
+  withdrawal_delay_seconds: {}
+  deposit_delay_seconds: {}
+  default_withdrawal_delay_seconds: 900.0
+  default_deposit_delay_seconds: 600.0

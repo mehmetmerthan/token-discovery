@@ -335,6 +335,14 @@ class Route:
     bridge_taker_fee: float = 0.0
     cex_fee_source: str = "assumed"
     """``venue`` when every CEX leg's fee came from the exchange."""
+    quote_chain_token: ChainToken | None = None
+    """The pool's quote asset as KuCoin moves it on this chain.
+
+    Rotating the stablecoin or bridge asset between venues needs its own
+    withdrawal fee, minimum and transfer flags, exactly as the token does.
+    ``None`` means KuCoin does not move that asset on this chain, and the
+    quote side of the inventory can then only be refilled by trading.
+    """
 
     def adopt_cex_fees(
         self,

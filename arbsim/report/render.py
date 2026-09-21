@@ -157,7 +157,9 @@ def _data_quality(summary: RunSummary) -> str:
         "impacted": 0,
         "levels_gone": 0, "levels_refilled": 0, "levels_expired": 0,
         "conditional_draws": 0, "symmetric_draws": 0, "followups": 0,
+        "rotations": 0, "rotations_refused": 0,
     }
+    travel_cost_usd = 0.0
     drift_cost = drift_gain = drift_capped_usd = book_trim_usd = 0.0
     for token in summary.tokens:
         for route in token.routes:
@@ -184,6 +186,9 @@ def _data_quality(summary: RunSummary) -> str:
             totals["conditional_draws"] += route.conditional_drift_draws
             totals["symmetric_draws"] += route.symmetric_drift_draws
             totals["followups"] += route.followup_observations
+            totals["rotations"] += route.rotations
+            totals["rotations_refused"] += route.rotations_refused
+            travel_cost_usd += route.travel_cost_usd
             totals["levels_gone"] += route.book_levels_gone
             totals["levels_refilled"] += route.book_levels_refilled
             totals["levels_expired"] += route.book_levels_expired_unchanged
@@ -224,6 +229,9 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  drift drawn from the gap's own follow-up {totals['conditional_draws']:>7,}"
         f"   (coin flip: {totals['symmetric_draws']:,};"
         f" follow-up reads: {totals['followups']:,})"
+        f"\n  inventory transfers made / refused      {totals['rotations']:>8,}"
+        f" / {totals['rotations_refused']:,}   (travel cost ${travel_cost_usd:,.2f},"
+        " taken from profit)"
     )
 
 

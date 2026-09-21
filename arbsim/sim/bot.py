@@ -43,7 +43,7 @@ from .portfolio import (
     assess_inventory,
     compute_quote_sizes,
     initial_inventory,
-    rotate_liquidity,
+    rotate,
 )
 from .quoting import (
     Quote,
@@ -183,6 +183,10 @@ class BotStats:
     """Trades priced against a pool still carrying our own earlier swap."""
     followup_observations: int = 0
     """Chain reads taken because the gap was open on the previous cycle."""
+    rotations_refused: int = 0
+    """Transfers a low bucket asked for that could not be made."""
+    travel_cost_usd: float = 0.0
+    """Withdrawal fees and transfer gas paid to move inventory, net of profit."""
 
 
 class RouteBot:
@@ -641,6 +645,10 @@ class RouteBot:
         reference = reference_price_usd(self.route, pool, bridge_price_usd)
         if reference <= 0:
             return RouteSignal(self.route.route_id, False, "no dex price")
+        # Land whatever transfer has arrived and start the ones a low bucket
+        # needs, every cycle: a transfer takes minutes, so it has to be
+        # requested before the bucket is empty, not when a trade fails.
+        self._rebalance(now, reference, bridge_price_usd)
         if not self._pool_is_fresh(now):
             return RouteSignal(self.route.route_id, False, "stale pool")
         if not self._pool_is_still_eligible(self.route.pool):
@@ -1459,7 +1467,7 @@ class RouteBot:
             price_source=self.price_source,
         )
         self.trades.append(record)
-        self._maybe_rotate(reference)
+        self._rebalance(now, reference, bridge_price_usd)
         return record
 
     def _inventory_available_usd(self, bid: bool) -> float:
@@ -1517,20 +1525,58 @@ class RouteBot:
             else:
                 inventory.cex_settlement_usd += notional
 
-    def _maybe_rotate(self, token_price_usd: float) -> None:
-        """Rotate inventory when a bucket empties, paying Eq. (9)."""
-        decision = assess_inventory(self.route, self.inventory, self.config)
-        if decision.side == "none":
+    def _rebalance(
+        self, now: float, token_price_usd: float, bridge_price_usd: float
+    ) -> None:
+        """Refill any low bucket from its counterpart at the other venue.
+
+        Four transfers exist, and each waits for the chain: token withdrawn
+        to the chain or deposited to the exchange, and the quote asset --
+        stablecoin or bridge -- moved either way.  Until this existed only
+        the first happened, instantly, so a route that kept buying at the
+        exchange ran out of settlement funds and simply stopped.
+
+        A bucket is refilled when it is below its low mark, nothing is
+        already on its way there, and the source can spare the amount
+        without falling below its own mark.  Fees and gas are paid out of
+        profit (Eq. 9), which the report shows as travel cost.
+        """
+        inventory = self.inventory
+        inventory.settle_transit(now)
+        rotation = self.config.rotation
+        if not rotation.enabled:
             return
-        if self.inventory.dex_token_usd >= self.config.capital.total_usd / 8.0:
-            return
-        amount = self.config.capital.total_usd / 4.0
-        if rotate_liquidity(
-            self.route,
-            self.inventory,
-            amount,
-            self.config,
-            self.ledger,
-            token_price_usd,
-        ):
-            self.stats.rotations += 1
+        capital = self.config.capital.total_usd
+        low_mark = capital / 4.0 * self.config.strategy.inventory_low_fraction
+        amount = capital * rotation.rotation_fraction
+        triangular = self.route.strategy is Strategy.TRIANGULAR
+        cex_quote_bucket = "cex_bridge_usd" if triangular else "cex_settlement_usd"
+        quote_price = bridge_price_usd if triangular else 1.0
+        moves = (
+            ("cex_token_usd", "dex_token_usd", token_price_usd),
+            ("dex_token_usd", "cex_token_usd", token_price_usd),
+            (cex_quote_bucket, "dex_quote_usd", quote_price),
+            ("dex_quote_usd", cex_quote_bucket, quote_price),
+        )
+        for source, destination, price in moves:
+            if getattr(inventory, destination) >= low_mark:
+                continue
+            if inventory.pending_usd(destination) > 0:
+                continue
+            if getattr(inventory, source) < amount + low_mark:
+                continue
+            outcome = rotate(
+                self.route, inventory, source, destination, amount,
+                self.config, self.ledger, price, now,
+            )
+            if outcome.ok:
+                self.stats.rotations += 1
+                self.stats.travel_cost_usd += outcome.cost_usd
+                self.realised_profit_usd -= outcome.cost_usd
+                logger.debug(
+                    "%s: moving $%.0f %s -> %s, $%.2f cost, lands in %.0fs",
+                    self.route.route_id, amount, source, destination,
+                    outcome.cost_usd, outcome.arrives_in_seconds,
+                )
+            else:
+                self.stats.rotations_refused += 1

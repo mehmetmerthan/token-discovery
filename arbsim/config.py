@@ -640,6 +640,36 @@ class ExecutionConfig:
 
 
 @dataclass
+class RotationConfig:
+    """How inventory travels between the exchange and the chain.
+
+    Rotation used to be instant and one-directional: token moved from the
+    exchange to the chain the moment a bucket ran low, and nothing ever
+    moved the other way, so a route that kept buying at the exchange ran
+    out of settlement funds and stopped.  Real transfers take minutes --
+    the exchange processes a withdrawal, the chain confirms a deposit --
+    and during that time the funds can be used at neither venue.  Both
+    directions now exist for both assets, and every move waits.
+
+    The delays are assumptions about KuCoin's processing and the chains'
+    confirmation counts, stated here so they can be checked; the per-chain
+    tables in ``arbsim/sim/portfolio.py`` hold the defaults.
+    """
+
+    enabled: bool = True
+    rotation_fraction: float = 0.25
+    """Share of the route's capital moved per rotation."""
+    withdrawal_delay_seconds: dict[str, float] = field(default_factory=dict)
+    """Per-chain seconds from requesting a withdrawal to the funds being
+    spendable on chain; overrides the built-in table."""
+    deposit_delay_seconds: dict[str, float] = field(default_factory=dict)
+    """Per-chain seconds from sending a deposit to the exchange crediting
+    it; overrides the built-in table."""
+    default_withdrawal_delay_seconds: float = 900.0
+    default_deposit_delay_seconds: float = 600.0
+
+
+@dataclass
 class Config:
     """Root configuration object."""
 
@@ -650,6 +680,7 @@ class Config:
     rpc: RpcConfig = field(default_factory=RpcConfig)
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
+    rotation: RotationConfig = field(default_factory=RotationConfig)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Config:

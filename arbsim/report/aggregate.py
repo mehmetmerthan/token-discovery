@@ -113,6 +113,8 @@ class RouteSummary:
     conditional_drift_samples: int = 0
     followup_observations: int = 0
     typical_closing_bps: float = 0.0
+    rotations_refused: int = 0
+    travel_cost_usd: float = 0.0
     costs: CostLedger = field(default_factory=CostLedger)
 
     @property
@@ -247,6 +249,8 @@ class RouteSummary:
             "conditional_drift_samples": self.conditional_drift_samples,
             "followup_observations": self.followup_observations,
             "typical_closing_bps": round(self.typical_closing_bps, 3),
+            "rotations_refused": self.rotations_refused,
+            "travel_cost_usd": round(self.travel_cost_usd, 4),
             "costs": self.costs.as_dict(),
         }
 
@@ -620,6 +624,8 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.conditional_drift_samples = bot.drift.conditional_count
     summary.followup_observations = bot.stats.followup_observations
     summary.typical_closing_bps = bot.drift.typical_closing_bps()
+    summary.rotations_refused = bot.stats.rotations_refused
+    summary.travel_cost_usd = bot.stats.travel_cost_usd
     summary.costs = bot.ledger
 
     nominal = config.capital.resolved_max_trade_usd()
