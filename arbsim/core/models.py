@@ -66,6 +66,17 @@ class CexSymbol:
     best_bid: float = 0.0
     best_ask: float = 0.0
     volume_24h_usd: float = 0.0
+    maker_fee: float = 0.0
+    """This market's own maker fee before discounts, as a fraction.
+
+    KuCoin publishes it per symbol in the ticker feed as a base rate times a
+    class coefficient (1, 2 or 3): 0.1%, 0.2% or 0.3%. 213 of 833 USDT
+    markets are class 3 and 239 class 2, so one flat schedule undercharged
+    more than half the universe by two to three times. Zero means the feed
+    did not say and the configured schedule applies; ``fee_source`` records
+    which."""
+    taker_fee: float = 0.0
+    fee_source: str = "assumed"
 
     @property
     def mid_price(self) -> float:
@@ -311,6 +322,52 @@ class Route:
     failed at the smallest size the engine can send, or could not be quoted
     at all -- either way it must not be sized against.
     """
+    cex_maker_fee: float = 0.0
+    """The token market's fees before discounts, as the venue publishes them.
+
+    Zero means unknown, and the configured schedule stands in. AKE-USDT is a
+    class-3 market: 0.3% a side, 24 bps after the KCS discount, against the
+    8 bps the flat schedule assumed. The bridge market of a triangular route
+    has its own class, usually 1.
+    """
+    cex_taker_fee: float = 0.0
+    bridge_maker_fee: float = 0.0
+    bridge_taker_fee: float = 0.0
+    cex_fee_source: str = "assumed"
+    """``venue`` when every CEX leg's fee came from the exchange."""
+
+    def adopt_cex_fees(
+        self,
+        token_fees: tuple[float, float] | None,
+        bridge_fees: tuple[float, float] | None,
+    ) -> bool:
+        """Take the fees the venue publishes; return whether anything changed.
+
+        The source is ``venue`` only when every leg the route trades on the
+        exchange has a published fee: the token market, and the bridge market
+        too on a triangular route. A half-known schedule is still a guess.
+        """
+        before = (
+            self.cex_maker_fee,
+            self.cex_taker_fee,
+            self.bridge_maker_fee,
+            self.bridge_taker_fee,
+        )
+        if token_fees is not None:
+            self.cex_maker_fee, self.cex_taker_fee = token_fees
+        if bridge_fees is not None:
+            self.bridge_maker_fee, self.bridge_taker_fee = bridge_fees
+        token_known = self.cex_maker_fee > 0 and self.cex_taker_fee > 0
+        bridge_known = not self.bridge_symbol or (
+            self.bridge_maker_fee > 0 and self.bridge_taker_fee > 0
+        )
+        self.cex_fee_source = "venue" if token_known and bridge_known else "assumed"
+        return before != (
+            self.cex_maker_fee,
+            self.cex_taker_fee,
+            self.bridge_maker_fee,
+            self.bridge_taker_fee,
+        )
 
     @property
     def route_id(self) -> str:
@@ -354,6 +411,11 @@ class Route:
             "withdrawal_fee_token": (
                 self.chain_token.withdrawal_fee if self.chain_token else None
             ),
+            "cex_maker_fee_bps": round(self.cex_maker_fee * 10_000, 2),
+            "cex_taker_fee_bps": round(self.cex_taker_fee * 10_000, 2),
+            "bridge_taker_fee_bps": round(self.bridge_taker_fee * 10_000, 2),
+            "cex_fee_source": self.cex_fee_source,
+            "max_notional_usd": self.max_notional_usd,
             "notes": list(self.notes),
             "pool": self.pool.as_dict(),
         }

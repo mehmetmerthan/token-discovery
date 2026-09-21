@@ -393,7 +393,8 @@ class RouteBot:
                 if not probe.is_empty:
                     cex_slippage = abs(probe.slippage)
         breakeven = breakeven_spread_bps(
-            self.route, self.config, notional, dex_slippage, cex_slippage
+            self.route, self.config, notional, dex_slippage, cex_slippage,
+            style="maker",
         )
         # Implausible readings are excluded here exactly as they are excluded
         # from trading, so a bad snapshot cannot certify a route it was never
@@ -816,8 +817,15 @@ class RouteBot:
                 probe = book.sell_base(token_quantity)
                 if not probe.is_empty:
                     cex_slippage = abs(probe.slippage)
+        # A resting quote's token leg is a limit order; a candidate quote is
+        # priced as the taker cycle it becomes if it turns out marketable.
         return choose_spread_bps(
-            self.route, self.config, notional, dex_slippage, cex_slippage
+            self.route,
+            self.config,
+            notional,
+            dex_slippage,
+            cex_slippage,
+            style="maker" if worst_case else "taker",
         )
 
     def _apply_autorebalance(self, spread: float, rebalance) -> tuple[float, float]:

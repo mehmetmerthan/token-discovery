@@ -171,6 +171,8 @@ def apply_tickers(
         if ticker is None:
             updated[symbol] = meta
             continue
+        fees = fees_from_ticker(ticker)
+        maker_fee, taker_fee = fees if fees is not None else (0.0, 0.0)
         updated[symbol] = CexSymbol(
             symbol=meta.symbol,
             base=meta.base,
@@ -184,8 +186,34 @@ def apply_tickers(
             best_bid=_to_float(ticker.get("buy")),
             best_ask=_to_float(ticker.get("sell")),
             volume_24h_usd=_to_float(ticker.get("volValue")),
+            maker_fee=maker_fee,
+            taker_fee=taker_fee,
+            fee_source="venue" if fees is not None else "assumed",
         )
     return updated
+
+
+def fees_from_ticker(ticker: dict) -> tuple[float, float] | None:
+    """The market's ``(maker, taker)`` fee as fractions, before discounts.
+
+    KuCoin's ticker carries ``makerFeeRate``/``takerFeeRate`` -- the class-A
+    base, 0.001 -- and ``makerCoefficient``/``takerCoefficient``, 1, 2 or 3.
+    The fee charged is their product. Read on 2026-09-21: AKE, HANA, DEUS
+    and RAIN are coefficient 3, COQ and UB coefficient 2, and the flat 0.1%
+    the simulator assumed for all of them was the class-A figure. Every
+    number in a run rests on a leg fee, and this one was published in a
+    response the engine already fetched every six seconds.
+
+    Returns ``None`` when the feed omits the rate, so a missing field reads
+    as "unknown" rather than as "free".
+    """
+    maker_rate = _to_float(ticker.get("makerFeeRate"))
+    taker_rate = _to_float(ticker.get("takerFeeRate"))
+    if maker_rate <= 0 or taker_rate <= 0:
+        return None
+    maker_coefficient = _to_float(ticker.get("makerCoefficient")) or 1.0
+    taker_coefficient = _to_float(ticker.get("takerCoefficient")) or 1.0
+    return maker_rate * maker_coefficient, taker_rate * taker_coefficient
 
 
 def _to_float(value: object) -> float:

@@ -50,6 +50,18 @@ class VenueFees:
     dex_fee: float
     gas_usd: float = 0.0
     stable_conversion_fee: float = 0.0
+    bridge_market_fee: float = 0.0
+    """Taker fee on the bridge market of a triangular route.
+
+    The bridge (ETH-USDT, BNB-USDT) is usually a class-A market while the
+    token market is not, so the two CEX legs of one cycle can carry
+    different fees. Zero means "same as the token market", which keeps the
+    paper's single-schedule example intact.
+    """
+
+    @property
+    def effective_bridge_market_fee(self) -> float:
+        return self.bridge_market_fee if self.bridge_market_fee > 0 else self.cex_market_fee
 
 
 def kucoin_fees(
@@ -132,21 +144,27 @@ def two_point_trade_cost(
     dex_slippage: float,
     cex_slippage: float = 0.0,
     include_stable_conversion: bool = False,
+    style: str = "maker",
 ) -> TradeCost:
-    """Eq. (6): one CEX limit order plus one DEX swap.
+    """Eq. (6): one CEX order plus one DEX swap.
 
-    ``cex_slippage`` defaults to zero because a limit order executes at a
-    fixed price.  It is exposed for the taker-side variant of the scan, where
-    both legs cross the spread and the CEX leg therefore does pay slippage.
+    ``style`` says how the single CEX leg executes. The paper's cycle rests a
+    limit order (``maker``): no taker fee, no slippage, which is why Eq. (6)
+    omits ``s_CEX``. A cycle that crosses the spread instead (``taker``) pays
+    the market fee and whatever slippage the book charges, and does not pay
+    the limit fee -- there is only one CEX leg, so charging both, as the old
+    "taker-side variant" did whenever slippage was passed, counted a fee
+    nobody would be billed.
 
     ``include_stable_conversion`` covers the case the paper flags in its SEI
     deployment: the DEX pair is quoted in USDC while the CEX pair is quoted
     in USDT, so an extra stablecoin conversion is required at the CEX.
     """
+    taker = style == "taker"
     return TradeCost(
         strategy="two_point",
-        cex_limit_fee_bps=to_bps(fees.cex_limit_fee),
-        cex_market_fee_bps=to_bps(fees.cex_market_fee) if cex_slippage else 0.0,
+        cex_limit_fee_bps=0.0 if taker else to_bps(fees.cex_limit_fee),
+        cex_market_fee_bps=to_bps(fees.cex_market_fee) if taker else 0.0,
         dex_fee_bps=to_bps(fees.dex_fee),
         cex_slippage_bps=to_bps(cex_slippage),
         dex_slippage_bps=to_bps(dex_slippage),
@@ -162,6 +180,7 @@ def triangular_trade_cost(
     dex_slippage: float,
     cex_slippage: float,
     include_stable_conversion: bool = False,
+    style: str = "maker",
 ) -> TradeCost:
     """Eq. (7): CEX limit order + CEX market order + DEX swap.
 
@@ -169,11 +188,20 @@ def triangular_trade_cost(
     no direct CEX listing (the paper's DFI-SOL case, mimicked with DFI-USDT
     and SOL-USDT).  It costs an additional taker fee and, unlike a limit
     order, is exposed to order book slippage.
+
+    The bridge leg is always a market order and pays the bridge market's own
+    fee. The token leg is a limit order in the paper's design (``maker``) or
+    a market order when the cycle crosses an open gap (``taker``); either way
+    it pays that market's own fee, which on KuCoin depends on the token's
+    class and is usually not the bridge's.
     """
+    taker = style == "taker"
+    token_leg_bps = to_bps(fees.cex_market_fee if taker else fees.cex_limit_fee)
+    bridge_leg_bps = to_bps(fees.effective_bridge_market_fee)
     return TradeCost(
         strategy="triangular",
-        cex_limit_fee_bps=to_bps(fees.cex_limit_fee),
-        cex_market_fee_bps=to_bps(fees.cex_market_fee),
+        cex_limit_fee_bps=0.0 if taker else token_leg_bps,
+        cex_market_fee_bps=bridge_leg_bps + (token_leg_bps if taker else 0.0),
         dex_fee_bps=to_bps(fees.dex_fee),
         cex_slippage_bps=to_bps(cex_slippage),
         dex_slippage_bps=to_bps(dex_slippage),

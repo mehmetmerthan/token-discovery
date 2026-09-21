@@ -151,13 +151,24 @@ def execute_taker_cycle(
         return trip.abort("market data unusable")
 
     if direction is Direction.BUY_DEX_SELL_CEX:
-        token_quantity = _buy_token_on_dex_for_notional(
+        token_quantity, quote_spent = _buy_token_on_dex_for_notional(
             view, trip, notional_usd, config
         )
         if token_quantity <= 0:
             return trip.abort("dex leg produced nothing")
         if not _sell_token_on_cex(view, trip, token_quantity, config):
             return trip.abort("insufficient cex bid depth")
+        if view.is_triangular:
+            # Eq. (40)-(43): the bridge spent on chain is bought back at the
+            # CEX with the settlement funds the token sale produced. Until
+            # this leg existed every buy-DEX-sell-CEX triangular cycle
+            # closed short of bridge and long of USDT, and was booked one
+            # exchange leg cheaper than the balanced cycle -- 8 bps of fee
+            # where the opposite direction paid 16, on 300 of the 682
+            # trades in the 16.8-hour run.
+            _buy_bridge_on_cex(view, trip, quote_spent, config)
+            if trip.aborted:
+                return trip
     else:
         token_quantity = _buy_token_on_cex(view, trip, notional_usd, config)
         if token_quantity <= 0:
@@ -277,13 +288,21 @@ def _buy_token_on_dex(
 
 def _buy_token_on_dex_for_notional(
     view: MarketView, trip: RoundTrip, notional_usd: float, config: Config
-) -> float:
-    """Spend ``notional_usd`` of the quote asset on the token; return tokens."""
+) -> tuple[float, float]:
+    """Spend ``notional_usd`` of the quote asset on the token.
+
+    Returns ``(tokens received, quote spent)``.  On a two-point route the
+    quote is a stablecoin and its spend is booked here.  On a triangular
+    route the quote is the bridge asset, and what it costs in USD is decided
+    by the CEX leg that buys it back (Eq. 40-43), so only gas is booked
+    here; valuing the bridge at the ticker mid *and* charging the repurchase
+    would count it twice.
+    """
     route = view.route
     fees = venue_fees(route, config)
     quote_price = view.quote_asset_price_usd
     if quote_price <= 0:
-        return 0.0
+        return 0.0, 0.0
 
     quote_in = notional_usd / quote_price
     token_out = amount_out(view.pool, quote_in, Side.BUY_BASE)
@@ -301,6 +320,18 @@ def _buy_token_on_dex_for_notional(
     if conversion_usd:
         trip.ledger.cex_fees_usd += conversion_usd
 
+    if view.is_triangular:
+        trip.spend(fees.gas_usd + conversion_usd, "gas", chain=route.pool.chain_id)
+        trip.legs.append(
+            {
+                "leg": "dex_buy_token",
+                "bridge_in": quote_in,
+                "token_out": token_out,
+                "slippage_bps": round(slippage * 10_000, 3),
+            }
+        )
+        return token_out, quote_in
+
     trip.spend(
         notional_usd + fees.gas_usd + conversion_usd,
         "dex_buy_token",
@@ -308,7 +339,7 @@ def _buy_token_on_dex_for_notional(
         token_out=token_out,
         slippage_bps=round(slippage * 10_000, 3),
     )
-    return token_out
+    return token_out, quote_in
 
 
 def _sell_token_on_cex(
@@ -367,7 +398,7 @@ def _sell_bridge_on_cex(
         trip.abort("insufficient bridge bid depth")
         return
 
-    fee_usd = fill.quote_amount * fees.cex_market_fee
+    fee_usd = fill.quote_amount * fees.effective_bridge_market_fee
     trip.ledger.cex_fees_usd += fee_usd
     trip.ledger.cex_slippage_usd += fill.quote_amount * fill.slippage
     trip.receive(
@@ -390,7 +421,7 @@ def _buy_bridge_on_cex(
         trip.abort("insufficient bridge ask depth")
         return
 
-    fee_usd = fill.quote_amount * fees.cex_market_fee
+    fee_usd = fill.quote_amount * fees.effective_bridge_market_fee
     trip.ledger.cex_fees_usd += fee_usd
     trip.ledger.cex_slippage_usd += fill.quote_amount * fill.slippage
     trip.spend(

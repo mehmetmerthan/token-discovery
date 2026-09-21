@@ -314,15 +314,20 @@ def _trade_table(tokens: list[TokenSummary], duration_hours: float) -> str:
 
 
 def _cost_table(tokens: list[TokenSummary], config) -> str:
-    from ..core.costs import kucoin_fees, to_bps
+    from ..core.costs import to_bps
+    from ..sim.quoting import venue_fees
 
-    maker, taker = kucoin_fees(
-        config.fees.cex_maker_fee,
-        config.fees.cex_taker_fee,
-        kcs_discount=config.fees.kcs_discount,
-        holds_kcs=config.fees.holds_kcs,
-    )
-    cex_fee_label = f"{to_bps(maker):.0f}/{to_bps(taker):.0f}bp"
+    def cex_fee_label(route) -> str:
+        # The token market's own fee after the KCS discount, then the
+        # bridge market's where the route has one. A star marks a fee the
+        # venue published rather than one assumed from the flat schedule,
+        # the same convention as the DEX column: the flat 8 bps was the
+        # class-A figure and AKE is class C.
+        fees = venue_fees(route, config)
+        label = f"{to_bps(fees.cex_market_fee):.0f}bp"
+        if route.bridge_symbol:
+            label += f"+{to_bps(fees.effective_bridge_market_fee):.0f}"
+        return label + ("*" if route.cex_fee_source == "venue" else "")
 
     headers = [
         "TOKEN",
@@ -353,7 +358,7 @@ def _cost_table(tokens: list[TokenSummary], config) -> str:
                 # a guess was wrong by 75 bps on two routes that traded.
                 f"{route.pool.fee * 10_000:.0f}bp"
                 + ("*" if route.pool.fee_source == "declared" else ""),
-                cex_fee_label,
+                cex_fee_label(route),
                 f"{route.gas_usd:.3f}",
                 f"{_dex_slippage_bps(best):.1f}bp",
                 f"{best.breakeven_bps:.1f}bp",
@@ -552,7 +557,10 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
         "turnover",
         "reserve_source",
         "fee_bps",
+        "cex_taker_fee_bps",
+        "cex_fee_source",
         "gas_usd",
+        "max_notional_usd",
         "trades",
         "profit_usd",
         "breakeven_bps",
@@ -567,22 +575,29 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
         writer.writeheader()
         for token in summary.ranked():
             for route_summary in token.routes:
-                pool = route_summary.route.pool
+                route = route_summary.route
+                pool = route.pool
                 writer.writerow(
                     {
                         "token": token.token,
-                        "strategy": route_summary.route.strategy.value,
+                        "strategy": route.strategy.value,
                         "chain": pool.chain_id,
                         "dex": pool.dex_id,
                         "pair": f"{pool.base_symbol}/{pool.quote_symbol}",
-                        "cex_symbol": route_summary.route.cex_symbol,
-                        "bridge_symbol": route_summary.route.bridge_symbol,
+                        "cex_symbol": route.cex_symbol,
+                        "bridge_symbol": route.bridge_symbol,
                         "pool_liquidity_usd": round(pool.liquidity_usd, 2),
                         "pool_volume_24h_usd": round(pool.volume_24h_usd, 2),
                         "turnover": round(pool.turnover, 4),
                         "reserve_source": pool.reserve_source,
                         "fee_bps": round(pool.fee * 10_000, 2),
-                        "gas_usd": route_summary.route.gas_usd,
+                        "cex_taker_fee_bps": round(route.cex_taker_fee * 10_000, 2),
+                        "cex_fee_source": route.cex_fee_source,
+                        "gas_usd": route.gas_usd,
+                        "max_notional_usd": (
+                            "" if route.max_notional_usd is None
+                            else round(route.max_notional_usd, 2)
+                        ),
                         "trades": route_summary.trades,
                         "profit_usd": round(route_summary.profit_usd, 4),
                         "breakeven_bps": round(route_summary.breakeven_bps, 2),

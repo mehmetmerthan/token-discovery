@@ -30,7 +30,7 @@ from ..config import Config
 from ..core.models import DexPool, Route, Strategy
 from ..exchanges.dexscreener import DexScreenerClient
 from ..exchanges.evm_rpc import EvmRpcClient
-from ..exchanges.kucoin import KuCoinClient
+from ..exchanges.kucoin import KuCoinClient, fees_from_ticker
 from .bot import RouteBot, TradeRecord
 
 logger = logging.getLogger(__name__)
@@ -194,6 +194,33 @@ class SimulationEngine:
 
         return result
 
+    def _refresh_cex_fees(self, tickers: dict[str, dict]) -> None:
+        """Adopt the fee the venue publishes this tick.
+
+        The class coefficient rides in every ticker, so a reclassification
+        or a fee promotion mid-run is priced from the cycle it happens rather
+        than from the next discovery. Discovery set the same fields, so this
+        is a no-op until something changes -- and a change is logged, since a
+        route whose cost moved is a different route.
+        """
+        for route in self.routes.values():
+            token_fees = fees_from_ticker(tickers.get(route.cex_symbol) or {})
+            bridge_fees = (
+                fees_from_ticker(tickers.get(route.bridge_symbol) or {})
+                if route.bridge_symbol
+                else None
+            )
+            before = (route.cex_taker_fee, route.bridge_taker_fee)
+            if route.adopt_cex_fees(token_fees, bridge_fees):
+                logger.info(
+                    "%s: CEX taker fee %.2f -> %.2f bps (bridge %.2f -> %.2f)",
+                    route.route_id,
+                    before[0] * 10_000,
+                    route.cex_taker_fee * 10_000,
+                    before[1] * 10_000,
+                    route.bridge_taker_fee * 10_000,
+                )
+
     async def _confirm_on_chain(self, route_ids: list[str]) -> dict[str, "DexPool"]:
         """Re-price the flagged routes from the chain before anything trades.
 
@@ -284,6 +311,7 @@ class SimulationEngine:
         )
 
         bridge_prices = _bridge_prices(tickers)
+        self._refresh_cex_fees(tickers)
         signals = []
         for route_id, bot in self.bots.items():
             route = self.routes[route_id]

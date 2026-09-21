@@ -632,7 +632,12 @@ def _route_breakeven(bot: RouteBot, config: Config, notional: float) -> float:
         if not probe.is_empty:
             cex_slippage = abs(probe.slippage)
     return breakeven_spread_bps(
-        bot.route, config, notional, dex_slippage, cex_slippage
+        bot.route,
+        config,
+        notional,
+        dex_slippage,
+        cex_slippage,
+        style="taker" if config.strategy.taker_only else "maker",
     )
 
 

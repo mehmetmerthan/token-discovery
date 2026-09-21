@@ -55,19 +55,39 @@ class Quote:
 
 
 def venue_fees(route: Route, config: Config) -> VenueFees:
-    """Assemble the fee schedule that applies to one route."""
+    """Assemble the fee schedule that applies to one route.
+
+    The CEX fees are the ones the venue publishes for this route's markets
+    (``Route.cex_*_fee``, read from the ticker feed) with the KCS discount
+    applied on top; the configured schedule is only the fallback for a market
+    the feed said nothing about. The flat schedule was the class-A figure,
+    and the tokens this scanner selects are mostly class B and C.
+    """
+    schedule = config.fees
+    maker_rate = route.cex_maker_fee if route.cex_maker_fee > 0 else schedule.cex_maker_fee
+    taker_rate = route.cex_taker_fee if route.cex_taker_fee > 0 else schedule.cex_taker_fee
+    bridge_rate = (
+        route.bridge_taker_fee if route.bridge_taker_fee > 0 else schedule.cex_taker_fee
+    )
     maker, taker = kucoin_fees(
-        config.fees.cex_maker_fee,
-        config.fees.cex_taker_fee,
-        kcs_discount=config.fees.kcs_discount,
-        holds_kcs=config.fees.holds_kcs,
+        maker_rate,
+        taker_rate,
+        kcs_discount=schedule.kcs_discount,
+        holds_kcs=schedule.holds_kcs,
+    )
+    _, bridge = kucoin_fees(
+        bridge_rate,
+        bridge_rate,
+        kcs_discount=schedule.kcs_discount,
+        holds_kcs=schedule.holds_kcs,
     )
     return VenueFees(
         cex_limit_fee=maker,
         cex_market_fee=taker,
         dex_fee=route.pool.fee,
         gas_usd=route.gas_usd,
-        stable_conversion_fee=config.fees.stable_conversion_fee,
+        stable_conversion_fee=schedule.stable_conversion_fee,
+        bridge_market_fee=bridge,
     )
 
 
@@ -77,11 +97,16 @@ def breakeven_spread_bps(
     notional_usd: float,
     dex_slippage: float,
     cex_slippage: float,
+    style: str = "taker",
 ) -> float:
     """Spread at which a cycle of ``notional_usd`` exactly covers its costs.
 
     Includes gas amortised over the notional, which is what makes small
     trades on expensive chains structurally unviable regardless of spread.
+
+    ``style`` is how the token leg executes at the CEX: ``taker`` for a
+    cycle that crosses an open gap, which is what this engine sends, and
+    ``maker`` for a resting quote.
     """
     fees = venue_fees(route, config)
     if route.strategy is Strategy.TWO_POINT:
@@ -90,6 +115,7 @@ def breakeven_spread_bps(
             dex_slippage=dex_slippage,
             cex_slippage=cex_slippage,
             include_stable_conversion=route.needs_stable_conversion,
+            style=style,
         )
     else:
         cost = triangular_trade_cost(
@@ -97,6 +123,7 @@ def breakeven_spread_bps(
             dex_slippage=dex_slippage,
             cex_slippage=cex_slippage,
             include_stable_conversion=route.needs_stable_conversion,
+            style=style,
         )
     return cost.breakeven_spread_bps(notional_usd)
 
@@ -107,6 +134,7 @@ def choose_spread_bps(
     notional_usd: float,
     dex_slippage: float,
     cex_slippage: float,
+    style: str = "taker",
 ) -> float:
     """Pick ``rho`` for a route.
 
@@ -122,7 +150,7 @@ def choose_spread_bps(
     if not strategy.auto_spread:
         return strategy.spread_bps
     breakeven = breakeven_spread_bps(
-        route, config, notional_usd, dex_slippage, cex_slippage
+        route, config, notional_usd, dex_slippage, cex_slippage, style=style
     )
     spread = breakeven + strategy.target_margin_bps
     return max(strategy.min_spread_bps, min(strategy.max_spread_bps, spread))

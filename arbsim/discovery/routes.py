@@ -57,20 +57,20 @@ def build_routes(
             if not strategy_config.enable_two_point:
                 reject("two_point_disabled")
                 continue
-            routes.append(
-                Route(
-                    token_symbol=candidate.symbol,
-                    strategy=Strategy.TWO_POINT,
-                    pool=pool,
-                    cex_symbol=candidate.cex_symbol,
-                    bridge_symbol="",
-                    needs_stable_conversion=quote_symbol != QUOTE_CURRENCY,
-                    chain_token=chain_token,
-                    gas_usd=gas_usd,
-                    cex_volume_24h_usd=candidate.market.volume_24h_usd,
-                    notes=_notes(pool, quote_symbol),
-                )
+            route = Route(
+                token_symbol=candidate.symbol,
+                strategy=Strategy.TWO_POINT,
+                pool=pool,
+                cex_symbol=candidate.cex_symbol,
+                bridge_symbol="",
+                needs_stable_conversion=quote_symbol != QUOTE_CURRENCY,
+                chain_token=chain_token,
+                gas_usd=gas_usd,
+                cex_volume_24h_usd=candidate.market.volume_24h_usd,
+                notes=_notes(pool, quote_symbol),
             )
+            route.adopt_cex_fees(_market_fees(candidate.market), None)
+            routes.append(route)
             continue
 
         if not strategy_config.enable_triangular:
@@ -85,22 +85,31 @@ def build_routes(
             reject("bridge_no_price")
             continue
 
-        routes.append(
-            Route(
-                token_symbol=candidate.symbol,
-                strategy=Strategy.TRIANGULAR,
-                pool=pool,
-                cex_symbol=candidate.cex_symbol,
-                bridge_symbol=bridge_market.symbol,
-                needs_stable_conversion=False,
-                chain_token=chain_token,
-                gas_usd=gas_usd,
-                cex_volume_24h_usd=candidate.market.volume_24h_usd,
-                notes=_notes(pool, quote_symbol),
-            )
+        route = Route(
+            token_symbol=candidate.symbol,
+            strategy=Strategy.TRIANGULAR,
+            pool=pool,
+            cex_symbol=candidate.cex_symbol,
+            bridge_symbol=bridge_market.symbol,
+            needs_stable_conversion=False,
+            chain_token=chain_token,
+            gas_usd=gas_usd,
+            cex_volume_24h_usd=candidate.market.volume_24h_usd,
+            notes=_notes(pool, quote_symbol),
         )
+        route.adopt_cex_fees(
+            _market_fees(candidate.market), _market_fees(bridge_market)
+        )
+        routes.append(route)
 
     return routes, counts
+
+
+def _market_fees(market: CexSymbol) -> tuple[float, float] | None:
+    """The fees a market published, or None when the feed said nothing."""
+    if market.maker_fee > 0 and market.taker_fee > 0:
+        return market.maker_fee, market.taker_fee
+    return None
 
 
 def _bridge_market(
