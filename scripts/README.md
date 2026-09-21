@@ -169,3 +169,27 @@ matters.
 
 What it cannot measure is competition: whether *we* win the race for a gap
 others can also see is only answerable by participating.
+
+## measure_taker_reality.py / analyse_taker_reality.py
+
+The audit's three market claims, checked at one-second resolution: that an
+open gap tends to close while a transaction is in flight (the conditional
+drift model), that the resting order a fill consumed is often still there
+on the next cycle (the book memory), and that the level-2 sequence number
+is a usable "nothing happened" signal.
+
+```
+python -m scripts.measure_taker_reality --tokens AKE,COQ,UB,HANA,DEUS,RAIN,BR --duration 10800
+python -m scripts.analyse_taker_reality out/taker_reality.jsonl
+```
+
+Every second, per route: the pool's chain price, the full level-2 book
+with its sequence number, and the engine's own taker condition evaluated
+exactly as the bot does it -- the market's class fee from the ticker,
+break-even plus margin, marketability against the depth -- and, when it is
+met, the levels a fill at the engine's size would consume. The analysis
+prints, per route and never pooled: the pool's move toward closing 2, 4, 6
+and 15 s after the condition was met; the share of consumed levels still
+present 6 and 12 s later; how often the sequence was unchanged across 6 s;
+and the opportunity rate sampled every second against every sixth. Run it
+during the active window (09:00-12:00 UTC); gaps are rare outside it.

@@ -206,8 +206,11 @@ c_trade(triangular) = f_CEXlimit + f_CEXmarket + f_DEX + s_CEX + s_DEX  Eq. (7)
 C_travel = F_withdrawal + F_wrapping                                    Eq. (9)
 ```
 
-CEX fees use KuCoin's schedule with the 20% KCS discount (10/10 bps → 8/8 bps);
-DEX fees come from a per-protocol table; CEX slippage walks the real level-2
+CEX fees are the market's own: KuCoin publishes a class coefficient per
+symbol in its ticker feed (0.1%, 0.2% or 0.3% a side), read every tick, with
+the 20% KCS discount applied on top; the bridge market of a triangular route
+carries its own class. DEX fees are read from the pool where it declares one
+and from a per-protocol table otherwise; CEX slippage walks the real level-2
 book (Eq. 4–5); DEX slippage uses the exact constant-product impact; gas is a
 per-chain fixed cost; withdrawal fees are KuCoin's published per-token figures.
 
@@ -297,7 +300,7 @@ about fixed costs, made to scale with the capital base.
 ## Testing
 
 ```bash
-python -m pytest              # 520 tests
+python -m pytest              # 1,098 tests
 python -m arbsim selftest     # replicate the paper's published figures
 ```
 
@@ -331,6 +334,19 @@ python -m scripts.analyse_feed_lag --input out/measure/feed_lag.jsonl
 No keys, no accounts, no money — public RPC only.
 
 ## What the runs found
+
+**Every figure in this section predates the audit of 2026-09-21
+(`docs/audit-2026-09-21.md`) and is inflated.** The audit found four ways
+the simulator booked money the venues would not have paid: it charged
+every KuCoin market the class-A fee when most traded symbols are class B
+or C (16–24 bps a leg, not 8); a triangular cycle that bought on the DEX
+never bought the bridge asset back; the same resting KuCoin order was
+consumed again on the next polling cycle; and in-flight drift was a coin
+flip although open gaps close. All four are fixed on `main`, with the
+per-mechanism effect printed in every report's REALISM ADJUSTMENTS table.
+No run on the fixed build has finished yet; see `CLAUDE.md` for the runs
+that decide. The paragraphs below are kept for what they say about maker
+versus taker execution, which the audit did not overturn.
 
 Four measured datasets, all EVM-only on \$1,000 of capital. The conclusion is
 consistent across every one of them.
@@ -400,10 +416,25 @@ silently — each is visible in the output.
 - **Transfer-tax detection is a screen, not a proof.** It probes public fee
   getters; a tax can be implemented without exposing one. The demonstrated-edge
   gate and the never-closing-gap flag are the backstops.
-- **Simulation only.** No orders are placed, no credentials are used, and there
-  is no code path that could place one. Going live would need signed
-  transactions, a node, inventory management across venues, and withdrawal
-  handling — none of which exists here.
+- **The engine now carries its own footprint forward.** Fills are removed
+  from the next order-book snapshot for two minutes or until the level
+  leaves the book (`execution.model_book_memory`); a snapshot whose venue
+  sequence has not moved since our fill is refused; our own swap's price
+  impact is applied to the next cycle where it makes the price worse
+  (`execution.model_own_impact`); in-flight drift is drawn from the
+  route's own follow-up chain reads once it has enough, and favourable
+  drift is capped at the widest gap the route has observed. Each is a
+  stated assumption with a counter in the report, and each can be switched
+  off only to make the simulator more optimistic.
+- **Inventory moves slowly.** Withdrawals and deposits in both directions,
+  for the token and the quote asset, at KuCoin's published fee and
+  minimum, with per-chain delays that are assumed rather than measured
+  (`rotation` in `config.yaml`; `--no-rotation` for comparison). Their
+  cost comes out of profit.
+- **Simulation only.** No orders are placed, no credentials are used, and
+  nothing in the repository arms the live code in `arbsim/live/`. Going
+  live would need a node, keys supplied by the operator, and the user's
+  explicit authorisation.
 
 ---
 
@@ -418,7 +449,8 @@ arbsim/
   report/      aggregate.py  render.py
   config.py  cli.py  selftest.py
 scripts/       research tooling — reads arbsim, never imported by it
-tests/         520 tests
+tests/         1,098 tests
+docs/          the independent audit of 2026-09-21
 ```
 
 `core/` is pure and offline — every equation lives there and is tested in
