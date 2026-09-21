@@ -10,8 +10,11 @@ Finance** 188, 107721 — conservation functions, slippage, the cost stack, the
 profit function, and the six-step bot design are implemented as specified and
 are replicated numerically against the paper's own worked example.
 
-**This is a simulator. It places no orders, moves no funds, and uses no API
-credentials.** Every endpoint it touches is public market data.
+**This is a simulator. It places no orders and moves no funds.** The
+simulator and every measurement script use public market data only.
+`arbsim/live/` contains execution code (signing, swaps, CEX orders) that is
+**unarmed**: it refuses to transmit unless explicitly armed, and nothing in
+the repository arms it. See `CLAUDE.md` for the current state and open issues.
 
 ---
 
