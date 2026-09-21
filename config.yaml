@@ -232,6 +232,11 @@ rotation:
   enabled: true
   # Share of the route's capital moved per rotation.
   rotation_fraction: 0.25
+  # A bucket must stay low this long before a transfer is paid for: the
+  # opposite gap refills it for nothing when it comes. The first smoke run
+  # on the fixed build paid a $2.06 withdrawal fee to refill a bucket that
+  # one $1.56 trade had emptied.
+  patience_seconds: 600.0
   # Per-chain overrides in seconds; the built-in table in
   # arbsim/sim/portfolio.py holds the defaults (assumed, not measured).
   withdrawal_delay_seconds: {}

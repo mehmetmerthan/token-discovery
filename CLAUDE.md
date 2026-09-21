@@ -99,7 +99,10 @@ ceiling; drift = the route's own conditional follow-ups, square-root
 scaled from the 6 s cadence to the chain latency table; no sandwich
 (impact ≤ 0.5%); book memory 120 s (the report counts levels gone /
 refilled / expired so the window can be judged); rotation delays
-(withdrawal 600–900 s, deposit 120–900 s per chain, assumed); token
+(withdrawal 600–900 s, deposit 120–900 s per chain, assumed) and a
+600 s wait before paying for a transfer, since one $250 trade empties a
+$250 bucket and the first smoke run paid a $2.06 fee to refill what a
+$1.56 trade had emptied; token
 inventory held unhedged, price risk excluded; no venue outages or
 suspended transfers mid-run; per-route independent capital, so the report
 total is over N × $1,000, not $1,000.

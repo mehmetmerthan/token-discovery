@@ -242,6 +242,8 @@ class RouteBot:
         """Whether the last screen saw a gap wide enough to look at."""
         self.gap_direction: int = 0
         """Which way the pool would move to close it: +1 up, -1 down."""
+        self._low_since: dict[str, float] = {}
+        """When each inventory bucket was first seen below its low mark."""
 
     # -- data-quality guards ------------------------------------------------
 
@@ -1603,9 +1605,12 @@ class RouteBot:
         the first happened, instantly, so a route that kept buying at the
         exchange ran out of settlement funds and simply stopped.
 
-        A bucket is refilled when it is below its low mark, nothing is
-        already on its way there, and the source can spare the amount
-        without falling below its own mark.  Fees and gas are paid out of
+        A bucket is refilled when it has been below its low mark for the
+        configured patience, nothing is already on its way there, and the
+        source can spare the amount without falling below its own mark.
+        The patience exists because the opposite gap refills a bucket for
+        nothing when it comes, and a withdrawal fee can exceed the profit of
+        the trade that emptied the bucket.  Fees and gas are paid out of
         profit (Eq. 9), which the report shows as travel cost.
         """
         inventory = self.inventory
@@ -1627,6 +1632,10 @@ class RouteBot:
         )
         for source, destination, price in moves:
             if getattr(inventory, destination) >= low_mark:
+                self._low_since.pop(destination, None)
+                continue
+            since = self._low_since.setdefault(destination, now)
+            if now - since < rotation.patience_seconds:
                 continue
             if inventory.pending_usd(destination) > 0:
                 continue

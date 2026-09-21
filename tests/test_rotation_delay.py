@@ -20,9 +20,10 @@ from arbsim.sim.portfolio import Inventory, rotate, rotate_liquidity
 from .factories import make_chain_token, make_route
 
 
-def _config(enabled: bool = True) -> Config:
+def _config(enabled: bool = True, patience: float = 0.0) -> Config:
     config = Config()
     config.rotation.enabled = enabled
+    config.rotation.patience_seconds = patience
     config.rotation.withdrawal_delay_seconds = {"base": 600.0}
     config.rotation.deposit_delay_seconds = {"base": 120.0}
     return config
@@ -163,10 +164,10 @@ class TestDeposits:
 
 
 class TestTheBotRebalances:
-    def _drained_bot(self, enabled: bool = True) -> RouteBot:
+    def _drained_bot(self, enabled: bool = True, patience: float = 0.0) -> RouteBot:
         route = make_route()
         route.quote_chain_token = _usdc()
-        bot = RouteBot(route, _config(enabled))
+        bot = RouteBot(route, _config(enabled, patience))
         # The AKE shape: asks until the exchange token bucket is empty.
         for _ in range(3):
             bot._spend_inventory(bid=False, notional=100.0)
@@ -212,10 +213,34 @@ class TestTheBotRebalances:
         assert bot.stats.rotations == 0
         assert bot.inventory.in_transit == []
 
+    def test_a_transfer_waits_for_the_opposite_gap_first(self):
+        """A withdrawal fee can exceed the profit that emptied the bucket."""
+        bot = self._drained_bot(patience=600.0)
+        bot._rebalance(now=0.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        assert bot.stats.rotations == 0
+        bot._rebalance(now=599.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        assert bot.stats.rotations == 0
+        bot._rebalance(now=600.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        assert bot.stats.rotations == 2
+
+    def test_a_bucket_that_recovers_resets_its_patience(self):
+        bot = self._drained_bot(patience=600.0)
+        bot._rebalance(now=0.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        # The opposite gap refills both low buckets for nothing.
+        bot._spend_inventory(bid=True, notional=200.0)
+        bot._rebalance(now=300.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        bot._spend_inventory(bid=False, notional=200.0)
+        bot._rebalance(now=700.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        assert bot.stats.rotations == 0
+
+    def test_the_shipped_default_waits_ten_minutes(self):
+        assert Config().rotation.patience_seconds == pytest.approx(600.0)
+        assert Config.load("config.yaml").rotation.patience_seconds == pytest.approx(600.0)
+
     def test_a_refused_transfer_is_counted(self):
         route = make_route()
         route.chain_token = make_chain_token(withdrawal_enabled=False)
-        bot = RouteBot(route, _config())
+        bot = RouteBot(route, _config(patience=0.0))
         for _ in range(3):
             bot._spend_inventory(bid=True, notional=100.0)  # drains dex_token
         bot._rebalance(now=0.0, token_price_usd=2.0, bridge_price_usd=1.0)

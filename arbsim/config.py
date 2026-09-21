@@ -659,6 +659,15 @@ class RotationConfig:
     enabled: bool = True
     rotation_fraction: float = 0.25
     """Share of the route's capital moved per rotation."""
+    patience_seconds: float = 600.0
+    """How long a bucket must stay low before a transfer is requested.
+
+    One $250 trade empties a $250 bucket, and the first smoke run on the
+    fixed build then paid a $2.06 withdrawal fee to refill it against a
+    trade that had earned $1.56. The opposite gap refills the bucket for
+    nothing when it comes, so a cost-aware operator waits for it before
+    paying the exchange; this is that wait. Zero restores the eager policy.
+    """
     withdrawal_delay_seconds: dict[str, float] = field(default_factory=dict)
     """Per-chain seconds from requesting a withdrawal to the funds being
     spendable on chain; overrides the built-in table."""
