@@ -108,6 +108,10 @@ class SimulationEngine:
         self.significant_divergences = 0
         self.confirmation_divergences: list[float] = []
         self.unsupported_chain_routes: set[str] = set()
+        self._observe_next: set[str] = set()
+        """Routes confirmed this cycle with an open gap: read again next cycle."""
+        self.followup_confirmations = 0
+        self.max_followups_per_tick = 16
         self.routes = {route.route_id: route for route in routes}
         self.bots = {
             route.route_id: RouteBot(route, config) for route in routes
@@ -221,7 +225,9 @@ class SimulationEngine:
                     route.bridge_taker_fee * 10_000,
                 )
 
-    async def _confirm_on_chain(self, route_ids: list[str]) -> dict[str, "DexPool"]:
+    async def _confirm_on_chain(
+        self, route_ids: list[str], limit: int | None = None
+    ) -> dict[str, "DexPool"]:
         """Re-price the flagged routes from the chain before anything trades.
 
         Returns a pool snapshot per route that could be confirmed.  A route
@@ -238,7 +244,8 @@ class SimulationEngine:
 
         requests: list[tuple[str, str, str, str]] = []
         wanted: list[str] = []
-        limit = self.config.rpc.max_confirmations_per_tick or self.max_book_fetches_per_tick
+        if limit is None:
+            limit = self.config.rpc.max_confirmations_per_tick or self.max_book_fetches_per_tick
         for route_id in route_ids[:limit]:
             pool = self.routes[route_id].pool
             if not self.rpc.supports(pool.chain_id):
@@ -347,6 +354,18 @@ class SimulationEngine:
             if blocked:
                 signals = [item for item in signals if item[1] not in blocked]
         selected = signals[: self.max_book_fetches_per_tick]
+        selected_ids = [route_id for _, route_id, _ in selected]
+
+        # A route whose gap was open on a chain-confirmed price last cycle
+        # is read again this cycle whether or not the screen flags it now.
+        # Otherwise the drift model only ever sees gaps that stayed open
+        # long enough to be flagged twice -- the sample in which closing
+        # looks rare -- and a coin flip stands in for what gaps do next.
+        followups = [
+            route_id
+            for route_id in sorted(self._observe_next)
+            if route_id not in set(selected_ids)
+        ][: self.max_followups_per_tick]
 
         # Tier 2 sharpens *both* venues, not just the exchange. Fetching deep
         # order books while still trusting a feed price that runs ~30s behind
@@ -359,8 +378,26 @@ class SimulationEngine:
             self.kucoin.fetch_orderbooks(
                 sorted(symbols), self.config.runtime.orderbook_depth
             ),
-            self._confirm_on_chain([route_id for _, route_id, _ in selected]),
+            self._confirm_on_chain(
+                selected_ids + followups,
+                limit=(
+                    self.config.rpc.max_confirmations_per_tick
+                    or self.max_book_fetches_per_tick
+                )
+                + len(followups),
+            ),
         )
+
+        for route_id in followups:
+            snapshot = confirmations.get(route_id)
+            if snapshot is None:
+                continue
+            self.followup_confirmations += 1
+            self.routes[route_id].pool = snapshot
+            self.bots[route_id].observe_chain(now, snapshot.to_pool())
+        self._observe_next = {
+            route_id for route_id in confirmations if self.bots[route_id].gap_open
+        }
 
         trades = 0
         profit = 0.0

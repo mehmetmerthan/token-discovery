@@ -1,0 +1,159 @@
+"""Drift in flight is drawn from what the gap did next, not from a coin.
+
+A taker fires only when a gap is open, and a gap that is open is more
+likely to close than to widen while the transaction lands. The engine now
+reads the pool again on the cycle after a route's gap was open, whether or
+not the screen flags it, and the drift model draws from those signed
+follow-ups once it has enough of them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+
+from arbsim.config import Config
+from arbsim.sim.bot import RouteBot
+from arbsim.sim.drift import MIN_SAMPLES, ExecutionDrift
+from arbsim.sim.engine import SimulationEngine
+
+from .factories import make_book, make_pool, make_route
+from .test_chain_confirmation import StubDex, StubRpc, chain_price
+
+
+class TestTheDriftModel:
+    def test_open_gap_followups_build_the_conditional_sample(self):
+        drift = ExecutionDrift(latency_seconds=4.0, seed=1)
+        price = 1.0
+        for index in range(MIN_SAMPLES + 2):
+            drift.observe(6.0 * index, price, gap_open=True, closing_direction=1)
+            price *= 1.001  # the pool climbs toward the CEX bid: closing
+        assert drift.conditional_count == MIN_SAMPLES + 1
+        assert drift.conditional_ready
+        draws = [drift.draw_bps() for _ in range(20)]
+        assert all(draw < 0 for draw in draws)
+        assert drift.conditional_draws == 20
+        assert drift.symmetric_draws == 0
+        assert drift.typical_closing_bps() > 0
+
+    def test_a_widening_gap_is_a_favourable_draw(self):
+        drift = ExecutionDrift(latency_seconds=4.0, seed=1)
+        price = 1.0
+        for index in range(MIN_SAMPLES + 2):
+            drift.observe(6.0 * index, price, gap_open=True, closing_direction=1)
+            price *= 0.999  # the pool falls away from the CEX bid: widening
+        assert all(drift.draw_bps() > 0 for _ in range(10))
+
+    def test_the_direction_sign_is_honoured(self):
+        """CEX ask below the pool: closing means the pool falls."""
+        drift = ExecutionDrift(latency_seconds=4.0, seed=1)
+        price = 1.0
+        for index in range(MIN_SAMPLES + 2):
+            drift.observe(6.0 * index, price, gap_open=True, closing_direction=-1)
+            price *= 0.999
+        assert all(drift.draw_bps() < 0 for _ in range(10))
+
+    def test_without_gap_flags_the_draw_stays_a_coin_flip(self):
+        drift = ExecutionDrift(latency_seconds=4.0, seed=3)
+        price = 1.0
+        for index in range(40):
+            drift.observe(6.0 * index, price)
+            price *= 1.001 if index % 2 else 0.999
+        assert drift.conditional_count == 0
+        draws = [drift.draw_bps() for _ in range(40)]
+        assert any(draw > 0 for draw in draws) and any(draw < 0 for draw in draws)
+        assert drift.symmetric_draws == 40
+
+    def test_a_follow_up_only_closes_the_sample_once(self):
+        drift = ExecutionDrift(latency_seconds=4.0, seed=1)
+        drift.observe(0.0, 1.0, gap_open=True, closing_direction=1)
+        drift.observe(6.0, 1.001)  # closes the sample; gap no longer open
+        drift.observe(12.0, 1.002)  # nothing to close
+        assert drift.conditional_count == 1
+
+    def test_a_late_follow_up_is_dropped(self):
+        drift = ExecutionDrift(latency_seconds=4.0, seed=1)
+        drift.observe(0.0, 1.0, gap_open=True, closing_direction=1)
+        drift.observe(100.0, 1.01)
+        assert drift.conditional_count == 0
+
+    def test_scaling_to_the_latency_window(self):
+        """+8 bps over 4 s is 4 per root-second; at 1 s latency the draw is -4."""
+        drift = ExecutionDrift(latency_seconds=1.0, seed=1)
+        for index in range(MIN_SAMPLES + 1):
+            drift.observe(4.0 * index, 1.0008**index, gap_open=True, closing_direction=1)
+        assert drift.draw_bps() == pytest.approx(-4.0, rel=1e-3)
+
+
+class TestTheBotFeedsIt:
+    def test_the_screen_records_the_gap_and_its_direction(self):
+        bot = RouteBot(make_route(), Config())
+        pool = make_pool(price_native=2.0).to_pool()
+        bot.screen(pool, 2.05, 2.06, 1.0, time.time())  # CEX above the pool
+        assert bot.gap_open and bot.gap_direction == 1
+        bot.screen(pool, 1.94, 1.95, 1.0, time.time())  # CEX below the pool
+        assert bot.gap_open and bot.gap_direction == -1
+        bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+        assert not bot.gap_open
+
+    def test_observe_chain_closes_the_open_sample(self):
+        bot = RouteBot(make_route(), Config())
+        pool = make_pool(price_native=2.0).to_pool()
+        now = time.time()
+        bot.screen(pool, 2.05, 2.06, 1.0, now)
+        bot.observe_chain(now, pool)
+        bot.screen(pool, 1.999, 2.001, 1.0, now + 6.0)
+        bot.observe_chain(now + 6.0, make_pool(price_native=2.01).to_pool())
+        assert bot.drift.conditional_count == 1
+        assert bot.stats.followup_observations == 2
+
+
+class MutableKuCoin:
+    """Tickers the test can change between cycles."""
+
+    def __init__(self, tickers: dict, books: dict) -> None:
+        self.tickers = tickers
+        self._books = books
+
+    async def fetch_tickers(self) -> dict:
+        return dict(self.tickers)
+
+    async def fetch_orderbooks(self, symbols, depth=100) -> dict:
+        return {s: self._books[s] for s in symbols if s in self._books}
+
+
+class TestTheEngineFollowsUp:
+    def test_a_route_flagged_last_cycle_is_read_again(self):
+        config = Config()
+        config.runtime.duration_seconds = 0.35
+        config.runtime.poll_interval_seconds = 0.1
+        pool = make_pool(
+            price_native=2.0, price_usd=2.0, reserve_base=5_000_000.0,
+            chain_id="base", base_address="0xbase", quote_address="0xquote",
+        )
+        pool.pair_address = "0xPOOL"
+        route = make_route(pool=pool)
+        # Cycle 0: the CEX sits 3% above the pool. Later cycles: no gap.
+        kucoin = MutableKuCoin(
+            {"TKN-USDT": {"buy": "2.059", "sell": "2.061"}},
+            {"TKN-USDT": make_book(mid=2.06, size_per_level=50_000.0)},
+        )
+        rpc = StubRpc({"base:0xpool": chain_price("0xPOOL", 2.0)})
+        engine = SimulationEngine(
+            routes=[route], kucoin=kucoin, dexscreener=StubDex(), config=config, rpc=rpc
+        )
+        reads_when_unflagged = []
+
+        def on_tick(report, _):
+            kucoin.tickers = {"TKN-USDT": {"buy": "1.999", "sell": "2.001"}}
+            reads_when_unflagged.append((report.index, report.routes_evaluated, rpc.calls))
+
+        asyncio.run(engine.run(on_tick=on_tick))
+        # After cycle 0 nothing is flagged, yet the pool was read once more.
+        assert engine.followup_confirmations >= 1
+        assert engine.bots[route.route_id].stats.followup_observations >= 1
+        assert engine.bots[route.route_id].drift.conditional_count >= 1
+        later = [evaluated for index, evaluated, _ in reads_when_unflagged if index >= 1]
+        assert later and all(evaluated == 0 for evaluated in later)

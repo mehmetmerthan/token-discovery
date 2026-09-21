@@ -181,6 +181,8 @@ class BotStats:
     """Crossing depth not traded because our own earlier fills had taken it."""
     impacted_trades: int = 0
     """Trades priced against a pool still carrying our own earlier swap."""
+    followup_observations: int = 0
+    """Chain reads taken because the gap was open on the previous cycle."""
 
 
 class RouteBot:
@@ -223,6 +225,10 @@ class RouteBot:
         self._pending_swaps: list[tuple[Side, float]] = []
         self._impact_anchor: tuple[float, float] | None = None
         """``(spot before, spot after)`` our pending swaps would leave the pool at."""
+        self.gap_open: bool = False
+        """Whether the last screen saw a gap wide enough to look at."""
+        self.gap_direction: int = 0
+        """Which way the pool would move to close it: +1 up, -1 down."""
 
     # -- data-quality guards ------------------------------------------------
 
@@ -628,6 +634,7 @@ class RouteBot:
         are under simulation.
         """
         self.stats.ticks += 1
+        self.gap_open = False
         if top_bid <= 0 or top_ask <= 0 or top_ask <= top_bid:
             return RouteSignal(self.route.route_id, False, "no top of book")
 
@@ -645,6 +652,9 @@ class RouteBot:
         sell_cex_edge = (top_bid / reference - 1.0) * 10_000.0
         buy_cex_edge = (1.0 - top_ask / reference) * 10_000.0
         edge = max(sell_cex_edge, buy_cex_edge)
+        # The CEX bid above the pool closes by the pool rising; the CEX
+        # ask below it, by the pool falling.
+        self.gap_direction = 1 if sell_cex_edge >= buy_cex_edge else -1
         self.stats.best_edge_bps = max(self.stats.best_edge_bps, edge)
         self.spread_samples.add(edge)
 
@@ -652,6 +662,7 @@ class RouteBot:
             return RouteSignal(self.route.route_id, False, "implausible edge")
 
         threshold = self._screening_threshold(pool, reference)
+        self.gap_open = edge >= threshold
         if edge < threshold:
             # The gap has closed. Whatever our earlier swap would have done
             # to the pool, the market has moved on from it.
@@ -719,7 +730,12 @@ class RouteBot:
             # instead, which is the mistake that made a stale snapshot look
             # like a 128 bps model error. ``spot_price`` rather than a
             # DexPool field: what arrives here is the AMM snapshot.
-            self.drift.observe(now, spot_price(pool))
+            self.drift.observe(
+                now,
+                spot_price(pool),
+                gap_open=self.gap_open,
+                closing_direction=self.gap_direction,
+            )
 
         # The book we price against is the venue's snapshot less whatever
         # our own earlier fills took from it. A snapshot whose sequence has
@@ -896,6 +912,23 @@ class RouteBot:
         self.quote_bridge_price = bridge_price_usd
         self.stats.quotes_placed += 1
         return records
+
+    def observe_chain(self, now: float, pool: Pool) -> None:
+        """Feed a chain read taken outside evaluation to the drift model.
+
+        The engine reads a route's pool again on the cycle after its gap
+        was open, whether or not the screen flags it again.  Without that
+        the drift model would only ever see gaps that stayed open long
+        enough to be flagged twice, which is exactly the sample that makes
+        closing look rare.
+        """
+        self.stats.followup_observations += 1
+        self.drift.observe(
+            now,
+            spot_price(pool),
+            gap_open=self.gap_open,
+            closing_direction=self.gap_direction,
+        )
 
     # -- internals ----------------------------------------------------------
 

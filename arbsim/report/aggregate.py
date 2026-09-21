@@ -108,6 +108,11 @@ class RouteSummary:
     book_levels_gone: int = 0
     book_levels_refilled: int = 0
     book_levels_expired_unchanged: int = 0
+    conditional_drift_draws: int = 0
+    symmetric_drift_draws: int = 0
+    conditional_drift_samples: int = 0
+    followup_observations: int = 0
+    typical_closing_bps: float = 0.0
     costs: CostLedger = field(default_factory=CostLedger)
 
     @property
@@ -237,6 +242,11 @@ class RouteSummary:
             "book_levels_gone": self.book_levels_gone,
             "book_levels_refilled": self.book_levels_refilled,
             "book_levels_expired_unchanged": self.book_levels_expired_unchanged,
+            "conditional_drift_draws": self.conditional_drift_draws,
+            "symmetric_drift_draws": self.symmetric_drift_draws,
+            "conditional_drift_samples": self.conditional_drift_samples,
+            "followup_observations": self.followup_observations,
+            "typical_closing_bps": round(self.typical_closing_bps, 3),
             "costs": self.costs.as_dict(),
         }
 
@@ -605,6 +615,11 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.book_levels_gone = bot.book_memory.gone
     summary.book_levels_refilled = bot.book_memory.refilled
     summary.book_levels_expired_unchanged = bot.book_memory.expired_unchanged
+    summary.conditional_drift_draws = bot.drift.conditional_draws
+    summary.symmetric_drift_draws = bot.drift.symmetric_draws
+    summary.conditional_drift_samples = bot.drift.conditional_count
+    summary.followup_observations = bot.stats.followup_observations
+    summary.typical_closing_bps = bot.drift.typical_closing_bps()
     summary.costs = bot.ledger
 
     nominal = config.capital.resolved_max_trade_usd()

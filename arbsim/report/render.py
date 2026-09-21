@@ -156,6 +156,7 @@ def _data_quality(summary: RunSummary) -> str:
         "drift_capped": 0, "book_unchanged": 0, "book_consumed": 0,
         "impacted": 0,
         "levels_gone": 0, "levels_refilled": 0, "levels_expired": 0,
+        "conditional_draws": 0, "symmetric_draws": 0, "followups": 0,
     }
     drift_cost = drift_gain = drift_capped_usd = book_trim_usd = 0.0
     for token in summary.tokens:
@@ -180,6 +181,9 @@ def _data_quality(summary: RunSummary) -> str:
             totals["book_unchanged"] += route.declined_book_unchanged
             totals["book_consumed"] += route.declined_book_consumed
             totals["impacted"] += route.impacted_trades
+            totals["conditional_draws"] += route.conditional_drift_draws
+            totals["symmetric_draws"] += route.symmetric_drift_draws
+            totals["followups"] += route.followup_observations
             totals["levels_gone"] += route.book_levels_gone
             totals["levels_refilled"] += route.book_levels_refilled
             totals["levels_expired"] += route.book_levels_expired_unchanged
@@ -217,6 +221,9 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  levels we took: gone / refilled / same  {totals['levels_gone']:>8,}"
         f" / {totals['levels_refilled']:,} / {totals['levels_expired']:,}"
         f"\n  trades priced with our own swap in pool {totals['impacted']:>8,}"
+        f"\n  drift drawn from the gap's own follow-up {totals['conditional_draws']:>7,}"
+        f"   (coin flip: {totals['symmetric_draws']:,};"
+        f" follow-up reads: {totals['followups']:,})"
     )
 
 
