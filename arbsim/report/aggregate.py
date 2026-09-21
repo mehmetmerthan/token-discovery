@@ -115,6 +115,11 @@ class RouteSummary:
     typical_closing_bps: float = 0.0
     rotations_refused: int = 0
     travel_cost_usd: float = 0.0
+    flat_fee_profit_usd: float = 0.0
+    """Profit with every CEX leg at the flat schedule: the pre-audit figure."""
+    own_impact_cost_usd: float = 0.0
+    drift_usd: float = 0.0
+    drift_capped_usd: float = 0.0
     costs: CostLedger = field(default_factory=CostLedger)
 
     @property
@@ -251,6 +256,10 @@ class RouteSummary:
             "typical_closing_bps": round(self.typical_closing_bps, 3),
             "rotations_refused": self.rotations_refused,
             "travel_cost_usd": round(self.travel_cost_usd, 4),
+            "flat_fee_profit_usd": round(self.flat_fee_profit_usd, 4),
+            "own_impact_cost_usd": round(self.own_impact_cost_usd, 4),
+            "drift_usd": round(self.drift_usd, 4),
+            "drift_capped_usd": round(self.drift_capped_usd, 4),
             "costs": self.costs.as_dict(),
         }
 
@@ -284,6 +293,38 @@ class TokenSummary:
     @property
     def volume_usd(self) -> float:
         return sum(route.notional_usd for route in self.routes)
+
+    @property
+    def flat_fee_profit_usd(self) -> float:
+        return sum(route.flat_fee_profit_usd for route in self.routes)
+
+    @property
+    def own_impact_cost_usd(self) -> float:
+        return sum(route.own_impact_cost_usd for route in self.routes)
+
+    @property
+    def drift_usd(self) -> float:
+        return sum(route.drift_usd for route in self.routes)
+
+    @property
+    def drift_capped_usd(self) -> float:
+        return sum(route.drift_capped_usd for route in self.routes)
+
+    @property
+    def travel_cost_usd(self) -> float:
+        return sum(route.travel_cost_usd for route in self.routes)
+
+    @property
+    def declined_book_consumed(self) -> int:
+        return sum(route.declined_book_consumed for route in self.routes)
+
+    @property
+    def conditional_drift_draws(self) -> int:
+        return sum(route.conditional_drift_draws for route in self.routes)
+
+    @property
+    def symmetric_drift_draws(self) -> int:
+        return sum(route.symmetric_drift_draws for route in self.routes)
 
     @property
     def win_rate(self) -> float:
@@ -661,6 +702,17 @@ def _fold_trades(summary: RouteSummary, trades: list[TradeRecord]) -> None:
     summary.trades = len(trades)
     summary.profit_usd = sum(trade.profit_usd for trade in trades)
     summary.notional_usd = sum(trade.notional_usd for trade in trades)
+    summary.flat_fee_profit_usd = sum(
+        trade.counterfactual.get("flat_fee_profit_usd", trade.profit_usd)
+        for trade in trades
+    )
+    summary.own_impact_cost_usd = sum(
+        trade.counterfactual.get("own_impact_cost_usd", 0.0) for trade in trades
+    )
+    summary.drift_usd = sum(trade.counterfactual.get("drift_usd", 0.0) for trade in trades)
+    summary.drift_capped_usd = sum(
+        trade.counterfactual.get("drift_capped_usd", 0.0) for trade in trades
+    )
     summary.winning_trades = sum(1 for trade in trades if trade.profit_usd > 0)
     summary.losing_trades = sum(1 for trade in trades if trade.profit_usd < 0)
     summary.realised_spread_bps = statistics.fmean(

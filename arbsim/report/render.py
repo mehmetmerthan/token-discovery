@@ -60,6 +60,8 @@ def render_summary(summary: RunSummary, top: int = 25) -> str:
         sections.append(
             _trade_table(traded, summary.duration_seconds / 3600.0)
         )
+        sections.append("\nREALISM ADJUSTMENTS (what each audit finding was worth, per token)")
+        sections.append(_realism_table(traded))
     else:
         sections.append(
             "\nNo simulated fills in this window. Rankings above rest on the\n"
@@ -349,6 +351,42 @@ def _trade_table(tokens: list[TokenSummary], duration_hours: float) -> str:
             " window than about the strategy."
         )
     return table
+
+
+def _realism_table(tokens: list[TokenSummary]) -> str:
+    """Per token: the profit booked, and what the pre-audit model would have.
+
+    Every column is a mechanism the audit added, so a reader can see which
+    one moved the number. FLAT-FEE$ is the profit with every exchange leg
+    at the flat class-A schedule; IMPACT$ the cost of our own earlier swap
+    on the price we then traded at; DRIFT$ the in-flight move applied, and
+    CAPPED$ how much favourable drift the observed-gap cap took back;
+    TRAVEL$ withdrawal fees and transfer gas paid out of profit; CONSUMED
+    the cycles the old model would have traded on liquidity we had already
+    taken; COND/FLIP how many drift draws came from the gap's own follow-up
+    against how many were still a coin flip.
+    """
+    headers = [
+        "TOKEN", "TRADES", "PROFIT$", "FLAT-FEE$", "IMPACT$", "DRIFT$",
+        "CAPPED$", "TRAVEL$", "CONSUMED", "COND/FLIP",
+    ]
+    rows = []
+    for token in tokens:
+        rows.append(
+            [
+                token.token,
+                str(token.trades),
+                f"{token.profit_usd:,.2f}",
+                f"{token.flat_fee_profit_usd:,.2f}",
+                f"{token.own_impact_cost_usd:,.2f}",
+                f"{token.drift_usd:+,.2f}",
+                f"{token.drift_capped_usd:,.2f}",
+                f"{token.travel_cost_usd:,.2f}",
+                str(token.declined_book_consumed),
+                f"{token.conditional_drift_draws}/{token.symmetric_drift_draws}",
+            ]
+        )
+    return render_table(rows, headers)
 
 
 def _cost_table(tokens: list[TokenSummary], config) -> str:
@@ -663,6 +701,10 @@ def _write_trades_csv(result: SimulationResult, path: Path) -> None:
         "dex_drift_bps",
         "cex_drift_bps",
         "price_source",
+        "flat_fee_profit_usd",
+        "own_impact_bps",
+        "drift_usd",
+        "drift_capped_usd",
     ]
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")

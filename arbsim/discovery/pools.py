@@ -51,6 +51,12 @@ def orient_to_token(pool: DexPool, token_address: str) -> DexPool | None:
         fee=pool.fee,
         amm_model=pool.amm_model,
         concentration=pool.concentration,
+        # Inverting the pair changes nothing about where its reserves came
+        # from or whether its fee was declared. Dropping these relabelled a
+        # synthetic-depth pool reached from its quote side as "reported".
+        reserve_source=pool.reserve_source,
+        reserve_error=pool.reserve_error,
+        fee_source=pool.fee_source,
         fetched_at=pool.fetched_at,
     )
 

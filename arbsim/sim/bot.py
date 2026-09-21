@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 import time
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ..config import Config
 from ..core.amm import Pool, Side, apply_swap, spot_price
@@ -81,6 +81,10 @@ class TradeRecord:
     legs: list
     price_source: str = "feed"
     """``chain`` when the DEX price was confirmed on chain before booking."""
+    counterfactual: dict = field(default_factory=dict)
+    """What this trade would have booked under the assumptions the audit
+    removed, so one run reports what each one was worth. See
+    :meth:`RouteBot._counterfactual`."""
 
     def as_dict(self) -> dict:
         return {
@@ -99,6 +103,11 @@ class TradeRecord:
             "price_source": self.price_source,
             "aborted_reason": self.aborted_reason,
             "costs": self.costs,
+            "flat_fee_profit_usd": self.counterfactual.get("flat_fee_profit_usd", self.profit_usd),
+            "own_impact_bps": self.counterfactual.get("own_impact_bps", 0.0),
+            "drift_usd": self.counterfactual.get("drift_usd", 0.0),
+            "drift_capped_usd": self.counterfactual.get("drift_capped_usd", 0.0),
+            "counterfactual": self.counterfactual,
             # The legs are the audit trail: which venue paid what, and how
             # far the pool drifted in flight. Dropping them from the file
             # left the ZAMA question unanswerable from the record.
@@ -1465,10 +1474,68 @@ class RouteBot:
             costs=trip.ledger.as_dict(),
             legs=trip.legs,
             price_source=self.price_source,
+            counterfactual=self._counterfactual(trip),
         )
         self.trades.append(record)
         self._rebalance(now, reference, bridge_price_usd)
         return record
+
+    def _counterfactual(self, trip: RoundTrip) -> dict:
+        """What the cycle would have booked under the assumptions the audit removed.
+
+        Computed from the settled legs rather than by re-running the cycle,
+        so nothing is duplicated and the numbers describe this exact fill:
+
+        * ``flat_fee_profit_usd`` -- profit with every CEX leg charged the
+          configured flat schedule instead of the market's own class fee,
+          which is what every run before the audit reported;
+        * ``own_impact_bps`` -- how far our earlier swap moved the price
+          this cycle was executed at, and its rough dollar cost;
+        * ``drift_usd`` and ``drift_capped_usd`` -- the in-flight move
+          applied, and how much favourable drift the observed-gap cap took
+          back.
+        """
+        from ..core.costs import kucoin_fees
+
+        schedule = self.config.fees
+        flat_maker, flat_taker = kucoin_fees(
+            schedule.cex_maker_fee,
+            schedule.cex_taker_fee,
+            kcs_discount=schedule.kcs_discount,
+            holds_kcs=schedule.holds_kcs,
+        )
+        paid = flat = 0.0
+        impact_bps = drift_usd = capped_usd = 0.0
+        for leg in trip.legs:
+            name = leg.get("leg", "")
+            if name == "own impact":
+                impact_bps = float(leg.get("bps", 0.0))
+                continue
+            if name == "execution drift":
+                drift_usd = float(leg.get("usd", 0.0))
+                capped_usd = float(leg.get("capped_usd", 0.0))
+                continue
+            fee = leg.get("fee_usd")
+            if fee is None:
+                continue
+            if "usd_in" in leg:
+                gross = float(leg["usd_in"]) + float(fee)
+            elif "usd_out" in leg:
+                gross = float(leg["usd_out"]) - float(fee)
+            else:
+                continue
+            rate = flat_maker if "limit" in name else flat_taker
+            paid += float(fee)
+            flat += gross * rate
+        return {
+            "flat_fee_profit_usd": round(trip.profit_usd + paid - flat, 6),
+            "cex_fees_paid_usd": round(paid, 6),
+            "cex_fees_flat_usd": round(flat, 6),
+            "own_impact_bps": round(impact_bps, 3),
+            "own_impact_cost_usd": round(abs(impact_bps) / 10_000.0 * trip.notional_usd, 6),
+            "drift_usd": round(drift_usd, 6),
+            "drift_capped_usd": round(capped_usd, 6),
+        }
 
     def _inventory_available_usd(self, bid: bool) -> float:
         """How much of one direction the route's balances can still fund.
