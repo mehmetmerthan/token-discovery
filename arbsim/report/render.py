@@ -152,7 +152,7 @@ def _data_quality(summary: RunSummary) -> str:
         "too_small": 0, "unprofitable": 0,
         "contested": 0, "implausible_out": 0,
         "shallow": 0, "trimmed_depth": 0,
-        "drifted": 0, "undrifted": 0,
+        "drifted": 0, "undrifted": 0, "no_inventory": 0,
     }
     drift_cost = drift_gain = 0.0
     for token in summary.tokens:
@@ -170,6 +170,7 @@ def _data_quality(summary: RunSummary) -> str:
             totals["implausible_out"] += route.rejected_implausible_outcome
             totals["shallow"] += route.declined_shallow_pool
             totals["trimmed_depth"] += route.trimmed_to_depth
+            totals["no_inventory"] += route.declined_no_inventory
             totals["drifted"] += route.drifted_trades
             totals["undrifted"] += route.undrifted_trades
             drift_cost += route.drift_cost_usd
@@ -190,6 +191,7 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  pool became too contested               {totals['contested']:>8,}"
         f"\n  pool too shallow at any tradeable size  {totals['shallow']:>8,}"
         f"\n  trades sized down to measured depth     {totals['trimmed_depth']:>8,}"
+        f"\n  no inventory left on the side to trade  {totals['no_inventory']:>8,}"
         f"\n  no market flow left to trade against    {totals['no_flow']:>8,}"
         f"\n  trades sized down to available flow     {totals['trimmed']:>8,}"
     )

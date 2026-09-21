@@ -515,7 +515,12 @@ class TestDataQualityGuards:
 
     def _bot(self, **strategy_overrides) -> RouteBot:
         config = Config()
-        config.capital.total_usd = 1_000.0
+        # Deep enough that one trade cannot empty a bucket. Now that trades
+        # spend inventory, $1,000 is exhausted by the first cycle and the
+        # second is refused for having nothing to sell -- correct, but it
+        # would mask the repeat guard these tests exist to isolate.
+        config.capital.total_usd = 100_000.0
+        config.capital.max_trade_usd = 300.0
         # These tests isolate the data-quality guards, so the participation
         # cap is switched off: otherwise it would block the second trade in
         # the repeat-guard cases and mask what is being tested.

@@ -139,6 +139,8 @@ class BotStats:
     """Cycles skipped because the route had used up its share of the flow."""
     trimmed_to_participation: int = 0
     """Trades sized down to the flow the venues actually support."""
+    declined_no_inventory: int = 0
+    """Gaps in a direction the route's balances could no longer fund."""
     declined_shallow_pool: int = 0
     """Cycles refused because the pool's measured depth is below the floor."""
     trimmed_to_depth: int = 0
@@ -981,6 +983,13 @@ class RouteBot:
         it is a live gap. Buying at the CEX and selling on-chain (or the
         reverse) captures it without waiting for anyone to trade against us.
         """
+        # A gap in a direction the balances cannot fund is not a trade, however
+        # wide. Counted apart from the gas floor so a run can show how much of
+        # its opportunity it simply had no inventory for.
+        if self._inventory_available_usd(bid=bid_marketable) < self.config.capital.min_trade_usd:
+            self.stats.declined_no_inventory += 1
+            return None
+
         # Size against the depth that actually crosses the quote. Anything
         # deeper in the book is priced worse than the spread this route needs
         # to clear its costs, so trading it would give the profit back.
@@ -1070,6 +1079,10 @@ class RouteBot:
         self.realised_profit_usd += trip.profit_usd
         self.traded_notional_usd += trip.notional_usd
         self.last_trade_reference = reference
+        self._spend_inventory(
+            bid=side in ("bid", Direction.BUY_CEX_SELL_DEX.value),
+            notional=trip.notional_usd,
+        )
         self.inventory.cex_settlement_usd = max(
             0.0, self.inventory.cex_settlement_usd + trip.profit_usd
         )
@@ -1106,6 +1119,61 @@ class RouteBot:
         self.trades.append(record)
         self._maybe_rotate(reference)
         return record
+
+    def _inventory_available_usd(self, bid: bool) -> float:
+        """How much of one direction the route's balances can still fund.
+
+        The same buckets ``compute_quote_sizes`` caps each side by: a bid
+        (buy at the CEX, sell on chain) spends exchange settlement funds and
+        on-chain token, plus the exchange bridge asset on a triangular route;
+        an ask spends exchange token and on-chain quote.
+        """
+        inventory = self.inventory
+        if bid:
+            terms = [inventory.cex_settlement_usd, inventory.dex_token_usd]
+            if self.route.strategy is Strategy.TRIANGULAR:
+                terms.append(inventory.cex_bridge_usd)
+        else:
+            terms = [inventory.cex_token_usd, inventory.dex_quote_usd]
+        return min(terms)
+
+    def _spend_inventory(self, bid: bool, notional: float) -> None:
+        """Move a settled cycle's notional between the buckets its legs touch.
+
+        Until this existed nothing spent inventory at all: the only write to
+        any bucket added profit. So a route could trade one way without
+        limit, and did -- AKE pushed $17,340 of net one-directional flow on
+        $1,000 of capital in a single run, 17 times what it held, with zero
+        rotations because no bucket ever emptied. Replayed through these
+        flows that run keeps 25% of its profit; the twelve-hour run keeps 41%.
+
+        Flows are net of each leg and valued at the trade's own price, so
+        the total is conserved and only profit changes it.
+
+        * bid, two-point: settlement -> CEX token, on-chain token -> quote
+        * bid, triangular: the CEX bridge sold stands in for settlement
+        * ask: the mirror image
+        """
+        inventory = self.inventory
+        triangular = self.route.strategy is Strategy.TRIANGULAR
+        if bid:
+            inventory.dex_token_usd = max(0.0, inventory.dex_token_usd - notional)
+            inventory.dex_quote_usd += notional
+            inventory.cex_token_usd += notional
+            if triangular:
+                inventory.cex_bridge_usd = max(0.0, inventory.cex_bridge_usd - notional)
+            else:
+                inventory.cex_settlement_usd = max(
+                    0.0, inventory.cex_settlement_usd - notional
+                )
+        else:
+            inventory.cex_token_usd = max(0.0, inventory.cex_token_usd - notional)
+            inventory.dex_quote_usd = max(0.0, inventory.dex_quote_usd - notional)
+            inventory.dex_token_usd += notional
+            if triangular:
+                inventory.cex_bridge_usd += notional
+            else:
+                inventory.cex_settlement_usd += notional
 
     def _maybe_rotate(self, token_price_usd: float) -> None:
         """Rotate inventory when a bucket empties, paying Eq. (9)."""
