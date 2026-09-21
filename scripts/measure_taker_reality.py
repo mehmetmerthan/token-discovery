@@ -31,6 +31,7 @@ import json
 import logging
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -38,11 +39,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from arbsim.config import Config
 from arbsim.core.amm import Side, slippage_exact
 from arbsim.core.models import Strategy
+from arbsim.discovery.depth import DepthAuditor
 from arbsim.discovery.discover import DiscoveryPipeline
 from arbsim.exchanges.dexscreener import DexScreenerClient
 from arbsim.exchanges.evm_rpc import PUBLIC_ENDPOINTS, EvmRpcClient
 from arbsim.exchanges.http import DiskCache, HttpClient
 from arbsim.exchanges.kucoin import KuCoinClient, fees_from_ticker
+from arbsim.sim.drift import latency_for
 from arbsim.sim.quoting import (
     breakeven_spread_bps,
     build_quote,
@@ -144,7 +147,13 @@ async def sample_loop(
                     failures += 1
                     continue
                 pool = snapshot.to_pool()
-                reference = reference_price_usd(route, pool, bridge_price)
+                # The route must carry the repriced pool too: break-even reads
+                # route.pool.fee, and the first recording priced BR's 1% pool
+                # at the venue table's 0.25% and AKE's 0.01% pool at the same
+                # 0.25%. The engine adopts the confirmed snapshot as route
+                # state for exactly this reason.
+                priced_route = replace(route, pool=snapshot)
+                reference = reference_price_usd(priced_route, pool, bridge_price)
                 if reference <= 0:
                     failures += 1
                     continue
@@ -158,14 +167,14 @@ async def sample_loop(
                     if not probe.is_empty:
                         cex_slip = abs(probe.slippage)
                 breakeven = breakeven_spread_bps(
-                    route, config, nominal, dex_slip, cex_slip, style="taker"
+                    priced_route, config, nominal, dex_slip, cex_slip, style="taker"
                 )
                 spread = max(
                     config.strategy.min_spread_bps,
                     min(config.strategy.max_spread_bps, breakeven + config.strategy.target_margin_bps),
                 )
                 candidate = build_quote(
-                    route, pool, bridge_price, nominal, nominal, spread, now
+                    priced_route, pool, bridge_price, nominal, nominal, spread, now
                 )
                 bid_marketable, ask_marketable = quote_is_marketable(candidate, book)
                 side = ""
@@ -208,6 +217,16 @@ async def sample_loop(
                             "breakeven_bps": round(breakeven, 4),
                             "spread_bps": round(spread, 4),
                             "cex_taker_fee_bps": round(route.cex_taker_fee * 10_000, 2),
+                            "bridge_taker_fee_bps": round(route.bridge_taker_fee * 10_000, 2),
+                            "dex_fee_bps": round(snapshot.fee * 10_000, 2),
+                            "dex_slip_bps": round(dex_slip * 10_000, 3),
+                            "cex_slip_bps": round(cex_slip * 10_000, 3),
+                            "gas_usd": route.gas_usd,
+                            "latency_s": config.execution.latency_seconds.get(
+                                route.pool.chain_id, latency_for(route.pool.chain_id)
+                            ),
+                            "max_notional_usd": route.max_notional_usd,
+                            "kcs_discount": config.fees.kcs_discount if config.fees.holds_kcs else 0.0,
                             "side": side,
                             "crossing_usd": round(crossing, 4),
                             "fill_usd": round(fill_notional, 4),
@@ -278,6 +297,13 @@ async def main(argv: list[str] | None = None) -> int:
             print("None of the requested tokens are routable today.", file=sys.stderr)
             return 1
 
+        # The same depth ceiling the engine sizes against, so the replay
+        # does not send $300 into a pool that honours $50 (BR).
+        routes = await DepthAuditor(rpc).apply(routes)
+        if not routes:
+            print("Every requested route failed the depth audit.", file=sys.stderr)
+            return 1
+
         nominal = args.notional or config.capital.resolved_max_trade_usd()
         out_path = Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -286,10 +312,14 @@ async def main(argv: list[str] | None = None) -> int:
             f"{args.duration / 60:.0f} min at ${nominal:,.0f}. Nothing is signed or sent."
         )
         for route in routes:
+            ceiling = (
+                "unaudited" if route.max_notional_usd is None
+                else f"depth ceiling ${route.max_notional_usd:,.0f}"
+            )
             print(
                 f"  {route.token_symbol:9} {route.pool.chain_id:9} {route.pool.dex_id:12} "
                 f"{route.strategy.value:11} class fee {route.cex_taker_fee * 10_000:.0f} bps "
-                "before the KCS discount"
+                f"before the KCS discount, {ceiling}"
             )
         print(f"\nAppending to {out_path}. Ctrl-C stops early; the series stays usable.\n")
 

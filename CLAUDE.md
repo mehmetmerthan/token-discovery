@@ -56,26 +56,47 @@ ways above; keep them as evidence, do not quote them as results.
 - Model swap output vs real routers: within ~1 bp on 54 of 57 pools
   (`scripts/measure_depth_curve.py`); with the chain-priced two-way audit,
   ZAMA and SUSHI fail at the $25 floor and BR is capped at $50.
+- **The 1-second measurement of 2026-09-21 12:58–15:57 UTC**
+  (`docs/measurement-2026-09-21.md`, raw `out/taker_reality_1.jsonl`):
+  AKE's gaps are reversal spikes, closing by 135 bps within 2 s of
+  opening (n=22); BR's standing gap is its own 1% pool fee; HANA, UB and
+  RAIN never clear their corrected costs. Replayed at the engine's cadence
+  with the DEX leg one latency late, the six routes made about $5.65 in
+  three hours on eleven trades (AKE +$4.55 of a decided +$13.59; polled
+  every second AKE loses $10.92). The drift model now charges a follow-up
+  move in full for any latency shorter than the follow-up interval,
+  because the reversal completes inside 2 s.
 - BR's gap decays after opening: −0.6 bps at 2 s, −1.8 at 6 s, −9.4 at
-  30 s (mean, n=902, `out/persist2.jsonl`). AKE's is unmeasured.
+  30 s (mean, n=902, `out/persist2.jsonl`).
 - All five V3 swap-router addresses: `factory()` matches real pools. Pool
   fees are read from chain (the table was wrong for 49 of 128).
 
+## Where the evidence points
+
+After the audit and the 1-second measurement, the expected outcome is
+**no** at this capital, polling speed and fee tier: the routes that carried
+the earlier profit either do not clear their real costs (HANA, UB, RAIN,
+BR) or offer reversal spikes that close faster than a transaction lands
+(AKE), leaving on the order of $1–2 an hour across six routes with $6,000
+of capital, on a handful of trades whose uncertainty exceeds the figure.
+What would have to change for a yes: execution inside one block
+(websocket book plus block-level pool reads and a private RPC, i.e.
+competing with MEV searchers), a fee tier well below class-3 VIP0, or a
+different venue pair where gaps persist. The two 12-hour runs below are
+still worth doing because they are cheap and settle it with the engine's
+own accounting; do not expect them to overturn this.
+
 ## What to run next, in order
 
-1. **Measure the market at 1 s during the active window** (09:00–12:00
-   UTC, i.e. 12:00–15:00 Istanbul time; hour 11 UTC carried a third of
-   full24's profit). About 3 h, public endpoints only:
+1. **The 1-second measurement again, in the peak window** (09:00–12:00
+   UTC, i.e. 12:00–15:00 Istanbul; the first recording was 12:58–15:57
+   UTC). About 3 h, public endpoints only:
    ```
-   python -m scripts.measure_taker_reality --tokens AKE,COQ,UB,HANA,DEUS,RAIN,BR --duration 10800 --output out/taker_reality_1.jsonl
-   python -m scripts.analyse_taker_reality out/taker_reality_1.jsonl
+   python -m scripts.measure_taker_reality --tokens AKE,COQ,UB,HANA,DEUS,RAIN,BR --duration 10800 --output out/taker_reality_2.jsonl
+   python -m scripts.analyse_taker_reality out/taker_reality_2.jsonl
    ```
-   Send back the printout. It answers, per route: does the gap close in
-   the 2–4 s a transaction takes (conditional drift sign), are the levels
-   a fill took still there 6 s later (book memory), how often the book is
-   literally unchanged. If the closing mean is materially larger at 2 s
-   than the square-root scaling of the 6 s figure implies, switch the
-   drift model's mean to linear scaling (`arbsim/sim/drift.py`).
+   The tool now prices the condition at each pool's declared fee and
+   replays every opportunity's profit at latency itself.
 2. **First full run on the fixed build**, same interval as full24:
    ```
    python -m arbsim run --duration 43200 --interval 6 --evm-only --checkpoint-interval 3600 --output runs/real1

@@ -50,10 +50,18 @@ and the report says how many draws were which.  On BR, sampled at one
 second, the gap decayed by 0.6 bps within 2 s, 1.8 within 6 s and 9.4
 within 30 s on average: the sign was not a coin flip.
 
-Two scaling assumptions stay in force and are stated rather than hidden:
-follow-ups arrive at the polling interval and are rescaled to the chain's
-latency by the square root of time, which understates a decay that is
-front-loaded into the first seconds; and a follow-up later than
+How a follow-up move is rescaled to the chain's latency was measured
+rather than assumed.  On AKE, sampled every second for three hours, the
+pool moved 135 bps toward closing within 2 s of the condition being met,
+163 within 4 s and 162 within 6 s: the whole reversal happens inside the
+first block or two.  Square-root scaling from a 6 s follow-up would have
+charged 93 bps at 2 s; linear scaling 54.  So a follow-up move is never
+scaled *down* for a latency shorter than the follow-up interval -- the
+move seen at 6 s is charged in full at 2 s -- and only scaled up, by the
+square root of time, for a latency longer than it (Ethereum's 15 s
+against a 6 s cadence).  Where closing is gradual (BR: 1.7 bps at 2 s,
+3.6 at 6 s) this overstates the 2 s move by a couple of basis points,
+which is the direction to be wrong in.  A follow-up later than
 ``MAX_CONDITIONAL_HORIZON_SECONDS`` says little about a two-second window
 and is dropped.
 """
@@ -149,7 +157,9 @@ class ExecutionDrift:
             elapsed = timestamp - opened_at
             if 0 < elapsed <= self.max_horizon_seconds and opened_price > 0:
                 closing_bps = (price / opened_price - 1.0) * 10_000.0 * direction
-                self._conditional.append(closing_bps / math.sqrt(elapsed))
+                # Kept with its own horizon: the rescaling to the latency is
+                # decided at draw time, and never scales a move down.
+                self._conditional.append((closing_bps, elapsed))
         self._open_gap = (
             (timestamp, price, closing_direction)
             if gap_open and closing_direction
@@ -173,6 +183,18 @@ class ExecutionDrift:
     def conditional_ready(self) -> bool:
         return self.conditional_count >= MIN_SAMPLES
 
+    def _to_latency(self, closing_bps: float, elapsed: float) -> float:
+        """A follow-up move rescaled to the latency window; never downward.
+
+        The reversal after an open gap completes within a block or two
+        (AKE: 135 bps at 2 s of a 162 bps move at 6 s), so a move seen at
+        the follow-up interval is charged in full at any shorter latency.
+        A longer latency scales it up by the square root of time.
+        """
+        if self.latency_seconds <= elapsed or elapsed <= 0:
+            return closing_bps
+        return closing_bps * math.sqrt(self.latency_seconds / elapsed)
+
     def typical_closing_bps(self) -> float:
         """Median move toward closing over the latency window, in bps.
 
@@ -181,9 +203,8 @@ class ExecutionDrift:
         """
         if not self.conditional_ready:
             return 0.0
-        ordered = sorted(self._conditional)
-        median = ordered[len(ordered) // 2]
-        return median * math.sqrt(self.latency_seconds)
+        ordered = sorted(self._to_latency(move, elapsed) for move, elapsed in self._conditional)
+        return ordered[len(ordered) // 2]
 
     def typical_bps(self) -> float:
         """Median displacement over the execution window, in bps."""
@@ -213,10 +234,8 @@ class ExecutionDrift:
             return 0.0
         if self.conditional_ready:
             self.conditional_draws += 1
-            closing = self._rng.choice(list(self._conditional)) * math.sqrt(
-                self.latency_seconds
-            )
-            return -closing
+            move, elapsed = self._rng.choice(list(self._conditional))
+            return -self._to_latency(move, elapsed)
         if not self.ready:
             return 0.0
         self.symmetric_draws += 1

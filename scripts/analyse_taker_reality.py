@@ -22,6 +22,18 @@ Four questions, each judged per route and never pooled:
    every second versus every sixth second, so a 6 s run's opportunity rate
    can be read against what a faster poller would have seen.
 
+5. *What each opportunity would have paid.*  Every time the condition was
+   met, the cycle is replayed with the CEX leg against the book at that
+   instant and the DEX leg at the pool price read one chain latency later,
+   at the route's own fees, slippage, gas and depth ceiling -- once as the
+   engine would see it (every sixth sample, one trade per cycle) and once
+   as a one-second poller would.  The same cycle priced with no latency is
+   shown beside it: the difference is what racing costs.  The first
+   recording showed AKE at +$13.59 decided and +$4.55 delivered at the
+   engine's cadence, and +$39.56 decided against -$10.92 delivered at one
+   second: the faster poller catches spikes at their peak, and they
+   reverse within two seconds.
+
     python -m scripts.analyse_taker_reality out/taker_reality.jsonl
 """
 
@@ -170,6 +182,116 @@ def opportunity_rates(rows: list[dict]) -> tuple[float, float]:
     return every, slow
 
 
+def _walk_asks(levels: list, budget: float) -> tuple[float, float, bool]:
+    spent = got = 0.0
+    for price, size in levels:
+        capacity = price * size
+        remaining = budget - spent
+        if remaining <= capacity:
+            return got + remaining / price, spent + remaining, False
+        got += size
+        spent += capacity
+    return got, spent, True
+
+
+def _walk_bids(levels: list, quantity: float) -> tuple[float, float, bool]:
+    filled = received = 0.0
+    for price, size in levels:
+        remaining = quantity - filled
+        if remaining <= size:
+            return filled + remaining, received + remaining * price, False
+        filled += size
+        received += size * price
+    return filled, received, True
+
+
+def _crossing(levels: list, price: float, side: str) -> float:
+    total = 0.0
+    for level_price, size in levels:
+        if (side == "bid" and level_price > price) or (side == "ask" and level_price < price):
+            break
+        total += level_price * size
+    return total
+
+
+def replay(rows: list[dict], cadence: int, nominal: float = 300.0, margin_bps: float = 30.0) -> list[dict]:
+    """Every opportunity the engine would have taken, priced at latency.
+
+    The CEX leg fills against the book at the instant the condition is
+    met; the DEX leg lands ``latency_s`` later at the pool price then.  A
+    triangular ask repurchases the bridge at the CEX; a triangular bid
+    sells it.  One trade per polling cycle, as the engine does.
+    """
+    if not rows:
+        return []
+    times = [row["t"] for row in rows]
+    triangular = rows[0].get("strategy") == "triangular"
+    out: list[dict] = []
+    last_trade = -1e18
+    for index in range(0, len(rows), cadence):
+        row = rows[index]
+        if row["t"] - last_trade < 6.0:
+            continue
+        spread = max(20.0, row["breakeven_bps"] + margin_bps)
+        reference = row["reference"]
+        bid_price = reference * (1.0 - spread / 10_000.0)
+        ask_price = reference * (1.0 + spread / 10_000.0)
+        if not row.get("bids") or not row.get("asks"):
+            continue
+        best_bid, best_ask = row["bids"][0][0], row["asks"][0][0]
+        if best_ask <= bid_price:
+            side = "bid"
+        elif best_bid >= ask_price:
+            side = "ask"
+        else:
+            continue
+        latency = float(row.get("latency_s") or 2.0)
+        later = _at(rows, times, row["t"], latency)
+        if later is None:
+            continue
+        discount = 1.0 - float(row.get("kcs_discount", 0.2))
+        cex_fee = row.get("cex_taker_fee_bps", 10.0) * discount / 10_000.0
+        bridge_fee = row.get("bridge_taker_fee_bps", 10.0) * discount / 10_000.0 if triangular else 0.0
+        dex_cost = (row.get("dex_fee_bps", 30.0) + row.get("dex_slip_bps", 0.0)) / 10_000.0
+        gas = float(row.get("gas_usd") or 0.0)
+        ceiling = row.get("max_notional_usd")
+        cap = nominal if ceiling is None else min(nominal, float(ceiling))
+        levels = row["asks"] if side == "bid" else row["bids"]
+        notional = min(cap, _crossing(levels, bid_price if side == "bid" else ask_price, side))
+        if notional < 10.0:
+            continue
+
+        def profit(ref_later: float) -> float | None:
+            if side == "bid":
+                quantity, spent, exhausted = _walk_asks(row["asks"], notional)
+                if exhausted or quantity <= 0:
+                    return None
+                proceeds = quantity * ref_later * (1.0 - dex_cost) * (1.0 - bridge_fee)
+                return proceeds - spent * (1.0 + cex_fee) - gas
+            expected = notional / reference * (1.0 - dex_cost)
+            delivered = notional / ref_later * (1.0 - dex_cost)
+            filled, received, exhausted = _walk_bids(row["bids"], expected)
+            if exhausted or filled <= 0:
+                return None
+            shortfall = (expected - delivered) * ref_later
+            return received * (1.0 - cex_fee) - notional * (1.0 + bridge_fee) - shortfall - gas
+
+        reference_later = later["spot"] * later.get("bridge", 1.0)
+        at_latency = profit(reference_later)
+        decided = profit(reference)
+        if at_latency is None or decided is None:
+            continue
+        out.append(
+            {
+                "t": row["t"], "side": side, "notional": notional,
+                "decided": decided, "delivered": at_latency, "edge_bps": row["edge_bps"],
+                "latency_s": latency,
+            }
+        )
+        last_trade = row["t"]
+    return out
+
+
 def report(series: dict[str, list[dict]]) -> None:
     print("=" * 96)
     print("TAKER REALITY -- what a taker would have faced, per route")
@@ -215,6 +337,26 @@ def report(series: dict[str, list[dict]]) -> None:
             print(f"  sequence unchanged across 6 s: {100 * same / judged:.1f}% of {judged:,} windows")
         fast, slow = opportunity_rates(rows)
         print(f"  condition met: {100 * fast:.1f}% sampled every second, {100 * slow:.1f}% every sixth")
+        if "dex_fee_bps" not in rows[0]:
+            print("  (recorded before per-row fees were stored: no replay, since pricing the")
+            print("   DEX leg at a guessed fee would put BR's 1% pool at 0.3%; re-record)")
+            continue
+        hours = span / 60.0
+        print("  replayed as trades, CEX leg at the instant, DEX leg one latency later:")
+        for cadence, label in ((6, "every 6 s, as the engine"), (1, "every 1 s")):
+            trades = replay(rows, cadence)
+            if not trades:
+                print(f"    {label:<26} no trade")
+                continue
+            decided = sum(t["decided"] for t in trades)
+            delivered = sum(t["delivered"] for t in trades)
+            wins = sum(1 for t in trades if t["delivered"] > 0)
+            print(
+                f"    {label:<26} {len(trades):>4} trades, median ${statistics.median(t['notional'] for t in trades):,.0f}; "
+                f"decided ${decided:+,.2f}, delivered ${delivered:+,.2f} "
+                f"({100 * wins / len(trades):.0f}% won, ${delivered / hours:+,.2f}/h)"
+                if hours > 0 else ""
+            )
 
     print("\n" + "=" * 96)
     print("HOW TO READ THIS")

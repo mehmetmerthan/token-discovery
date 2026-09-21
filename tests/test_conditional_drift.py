@@ -79,12 +79,20 @@ class TestTheDriftModel:
         drift.observe(100.0, 1.01)
         assert drift.conditional_count == 0
 
-    def test_scaling_to_the_latency_window(self):
-        """+8 bps over 4 s is 4 per root-second; at 1 s latency the draw is -4."""
+    def test_a_shorter_latency_never_scales_the_move_down(self):
+        """AKE's reversal completes within 2 s: +8 bps over 4 s is charged whole at 1 s."""
         drift = ExecutionDrift(latency_seconds=1.0, seed=1)
         for index in range(MIN_SAMPLES + 1):
             drift.observe(4.0 * index, 1.0008**index, gap_open=True, closing_direction=1)
-        assert drift.draw_bps() == pytest.approx(-4.0, rel=1e-3)
+        assert drift.draw_bps() == pytest.approx(-8.0, rel=1e-3)
+        assert drift.typical_closing_bps() == pytest.approx(8.0, rel=1e-3)
+
+    def test_a_longer_latency_scales_the_move_up_by_root_time(self):
+        """+8 bps over 4 s at a 16 s latency is doubled."""
+        drift = ExecutionDrift(latency_seconds=16.0, seed=1)
+        for index in range(MIN_SAMPLES + 1):
+            drift.observe(4.0 * index, 1.0008**index, gap_open=True, closing_direction=1)
+        assert drift.draw_bps() == pytest.approx(-16.0, rel=1e-3)
 
 
 class TestTheBotFeedsIt:
