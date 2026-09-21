@@ -98,6 +98,13 @@ Outputs: `runs/NAME/report.txt` (readable), `report.json`, `trades.csv`,
 `trades.jsonl`, `ticks.jsonl`. A `run.lock` prevents two runs sharing a
 directory.
 
+`runs/` and `out/` are not in git. Keep these until the independent review
+is done; they are the evidence for the numbers above:
+`runs/full24` (+ `.log`, holds the ZAMA anomaly), `runs/long1`,
+`runs/invsmoke` (first run on the fixed build), `out/dc_universe.jsonl` and
+`out/dc_confirmed.jsonl` (depth audit), `out/persist2.jsonl`. Older runs
+were deleted on 2026-09-21.
+
 ## Working with the user
 
 - Wants honest negative results, stated first, and clear recommendations
