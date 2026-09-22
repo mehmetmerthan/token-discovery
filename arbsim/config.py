@@ -668,6 +668,27 @@ class RotationConfig:
     nothing when it comes, so a cost-aware operator waits for it before
     paying the exchange; this is that wait. Zero restores the eager policy.
     """
+
+    min_net_earnings_multiple: float = 2.0
+    """A route pays for a transfer only out of what it has already netted.
+
+    The 24-hour run spent $39.76 on 73 transfers against $109.44 of gross
+    trading profit, including a $2.50 Ethereum deposit to enable a single
+    $0.11 MOG trade. A transfer is now requested only when the route's
+    realised profit, net of earlier transfers, is at least this many
+    times the transfer's cost; until a route has earned, an empty bucket
+    waits for the opposite gap. Zero disables the rule.
+    """
+
+    transfer_status_refresh_seconds: float = 1_800.0
+    """How often the exchange is asked again whether each asset can move.
+
+    KuCoin suspended COQ deposits and withdrawals on Avalanche during the
+    24-hour run; the route had been checked once, at discovery, and kept
+    trading inventory it could never rebalance. A route whose token or
+    quote asset cannot move in both directions stops opening new cycles
+    until the exchange re-enables it.
+    """
     withdrawal_delay_seconds: dict[str, float] = field(default_factory=dict)
     """Per-chain seconds from requesting a withdrawal to the funds being
     spendable on chain; overrides the built-in table."""

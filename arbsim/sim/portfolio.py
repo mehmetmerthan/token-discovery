@@ -293,6 +293,7 @@ def rotate(
     ledger: CostLedger,
     asset_price_usd: float,
     now: float | None,
+    preview: bool = False,
 ) -> RotationOutcome:
     """Move ``amount_usd`` from one venue's bucket to the other venue's.
 
@@ -307,7 +308,9 @@ def rotate(
 
     Returns why a move was refused rather than silently doing nothing: a
     token that cannot be withdrawn, or whose minimum exceeds a quarter of
-    the capital, is not tradeable at any spread.
+    the capital, is not tradeable at any spread.  With ``preview`` the
+    outcome is computed and nothing is moved or charged, so a caller can
+    decide whether the route can afford it.
     """
     if amount_usd <= 0 or getattr(inventory, source, 0.0) < amount_usd:
         return RotationOutcome(False, "insufficient source")
@@ -336,6 +339,8 @@ def rotate(
         arriving = amount_usd - cost.total_usd
         cost_usd = cost.total_usd
         delay = withdrawal_delay_seconds(chain, config)
+        if preview:
+            return RotationOutcome(True, "", cost_usd, delay)
         ledger.add_travel(cost)
     else:
         if not asset.deposit_enabled:
@@ -346,6 +351,8 @@ def rotate(
         arriving = amount_usd
         cost_usd = gas_usd
         delay = deposit_delay_seconds(chain, config)
+        if preview:
+            return RotationOutcome(True, "", cost_usd, delay)
         ledger.add_gas(chain, gas_usd)
 
     setattr(inventory, source, getattr(inventory, source) - amount_usd)

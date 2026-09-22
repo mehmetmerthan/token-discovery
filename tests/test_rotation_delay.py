@@ -20,10 +20,11 @@ from arbsim.sim.portfolio import Inventory, rotate, rotate_liquidity
 from .factories import make_chain_token, make_route
 
 
-def _config(enabled: bool = True, patience: float = 0.0) -> Config:
+def _config(enabled: bool = True, patience: float = 0.0, earnings: float = 0.0) -> Config:
     config = Config()
     config.rotation.enabled = enabled
     config.rotation.patience_seconds = patience
+    config.rotation.min_net_earnings_multiple = earnings
     config.rotation.withdrawal_delay_seconds = {"base": 600.0}
     config.rotation.deposit_delay_seconds = {"base": 120.0}
     return config
@@ -236,6 +237,40 @@ class TestTheBotRebalances:
     def test_the_shipped_default_waits_ten_minutes(self):
         assert Config().rotation.patience_seconds == pytest.approx(600.0)
         assert Config.load("config.yaml").rotation.patience_seconds == pytest.approx(600.0)
+
+    def test_a_transfer_is_paid_from_what_the_route_has_netted(self):
+        """MOG: a $2.50 deposit was made to enable a $0.11 trade."""
+        route = make_route(gas_usd=2.50)
+        route.quote_chain_token = _usdc()
+        config = _config(earnings=2.0)
+        bot = RouteBot(route, config)
+        for _ in range(3):
+            bot._spend_inventory(bid=False, notional=100.0)
+        bot.realised_profit_usd = 0.11
+        bot._rebalance(now=0.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        assert bot.stats.rotations == 0
+        assert bot.stats.rotations_unearned == 2
+        bot.realised_profit_usd = 10.0
+        bot._rebalance(now=1.0, token_price_usd=2.0, bridge_price_usd=1.0)
+        assert bot.stats.rotations == 2
+
+    def test_the_shipped_default_requires_twice_the_cost(self):
+        assert Config().rotation.min_net_earnings_multiple == pytest.approx(2.0)
+        assert Config.load("config.yaml").rotation.min_net_earnings_multiple == pytest.approx(2.0)
+
+    def test_a_preview_moves_nothing(self):
+        from arbsim.sim.portfolio import rotate
+
+        inventory = Inventory(cex_token_usd=500.0)
+        ledger = CostLedger()
+        outcome = rotate(
+            make_route(), inventory, "cex_token_usd", "dex_token_usd", 250.0,
+            _config(), ledger, 2.0, now=0.0, preview=True,
+        )
+        assert outcome.ok and outcome.cost_usd == pytest.approx(1.0)
+        assert inventory.cex_token_usd == pytest.approx(500.0)
+        assert inventory.in_transit == []
+        assert ledger.withdrawal_usd == 0.0
 
     def test_a_refused_transfer_is_counted(self):
         route = make_route()

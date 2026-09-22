@@ -114,6 +114,8 @@ class RouteSummary:
     followup_observations: int = 0
     typical_closing_bps: float = 0.0
     rotations_refused: int = 0
+    rotations_unearned: int = 0
+    declined_transfers_suspended: int = 0
     travel_cost_usd: float = 0.0
     flat_fee_profit_usd: float = 0.0
     """Profit with every CEX leg at the flat schedule: the pre-audit figure."""
@@ -255,6 +257,8 @@ class RouteSummary:
             "followup_observations": self.followup_observations,
             "typical_closing_bps": round(self.typical_closing_bps, 3),
             "rotations_refused": self.rotations_refused,
+            "rotations_unearned": self.rotations_unearned,
+            "declined_transfers_suspended": self.declined_transfers_suspended,
             "travel_cost_usd": round(self.travel_cost_usd, 4),
             "flat_fee_profit_usd": round(self.flat_fee_profit_usd, 4),
             "own_impact_cost_usd": round(self.own_impact_cost_usd, 4),
@@ -659,13 +663,15 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.impacted_trades = bot.stats.impacted_trades
     summary.book_levels_gone = bot.book_memory.gone
     summary.book_levels_refilled = bot.book_memory.refilled
-    summary.book_levels_expired_unchanged = bot.book_memory.expired_unchanged
+    summary.book_levels_expired_unchanged = bot.book_memory.held_unchanged
     summary.conditional_drift_draws = bot.drift.conditional_draws
     summary.symmetric_drift_draws = bot.drift.symmetric_draws
     summary.conditional_drift_samples = bot.drift.conditional_count
     summary.followup_observations = bot.stats.followup_observations
     summary.typical_closing_bps = bot.drift.typical_closing_bps()
     summary.rotations_refused = bot.stats.rotations_refused
+    summary.rotations_unearned = bot.stats.rotations_unearned
+    summary.declined_transfers_suspended = bot.stats.declined_transfers_suspended
     summary.travel_cost_usd = bot.stats.travel_cost_usd
     summary.costs = bot.ledger
 

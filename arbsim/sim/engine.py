@@ -112,6 +112,9 @@ class SimulationEngine:
         """Routes confirmed this cycle with an open gap: read again next cycle."""
         self.followup_confirmations = 0
         self.max_followups_per_tick = 16
+        self._transfer_status_checked_at = 0.0
+        self.transfer_status_changes = 0
+        """Assets the exchange enabled or suspended while the run was on."""
         self.routes = {route.route_id: route for route in routes}
         self.bots = {
             route.route_id: RouteBot(route, config) for route in routes
@@ -197,6 +200,60 @@ class SimulationEngine:
             result.ended_at = time.time()
 
         return result
+
+    async def _refresh_transfer_status(self, now: float) -> None:
+        """Ask the exchange again whether each route's assets can move.
+
+        Discovery checked once. KuCoin suspended COQ deposits and
+        withdrawals on Avalanche during the 24-hour run, and the route kept
+        trading inventory it could never rebalance. A suspended asset stops
+        its route from opening new cycles; a re-enabled one lets it resume.
+        """
+        interval = self.config.rotation.transfer_status_refresh_seconds
+        if interval <= 0 or now - self._transfer_status_checked_at < interval:
+            return
+        fetch = getattr(self.kucoin, "fetch_currencies", None)
+        if fetch is None:
+            return
+        self._transfer_status_checked_at = now
+        try:
+            currencies = await fetch(use_cache=False)
+        except Exception as exc:  # noqa: BLE001 - a failed refresh keeps the last answer
+            logger.warning("transfer status refresh failed: %s", exc)
+            return
+
+        from ..discovery.routes import normalise_quote_symbol
+        from ..discovery.universe import map_chain
+
+        def lookup(symbol: str, chain_id: str):
+            currency = currencies.get(symbol)
+            if currency is None:
+                return None
+            for kucoin_chain, token in currency.tokens.items():
+                if map_chain(kucoin_chain) == chain_id:
+                    return token
+            return None
+
+        for route in self.routes.values():
+            for attribute, symbol in (
+                ("chain_token", route.token_symbol),
+                ("quote_chain_token", normalise_quote_symbol(route.pool.quote_symbol)),
+            ):
+                current = getattr(route, attribute)
+                fresh = lookup(symbol, route.pool.chain_id)
+                if current is None or fresh is None:
+                    continue
+                if (fresh.withdrawal_enabled, fresh.deposit_enabled) != (
+                    current.withdrawal_enabled, current.deposit_enabled
+                ):
+                    self.transfer_status_changes += 1
+                    logger.warning(
+                        "%s on %s: withdraw %s -> %s, deposit %s -> %s",
+                        symbol, route.pool.chain_id,
+                        current.withdrawal_enabled, fresh.withdrawal_enabled,
+                        current.deposit_enabled, fresh.deposit_enabled,
+                    )
+                setattr(route, attribute, fresh)
 
     def _refresh_cex_fees(self, tickers: dict[str, dict]) -> None:
         """Adopt the fee the venue publishes this tick.
@@ -319,6 +376,7 @@ class SimulationEngine:
 
         bridge_prices = _bridge_prices(tickers)
         self._refresh_cex_fees(tickers)
+        await self._refresh_transfer_status(now)
         signals = []
         for route_id, bot in self.bots.items():
             route = self.routes[route_id]

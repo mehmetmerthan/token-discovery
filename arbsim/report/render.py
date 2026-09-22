@@ -159,7 +159,8 @@ def _data_quality(summary: RunSummary) -> str:
         "impacted": 0,
         "levels_gone": 0, "levels_refilled": 0, "levels_expired": 0,
         "conditional_draws": 0, "symmetric_draws": 0, "followups": 0,
-        "rotations": 0, "rotations_refused": 0,
+        "rotations": 0, "rotations_refused": 0, "rotations_unearned": 0,
+        "transfers_suspended": 0,
     }
     travel_cost_usd = 0.0
     drift_cost = drift_gain = drift_capped_usd = book_trim_usd = 0.0
@@ -190,6 +191,8 @@ def _data_quality(summary: RunSummary) -> str:
             totals["followups"] += route.followup_observations
             totals["rotations"] += route.rotations
             totals["rotations_refused"] += route.rotations_refused
+            totals["rotations_unearned"] += route.rotations_unearned
+            totals["transfers_suspended"] += route.declined_transfers_suspended
             travel_cost_usd += route.travel_cost_usd
             totals["levels_gone"] += route.book_levels_gone
             totals["levels_refilled"] += route.book_levels_refilled
@@ -225,7 +228,7 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  book unchanged since our last fill      {totals['book_unchanged']:>8,}"
         f"\n  only crossing depth was one we had taken {totals['book_consumed']:>7,}"
         f"\n  crossing depth our own fills had taken  ${book_trim_usd:>11,.2f}"
-        f"\n  levels we took: gone / refilled / same  {totals['levels_gone']:>8,}"
+        f"\n  levels we took: gone / refilled / held  {totals['levels_gone']:>8,}"
         f" / {totals['levels_refilled']:,} / {totals['levels_expired']:,}"
         f"\n  trades priced with our own swap in pool {totals['impacted']:>8,}"
         f"\n  drift drawn from the gap's own follow-up {totals['conditional_draws']:>7,}"
@@ -234,6 +237,8 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  inventory transfers made / refused      {totals['rotations']:>8,}"
         f" / {totals['rotations_refused']:,}   (travel cost ${travel_cost_usd:,.2f},"
         " taken from profit)"
+        f"\n  transfers waiting for the route to earn {totals['rotations_unearned']:>8,}"
+        f"\n  cycles refused: exchange suspended asset {totals['transfers_suspended']:>7,}"
     )
 
 

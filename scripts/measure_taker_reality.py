@@ -55,7 +55,9 @@ from arbsim.sim.quoting import (
 
 logger = logging.getLogger("taker_reality")
 
-DEFAULT_TOKENS = ("AKE", "COQ", "UB", "HANA", "DEUS", "RAIN", "BR")
+DEFAULT_TOKENS = ("POP", "MUBARAK", "AIOZ", "WOD", "TOKEN", "AKE", "COQ")
+"""The routes that carried the 24-hour run of 2026-09-22, plus AKE and COQ
+from the earlier runs. Change with --tokens."""
 LEVELS_KEPT = 10
 """Top levels stored per side, enough to follow the levels a fill touches."""
 

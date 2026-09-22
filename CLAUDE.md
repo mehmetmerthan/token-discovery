@@ -39,10 +39,17 @@ so COQ is measured (`f13fffa`); two-way inventory rotation with delays,
 minimums and fees taken from profit (`4697de5`); per-trade counterfactuals
 and a "REALISM ADJUSTMENTS" report section (`aa70dd2`).
 
-**No run on the fixed build has finished yet.** `runs/audit-smoke` (20
-min, 6 s, 2026-09-21 12:00 UTC) was the machinery check. The numbers in
-`runs/full24` and `runs/long1` are the pre-audit ones and are wrong in the
-ways above; keep them as evidence, do not quote them as results.
+**`runs/real1` (24 h, 6 s, 2026-09-21 18:00 to 09-22 18:00 UTC) is the
+first full run on the audited build: $69.68 on 174 trades, 14 tokens, all
+at 99–100% win.** It is not a result: reading it against outside sources
+found four more holes, all fixed since (`docs/run-real1-2026-09-22.md`):
+KuCoin suspended COQ transfers during the run and the engine never
+re-checked; the drift model was conditioned on the 10 bps screening gap
+instead of the trade condition, so it charged almost nothing; transfers ate
+36% of gross ($2.50 to enable a $0.11 MOG trade); and unchanged book levels
+were forgotten after two minutes and eaten again. The numbers in
+`runs/full24` and `runs/long1` are pre-audit and wrong; keep all of them
+as evidence, quote none of them as results.
 
 ## What has been verified against reality (not just unit-tested)
 
@@ -88,27 +95,39 @@ own accounting; do not expect them to overturn this.
 
 ## What to run next, in order
 
-1. **The 1-second measurement again, in the peak window** (09:00–12:00
-   UTC, i.e. 12:00–15:00 Istanbul; the first recording was 12:58–15:57
-   UTC). About 3 h, public endpoints only:
+Never run the measurement and a simulation at the same time from one
+machine: together they exhaust KuCoin's per-address request budget and
+both degrade.
+
+1. **A 24-hour run on the current build** (the first whose number can be
+   read at face value):
    ```
-   python -m scripts.measure_taker_reality --tokens AKE,COQ,UB,HANA,DEUS,RAIN,BR --duration 10800 --output out/taker_reality_2.jsonl
+   python -m arbsim run --duration 86400 --interval 6 --evm-only --checkpoint-interval 3600 --output runs/real2
+   ```
+   Send back `runs/real2/report.txt`, `trades.jsonl`, `routes.csv`. Check
+   the report's `typical_closing_bps` per route is no longer 0.00, that
+   COQ (if still suspended) shows refused cycles, and how much the
+   transfer line fell.
+2. **The 1-second measurement on the tokens that carried real1**, in the
+   peak window (09:00–12:00 UTC, i.e. 12:00–15:00 Istanbul), on a day
+   with no simulation running:
+   ```
+   python -m scripts.measure_taker_reality --duration 10800 --output out/taker_reality_2.jsonl
    python -m scripts.analyse_taker_reality out/taker_reality_2.jsonl
    ```
-   The tool now prices the condition at each pool's declared fee and
-   replays every opportunity's profit at latency itself.
-2. **First full run on the fixed build**, same interval as full24:
-   ```
-   python -m arbsim run --duration 43200 --interval 6 --evm-only --checkpoint-interval 3600 --output runs/real1
-   ```
-   12 h. Send back `runs/real1/report.txt`, `trades.jsonl`, `routes.csv`.
-3. **Second run on a later day**, identical command into `runs/real2`.
-4. **Verdict per route, never pooled.** A route counts only if its
-   realistic profit is positive with at least 30 trades in both runs.
-   Warning signs to print beside it: one-direction share, follow-up share,
-   win rate, hour concentration, top-10-trade share. If nothing passes,
-   the answer is no, and the REALISM ADJUSTMENTS table says which term
-   removed the profit.
+   The default token list is now POP, MUBARAK, AIOZ, WOD, TOKEN, AKE, COQ.
+   The replay section says what each opportunity would have paid at
+   latency; the level-survival lines say whether POP's stale quotes sit
+   long enough for a 6-second poller.
+3. **A second 24-hour run on a later day**, identical command into
+   `runs/real3`.
+4. **Verdict per route, never pooled.** A route counts only if its profit
+   is positive with at least 30 trades in both 24-hour runs, its token
+   moves both ways at the exchange, and the measurement shows its gaps
+   surviving the chain's latency. Warning signs to print beside it:
+   one-direction share, follow-up share, win rate, hour concentration,
+   top-10-trade share. If nothing passes, the answer is no, and the
+   REALISM ADJUSTMENTS table says which term removed the profit.
 
 ## Assumptions the result still rests on (list them with any figure)
 
@@ -139,7 +158,14 @@ total is over N × $1,000, not $1,000.
   repurchase was missing for a year of commits).
 - **A simulator must remove what it takes.** Fills consume book levels
   and swaps move pools; a snapshot refreshed from the venue contains
-  neither, so the engine has to carry its own footprint forward.
+  neither, so the engine has to carry its own footprint forward. An
+  unchanged order is the same order, however long it sits.
+- **Condition a model on the event it is used for.** A drift sample
+  conditioned on the screen's 10 bps gap was noise around zero; on the
+  trade's own condition the same routes reverse by 135 bps.
+- **Anything checked once at discovery can change during a run.** COQ's
+  transfers were suspended mid-run; fees and transfer status are now
+  re-read while running.
 - **The inverse is also a bug:** do not treat "we could not measure" as
   evidence against a pool. Fail-closed on sizing, not on our own tooling
   gaps.
@@ -156,7 +182,7 @@ total is over N × $1,000, not $1,000.
 ## Running things
 
 ```
-python -m pytest                      # 1,098 tests, ~1.5 min
+python -m pytest                      # 1,122 tests, ~1.5 min
 python -m arbsim selftest             # paper replication
 python -m arbsim run --duration 43200 --interval 6 --evm-only \
     --checkpoint-interval 3600 --output runs/NAME
@@ -173,9 +199,10 @@ two runs sharing a directory. `config.yaml` has `execution:` and
 only makes the simulator more optimistic.
 
 `runs/` and `out/` are not in git. Keep `runs/full24` (+ `.log`),
-`runs/long1`, `runs/invsmoke`, `runs/audit-smoke`, `out/dc_universe.jsonl`,
-`out/dc_confirmed.jsonl`, `out/persist2.jsonl`: they are the evidence the
-audit cites.
+`runs/long1`, `runs/invsmoke`, `runs/audit-smoke`, `runs/real1`,
+`out/dc_universe.jsonl`, `out/dc_confirmed.jsonl`, `out/persist2.jsonl`,
+`out/taker_reality_1.jsonl`: they are the evidence the audit and the
+measurement documents cite.
 
 ## Working with the user
 

@@ -194,8 +194,12 @@ class BotStats:
     """Chain reads taken because the gap was open on the previous cycle."""
     rotations_refused: int = 0
     """Transfers a low bucket asked for that could not be made."""
+    rotations_unearned: int = 0
+    """Transfers not made because the route had not yet netted their cost."""
     travel_cost_usd: float = 0.0
     """Withdrawal fees and transfer gas paid to move inventory, net of profit."""
+    declined_transfers_suspended: int = 0
+    """Cycles refused because the exchange had stopped moving the asset."""
 
 
 class RouteBot:
@@ -681,7 +685,14 @@ class RouteBot:
             return RouteSignal(self.route.route_id, False, "implausible edge")
 
         threshold = self._screening_threshold(pool, reference)
-        self.gap_open = edge >= threshold
+        # The drift model's conditioning event must be the trade's own
+        # condition, not the screen's. Conditioned on a 10 bps screening
+        # gap, the follow-up sample was mostly noise around zero and every
+        # route reported a typical closing move of 0.00 while the 1-second
+        # measurement showed AKE reversing 135 bps within 2 s of a real
+        # opportunity. A gap counts as open here only when it clears the
+        # taker spread at the nominal size.
+        self.gap_open = edge >= self._taker_spread_bps(pool, reference)
         if edge < threshold:
             # The gap has closed. Whatever our earlier swap would have done
             # to the pool, the market has moved on from it.
@@ -711,6 +722,32 @@ class RouteBot:
 
         self._place(pool, bridge_price_usd, reference, now)
         return RouteSignal(self.route.route_id, False, "quoted", edge)
+
+    def _taker_spread_bps(self, pool: Pool, reference: float) -> float:
+        """The spread a taker cycle at the nominal size needs to clear cost.
+
+        Cheap enough for every route every tick: one slippage evaluation
+        and, on a triangular route, one probe of the last known book.
+        """
+        from ..core.amm import Side, slippage_exact
+
+        notional = self.config.capital.resolved_max_trade_usd()
+        quantity = notional / reference if reference > 0 else 0.0
+        dex_slippage = (
+            slippage_exact(pool, quantity, Side.SELL_BASE) if quantity > 0 else 0.0
+        )
+        cex_slippage = 0.0
+        if (
+            self.route.strategy is Strategy.TRIANGULAR
+            and self.last_book is not None
+            and quantity > 0
+        ):
+            probe = self.last_book.sell_base(quantity)
+            if not probe.is_empty:
+                cex_slippage = abs(probe.slippage)
+        return choose_spread_bps(
+            self.route, self.config, notional, dex_slippage, cex_slippage, style="taker"
+        )
 
     def _screening_threshold(self, pool: Pool, reference: float) -> float:
         """Edge that justifies spending a request on full depth.
@@ -1120,6 +1157,10 @@ class RouteBot:
         resting = self.quote
         if resting is None:
             return None
+        if self._transfers_suspended():
+            self.stats.declined_transfers_suspended += 1
+            self.quote = None
+            return None
 
         side = ""
         fill_price = 0.0
@@ -1207,6 +1248,12 @@ class RouteBot:
         it is a live gap. Buying at the CEX and selling on-chain (or the
         reverse) captures it without waiting for anyone to trade against us.
         """
+        # A token the exchange has stopped moving cannot be rebalanced, so
+        # no new cycle is opened on it. KuCoin suspended COQ during the
+        # 24-hour run and the route kept trading for hours.
+        if self._transfers_suspended():
+            self.stats.declined_transfers_suspended += 1
+            return None
         # A gap in a direction the balances cannot fund is not a trade, however
         # wide. Counted apart from the gas floor so a run can show how much of
         # its opportunity it simply had no inventory for.
@@ -1539,6 +1586,21 @@ class RouteBot:
             "drift_capped_usd": round(capped_usd, 6),
         }
 
+    def _transfers_suspended(self) -> bool:
+        """Whether the exchange has stopped moving the token or the quote asset.
+
+        Unknown is not suspended: discovery already required a token that
+        moves both ways, and a route whose quote asset the exchange does
+        not list on this chain has simply never been able to rotate it.
+        """
+        token = self.route.chain_token
+        if token is not None and not (token.withdrawal_enabled and token.deposit_enabled):
+            return True
+        quote = self.route.quote_chain_token
+        if quote is not None and not (quote.withdrawal_enabled and quote.deposit_enabled):
+            return True
+        return False
+
     def _inventory_available_usd(self, bid: bool) -> float:
         """How much of one direction the route's balances can still fund.
 
@@ -1641,6 +1703,16 @@ class RouteBot:
                 continue
             if getattr(inventory, source) < amount + low_mark:
                 continue
+            # A route pays for a transfer out of what it has already netted.
+            multiple = rotation.min_net_earnings_multiple
+            if multiple > 0:
+                quote = rotate(
+                    self.route, inventory, source, destination, amount,
+                    self.config, self.ledger, price, now, preview=True,
+                )
+                if quote.ok and self.realised_profit_usd < multiple * quote.cost_usd:
+                    self.stats.rotations_unearned += 1
+                    continue
             outcome = rotate(
                 self.route, inventory, source, destination, amount,
                 self.config, self.ledger, price, now,

@@ -15,17 +15,20 @@ fresh snapshot is reduced by those quantities wherever the level still
 stands.  Two rules err deliberately toward refusing money:
 
 * an entry is forgotten only when its level has left the snapshot (someone
-  else filled it, or it was pulled) or when it is older than the memory
-  window; a level that merely changed size is still the one we took from;
+  else filled it, or it was pulled) or when the level has grown past the
+  size we saw after the memory window -- a maker re-posted.  A level that
+  still sits at exactly the size we saw is the same order, however long it
+  sits there: the 24-hour run found 40 such levels still there two
+  minutes later and, under a time-only expiry, ate them again.  A level
+  that shrank was touched by someone else, and what is left is still
+  treated as the order we took from;
 * while the venue's sequence number has not moved since our fill, the
   snapshot *is* the book we already traded against, and the market is
   refused outright rather than reduced.
 
-The window is an assumption about how fast makers re-post at a price they
-were just hit at, so every remembered level is classified when it leaves
-the memory: gone before the window ended, refilled (grew past the size we
-saw), or expired unchanged.  Those counts are what turn the window from a
-guess into something a run can check.
+Every remembered level is classified as it goes: gone, refilled, or held
+unchanged past the window.  Those counts are what let a run say whether
+the books it trades against churn or sit.
 
 Memory is per bot.  Two routes on the same token can still take the same
 level in the same cycle, which is consistent with the per-route capital
@@ -51,6 +54,8 @@ class ConsumedLevel:
     sequence: int
     size_seen: float
     """The level's size when we took from it, to recognise a refill."""
+    held: bool = False
+    """Already counted as held unchanged past the window."""
 
 
 @dataclass
@@ -58,12 +63,14 @@ class BookMemory:
     """Per-market record of the liquidity our fills have already used."""
 
     ttl_seconds: float = 120.0
+    """After this long a level that has grown is new liquidity and is
+    forgotten; a level that has not grown is kept for as long as it sits."""
     gone: int = 0
-    """Levels that left the book before the window ended."""
+    """Levels that left the book."""
     refilled: int = 0
-    """Levels still there at expiry and larger than when we took from them."""
-    expired_unchanged: int = 0
-    """Levels still there at expiry, no larger than when we took from them."""
+    """Levels that grew past the size we saw after the window: re-posted."""
+    held_unchanged: int = 0
+    """Levels still sitting past the window at no more than the size we saw."""
     _levels: dict[tuple[str, str], list[ConsumedLevel]] = field(default_factory=dict)
     _last_sequence: dict[str, int] = field(default_factory=dict)
 
@@ -130,9 +137,10 @@ class BookMemory:
             if now - entry.filled_at > self.ttl_seconds:
                 if size_now > entry.size_seen * (1.0 + 1e-9):
                     self.refilled += 1
-                else:
-                    self.expired_unchanged += 1
-                continue
+                    continue
+                if not entry.held:
+                    entry.held = True
+                    self.held_unchanged += 1
             kept.append(entry)
             taken[entry.price] = taken.get(entry.price, 0.0) + entry.quantity
         if kept:

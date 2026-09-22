@@ -62,15 +62,34 @@ class TestThePureMemory:
         again = memory.effective(_book(), now=2.0)
         assert again.bids[0].size == pytest.approx(125.0)
 
-    def test_expiry_classifies_the_level(self):
+    def test_an_unchanged_level_is_held_past_the_window(self):
+        """The 24-hour run found 40 such levels and ate them again."""
         memory = BookMemory(ttl_seconds=10.0)
         book = _book()
         memory.record("TKN-USDT", "bids", book.sell_base(100.0), now=0.0, book=book)
-        memory.effective(_book(top_bid_size=125.0), now=11.0)
-        assert memory.expired_unchanged == 1
-        memory.record("TKN-USDT", "bids", book.sell_base(100.0), now=20.0, book=book)
-        memory.effective(_book(top_bid_size=500.0), now=31.0)
+        effective = memory.effective(_book(top_bid_size=125.0), now=11.0)
+        assert effective.bids[0].size == pytest.approx(25.0)
+        assert memory.held_unchanged == 1
+        # ...and is counted once, however long it sits.
+        later = memory.effective(_book(top_bid_size=125.0), now=3_600.0)
+        assert later.bids[0].size == pytest.approx(25.0)
+        assert memory.held_unchanged == 1
+
+    def test_a_level_that_grew_after_the_window_is_new_liquidity(self):
+        memory = BookMemory(ttl_seconds=10.0)
+        book = _book()
+        memory.record("TKN-USDT", "bids", book.sell_base(100.0), now=0.0, book=book)
+        effective = memory.effective(_book(top_bid_size=500.0), now=11.0)
+        assert effective.bids[0].size == pytest.approx(500.0)
         assert memory.refilled == 1
+        assert memory.remembered("TKN-USDT") == 0
+
+    def test_a_level_that_shrank_is_still_the_order_we_took_from(self):
+        memory = BookMemory(ttl_seconds=10.0)
+        book = _book()
+        memory.record("TKN-USDT", "bids", book.sell_base(100.0), now=0.0, book=book)
+        effective = memory.effective(_book(top_bid_size=110.0), now=11.0)
+        assert effective.bids[0].size == pytest.approx(10.0)
 
     def test_inside_the_window_a_grown_level_is_still_reduced(self):
         memory = BookMemory(ttl_seconds=120.0)
@@ -159,11 +178,18 @@ class TestTheAuditReplay:
         one, two = self._twice(bot, _book(), replaced)
         assert len(one) == 1 and len(two) == 1
 
-    def test_the_memory_expires(self):
+    def test_an_unchanged_bid_is_never_eaten_again(self):
         bot = _bot()
         bot.config.execution.book_memory_seconds = 3.0
         bot.book_memory.ttl_seconds = 3.0
         one, two = self._twice(bot, _book(), _book())
+        assert len(one) == 1 and two == []
+
+    def test_a_refilled_bid_trades_again_after_the_window(self):
+        bot = _bot()
+        bot.config.execution.book_memory_seconds = 3.0
+        bot.book_memory.ttl_seconds = 3.0
+        one, two = self._twice(bot, _book(), _book(top_bid_size=400.0))
         assert len(one) == 1 and len(two) == 1
 
     def test_an_unchanged_sequence_is_refused(self):

@@ -106,6 +106,18 @@ class TestTheBotFeedsIt:
         bot.screen(pool, 1.999, 2.001, 1.0, time.time())
         assert not bot.gap_open
 
+    def test_a_gap_below_the_trade_condition_is_not_open(self):
+        """15 bps clears the screen's 10 bps but not a taker's cost.
+
+        Conditioned on the screen, the follow-up sample was noise around
+        zero and every route reported a typical closing move of 0.00.
+        """
+        bot = RouteBot(make_route(), Config())
+        pool = make_pool(price_native=2.0).to_pool()
+        signal = bot.screen(pool, 2.003, 2.004, 1.0, time.time())
+        assert signal.needs_execution  # the screen still looks
+        assert not bot.gap_open  # but the drift model does not count it
+
     def test_observe_chain_closes_the_open_sample(self):
         bot = RouteBot(make_route(), Config())
         pool = make_pool(price_native=2.0).to_pool()

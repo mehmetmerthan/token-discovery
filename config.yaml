@@ -237,6 +237,15 @@ rotation:
   # on the fixed build paid a $2.06 withdrawal fee to refill a bucket that
   # one $1.56 trade had emptied.
   patience_seconds: 600.0
+  # A transfer is paid only out of what the route has already netted: its
+  # realised profit after earlier transfers must be at least this many
+  # times the transfer's cost. The 24-hour run spent $39.76 on transfers
+  # against $109.44 of gross profit, once $2.50 to enable a $0.11 trade.
+  min_net_earnings_multiple: 2.0
+  # Ask the exchange again, this often, whether each asset can still move.
+  # COQ's transfers were suspended during the 24-hour run and the route
+  # kept trading inventory it could never rebalance.
+  transfer_status_refresh_seconds: 1800.0
   # Per-chain overrides in seconds; the built-in table in
   # arbsim/sim/portfolio.py holds the defaults (assumed, not measured).
   withdrawal_delay_seconds: {}
