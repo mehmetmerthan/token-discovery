@@ -93,41 +93,41 @@ different venue pair where gaps persist. The two 12-hour runs below are
 still worth doing because they are cheap and settle it with the engine's
 own accounting; do not expect them to overturn this.
 
-## What to run next, in order
+## The final test, and the rule that decides it (fixed 2026-09-22)
 
-Never run the measurement and a simulation at the same time from one
-machine: together they exhaust KuCoin's per-address request budget and
-both degrade.
+No further 24-hour simulations. `runs/real1` already supplies what a
+simulation can: a full day of trade frequency and size per route with the
+mechanics working. The one thing it cannot supply is whether the quotes on
+the routes that carried it are still there when a transaction lands, and
+that is measured from real books and real pools, not simulated.
 
-1. **A 24-hour run on the current build** (the first whose number can be
-   read at face value):
-   ```
-   python -m arbsim run --duration 86400 --interval 6 --evm-only --checkpoint-interval 3600 --output runs/real2
-   ```
-   Send back `runs/real2/report.txt`, `trades.jsonl`, `routes.csv`. Check
-   the report's `typical_closing_bps` per route is no longer 0.00, that
-   COQ (if still suspended) shows refused cycles, and how much the
-   transfer line fell.
-2. **The 1-second measurement on the tokens that carried real1**, in the
-   peak window (09:00–12:00 UTC, i.e. 12:00–15:00 Istanbul), on a day
-   with no simulation running:
-   ```
-   python -m scripts.measure_taker_reality --duration 10800 --output out/taker_reality_2.jsonl
-   python -m scripts.analyse_taker_reality out/taker_reality_2.jsonl
-   ```
-   The default token list is now POP, MUBARAK, AIOZ, WOD, TOKEN, AKE, COQ.
-   The replay section says what each opportunity would have paid at
-   latency; the level-survival lines say whether POP's stale quotes sit
-   long enough for a 6-second poller.
-3. **A second 24-hour run on a later day**, identical command into
-   `runs/real3`.
-4. **Verdict per route, never pooled.** A route counts only if its profit
-   is positive with at least 30 trades in both 24-hour runs, its token
-   moves both ways at the exchange, and the measurement shows its gaps
-   surviving the chain's latency. Warning signs to print beside it:
-   one-direction share, follow-up share, win rate, hour concentration,
-   top-10-trade share. If nothing passes, the answer is no, and the
-   REALISM ADJUSTMENTS table says which term removed the profit.
+**One recording**, 12 hours, from 12:00 to 24:00 Istanbul time (09:00 to
+21:00 UTC, both active windows), with nothing else running on the machine:
+```
+python -m scripts.measure_taker_reality --duration 43200 --output out/taker_reality_final.jsonl
+python -m scripts.analyse_taker_reality out/taker_reality_final.jsonl
+```
+Default tokens: POP, MUBARAK, AIOZ, WOD, TOKEN, AKE. About 350 MB on disk;
+KuCoin request budget about 55% used.
+
+**Decision rule, per route, from the replay "every 6 s, as the engine":**
+PASS only if delivered profit is positive on at least 10 replayed trades,
+delivered is at least half of decided (latency does not eat the edge),
+and at least 30% of the notional a fill would have taken is still in the
+book 6 s later (its quotes sit long enough for a 6-second poller). A
+passing route's daily figure is real1's gross for that route times the
+recording's delivered-to-decided ratio, less the transfers the new policy
+would have allowed. Everything else is a FAIL and the answer for the
+strategy is no. Already decided without this recording: AKE, BR, HANA,
+RAIN and UB fail (3-hour recording of 2026-09-21); COQ fails (transfers
+suspended). A second identical recording on another day confirms a pass;
+it is not needed to confirm a fail.
+
+**The ceiling, known now:** even if every real1 trade had been real, the
+day's gross was $109.44 across fourteen routes, and trade sizes were set
+by KuCoin's thin books ($43 median on POP), not by capital. More capital
+does not raise it; faster execution than 6-second REST polling would be a
+different system.
 
 ## Assumptions the result still rests on (list them with any figure)
 

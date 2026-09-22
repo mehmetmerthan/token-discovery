@@ -205,6 +205,33 @@ def _walk_bids(levels: list, quantity: float) -> tuple[float, float, bool]:
     return filled, received, True
 
 
+def _consumed_asks(levels: list, budget: float) -> list:
+    spent = 0.0
+    out = []
+    for price, size in levels:
+        capacity = price * size
+        remaining = budget - spent
+        if remaining <= capacity:
+            out.append((price, remaining / price))
+            break
+        out.append((price, size))
+        spent += capacity
+    return out
+
+
+def _consumed_bids(levels: list, quantity: float) -> list:
+    filled = 0.0
+    out = []
+    for price, size in levels:
+        remaining = quantity - filled
+        if remaining <= size:
+            out.append((price, remaining))
+            break
+        out.append((price, size))
+        filled += size
+    return out
+
+
 def _crossing(levels: list, price: float, side: str) -> float:
     total = 0.0
     for level_price, size in levels:
@@ -228,6 +255,10 @@ def replay(rows: list[dict], cadence: int, nominal: float = 300.0, margin_bps: f
     triangular = rows[0].get("strategy") == "triangular"
     out: list[dict] = []
     last_trade = -1e18
+    taken: dict[tuple[str, float], float] = {}
+    """Levels our replayed fills consumed, keyed by (book side, price),
+    with the size seen: the same order is not eaten twice, exactly as the
+    engine's book memory refuses it."""
     for index in range(0, len(rows), cadence):
         row = rows[index]
         if row["t"] - last_trade < 6.0:
@@ -256,31 +287,53 @@ def replay(rows: list[dict], cadence: int, nominal: float = 300.0, margin_bps: f
         gas = float(row.get("gas_usd") or 0.0)
         ceiling = row.get("max_notional_usd")
         cap = nominal if ceiling is None else min(nominal, float(ceiling))
-        levels = row["asks"] if side == "bid" else row["bids"]
+        book_side = "asks" if side == "bid" else "bids"
+        # Remove what earlier replayed fills took, while those levels still
+        # sit at no more than the size we saw; a level that left or grew is
+        # new liquidity.
+        raw_levels = row[book_side]
+        present = {round(price, 12): size for price, size in raw_levels}
+        for key in list(taken):
+            if key[0] != book_side:
+                continue
+            size_now = present.get(round(key[1], 12))
+            if size_now is None or size_now > taken[key] * (1.0 + 1e-9):
+                del taken[key]
+        levels = []
+        for price, size in raw_levels:
+            left = size - taken.get((book_side, price), 0.0)
+            if left > 0:
+                levels.append([price, left])
         notional = min(cap, _crossing(levels, bid_price if side == "bid" else ask_price, side))
         if notional < 10.0:
             continue
 
-        def profit(ref_later: float) -> float | None:
+        def profit(ref_later: float) -> tuple[float, list] | None:
             if side == "bid":
-                quantity, spent, exhausted = _walk_asks(row["asks"], notional)
+                quantity, spent, exhausted = _walk_asks(levels, notional)
                 if exhausted or quantity <= 0:
                     return None
                 proceeds = quantity * ref_later * (1.0 - dex_cost) * (1.0 - bridge_fee)
-                return proceeds - spent * (1.0 + cex_fee) - gas
+                return proceeds - spent * (1.0 + cex_fee) - gas, _consumed_asks(levels, notional)
             expected = notional / reference * (1.0 - dex_cost)
             delivered = notional / ref_later * (1.0 - dex_cost)
-            filled, received, exhausted = _walk_bids(row["bids"], expected)
+            filled, received, exhausted = _walk_bids(levels, expected)
             if exhausted or filled <= 0:
                 return None
             shortfall = (expected - delivered) * ref_later
-            return received * (1.0 - cex_fee) - notional * (1.0 + bridge_fee) - shortfall - gas
+            value = received * (1.0 - cex_fee) - notional * (1.0 + bridge_fee) - shortfall - gas
+            return value, _consumed_bids(levels, expected)
 
         reference_later = later["spot"] * later.get("bridge", 1.0)
-        at_latency = profit(reference_later)
-        decided = profit(reference)
-        if at_latency is None or decided is None:
+        outcome_later = profit(reference_later)
+        outcome_now = profit(reference)
+        if outcome_later is None or outcome_now is None:
             continue
+        at_latency, consumed = outcome_later
+        decided = outcome_now[0]
+        for price, quantity in consumed:
+            key = (book_side, price)
+            taken[key] = taken.get(key, 0.0) + quantity
         out.append(
             {
                 "t": row["t"], "side": side, "notional": notional,

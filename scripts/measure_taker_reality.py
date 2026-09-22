@@ -55,9 +55,10 @@ from arbsim.sim.quoting import (
 
 logger = logging.getLogger("taker_reality")
 
-DEFAULT_TOKENS = ("POP", "MUBARAK", "AIOZ", "WOD", "TOKEN", "AKE", "COQ")
-"""The routes that carried the 24-hour run of 2026-09-22, plus AKE and COQ
-from the earlier runs. Change with --tokens."""
+DEFAULT_TOKENS = ("POP", "MUBARAK", "AIOZ", "WOD", "TOKEN", "AKE")
+"""The routes that carried the 24-hour run of 2026-09-22, plus AKE, whose
+reversal spikes calibrate the reading. COQ is left out: KuCoin suspended
+its transfers on 2026-09-22. Change with --tokens."""
 LEVELS_KEPT = 10
 """Top levels stored per side, enough to follow the levels a fill touches."""
 
