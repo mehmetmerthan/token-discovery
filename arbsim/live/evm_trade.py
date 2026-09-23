@@ -53,7 +53,7 @@ from ..exchanges.evm_rpc import (
     decode_address,
     decode_uint,
 )
-from .dex_quote import ROUTERS, SOLIDLY_ROUTERS
+from .dex_quote import ROUTERS, SOLIDLY_ROUTERS, decode_amounts_out
 from .wallet import Wallet
 
 logger = logging.getLogger(__name__)
@@ -558,6 +558,13 @@ class EvmTrader:
 
         Called before signing.  A revert here is free; the same revert
         mined costs the gas and tells us the same thing.
+
+        The two router families return different shapes.  A V3 router
+        returns ``amountOut`` as a single word.  A constant-product or
+        Solidly router returns ``uint256[] amounts``, whose first word is
+        the ABI offset (32): reading that as the output refused every V2
+        swap as "below the minimum".  The array is decoded with its length
+        checked, and the output is its last element.
         """
         transaction = {
             "from": self.wallet.address,
@@ -566,6 +573,8 @@ class EvmTrader:
             "value": "0x0",
         }
         raw = await self.rpc.call_from(plan.chain, transaction)
+        if plan.kind in ("v2", "solidly"):
+            return decode_amounts_out(raw, expected=2)[-1]
         return decode_uint(raw)
 
     async def execute(self, plan: SwapPlan, notional_usd: float) -> SwapResult:
@@ -587,6 +596,8 @@ class EvmTrader:
             simulated = await self.simulate(plan, router)
         except RpcReverted as exc:
             return SwapResult(reason=f"swap reverts against current state: {exc}")
+        except (RpcError, ValueError) as exc:
+            return SwapResult(reason=f"swap could not be simulated: {exc}")
         if simulated < plan.min_out_raw:
             return SwapResult(
                 reason=(

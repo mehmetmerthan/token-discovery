@@ -14,9 +14,11 @@ test key that might be real is a liability.
 from __future__ import annotations
 
 import pytest
+from eth_abi import encode as encode_abi
 
 from arbsim.live.evm_trade import (
     SELECTOR_EXACT_INPUT_SINGLE,
+    SELECTOR_SWAP_SOLIDLY,
     SELECTOR_SWAP_V2,
     EvmTrader,
     SwapPlan,
@@ -76,7 +78,16 @@ class FakeRpc:
     async def call_from(self, chain, transaction):
         if self.answers.get("simulate_reverts"):
             raise RpcReverted("simulated revert")
-        return "0x" + f"{self.answers.get('simulated', 10**18):064x}"
+        simulated = self.answers.get("simulated", 10**18)
+        data = transaction["data"]
+        if data.startswith((SELECTOR_SWAP_V2, SELECTOR_SWAP_SOLIDLY)):
+            # What the constant-product routers really return: uint256[]
+            # amounts, [amountIn, amountOut], ABI-encoded as offset, length,
+            # then the elements. Encoded by eth_abi, not by the code under
+            # test, so a shared misunderstanding cannot pass.
+            amount_in = int(data[10 : 10 + 64], 16)
+            return "0x" + encode_abi(["uint256[]"], [[amount_in, simulated]]).hex()
+        return "0x" + f"{simulated:064x}"
 
     async def chain_id(self, chain):
         return self.answers.get("chain_id", 56)
@@ -263,6 +274,61 @@ class TestRefusalBeforeSending:
         trader.max_gas_price_wei = 10**10
         with pytest.raises(UnsafePlan, match="ceiling"):
             await trader.execute(_plan(), notional_usd=50.0)
+
+
+class TestConstantProductSimulationReadsTheOutput:
+    """``swapExactTokensForTokens`` returns ``uint256[]``, not a uint.
+
+    The first word of that return is the ABI offset, 32, and the old
+    simulation read it as the output: every V2 and Solidly swap was
+    "simulated" at 32 raw units and refused as below its minimum. The
+    review confirmed the shape on the real Pancake V2 router.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_v2_swap_is_simulated_at_its_real_output(self):
+        trader = _trader(
+            armed=True,
+            simulated=999 * 10**15,
+            receipt={"status": "0x1", "gasUsed": "0x5208"},
+        )
+        plan = _plan(kind="v2", fee_bps=None)
+        assert await trader.simulate(plan, router_for_swap("bsc", "pancakeswap", "v2")) == 999 * 10**15
+        result = await trader.execute(plan, notional_usd=50.0)
+        assert result.sent is True
+        assert result.succeeded is True
+
+    @pytest.mark.asyncio
+    async def test_a_solidly_swap_is_simulated_at_its_real_output(self):
+        trader = _trader(
+            armed=True,
+            simulated=998 * 10**15,
+            receipt={"status": "0x1", "gasUsed": "0x5208"},
+        )
+        plan = _plan(chain="base", dex="aerodrome", kind="solidly", stable=False, fee_bps=None)
+        assert await trader.simulate(plan, router_for_swap("base", "aerodrome", "solidly")) == 998 * 10**15
+        result = await trader.execute(plan, notional_usd=50.0)
+        assert result.sent is True
+
+    @pytest.mark.asyncio
+    async def test_a_v2_output_below_the_minimum_is_still_refused(self):
+        """Reading the right word must not loosen the minimum check."""
+        trader = _trader(armed=True, simulated=10**15)
+        result = await trader.execute(_plan(kind="v2", fee_bps=None), notional_usd=50.0)
+        assert result.sent is False
+        assert "below the" in result.reason
+
+    @pytest.mark.asyncio
+    async def test_an_array_of_the_wrong_length_is_refused_not_guessed(self):
+        trader = _trader(armed=True)
+
+        async def three_amounts(chain, transaction):
+            return "0x" + encode_abi(["uint256[]"], [[1, 2, 3]]).hex()
+
+        trader.rpc.call_from = three_amounts
+        result = await trader.execute(_plan(kind="v2", fee_bps=None), notional_usd=50.0)
+        assert result.sent is False
+        assert trader.rpc.sent == []
 
 
 class TestApprovalsAreBounded:
