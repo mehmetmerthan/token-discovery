@@ -116,6 +116,7 @@ def _chain_confirmation(summary: RunSummary) -> str:
         f"{stats.get('significant_divergences', 0):>8,}",
         f"  rpc requests / failures              "
         f"{stats.get('rpc_requests', 0):>8,} / {stats.get('rpc_failures', 0):,}",
+        f"  whole cycles failed and skipped      {stats.get('failed_cycles', 0):>8,}",
     ]
     if unsupported:
         lines.append(
@@ -158,9 +159,11 @@ def _data_quality(summary: RunSummary) -> str:
         "drift_capped": 0, "book_unchanged": 0, "book_consumed": 0,
         "impacted": 0,
         "levels_gone": 0, "levels_refilled": 0, "levels_expired": 0,
+        "levels_relocated": 0,
         "conditional_draws": 0, "symmetric_draws": 0, "followups": 0,
         "rotations": 0, "rotations_refused": 0, "rotations_unearned": 0,
         "transfers_suspended": 0,
+        "below_floor": 0, "sent_below_floor": 0, "aborted": 0,
     }
     travel_cost_usd = 0.0
     drift_cost = drift_gain = drift_capped_usd = book_trim_usd = 0.0
@@ -197,6 +200,10 @@ def _data_quality(summary: RunSummary) -> str:
             totals["levels_gone"] += route.book_levels_gone
             totals["levels_refilled"] += route.book_levels_refilled
             totals["levels_expired"] += route.book_levels_expired_unchanged
+            totals["levels_relocated"] += route.book_levels_relocated
+            totals["below_floor"] += route.declined_below_floor
+            totals["sent_below_floor"] += route.sent_below_floor
+            totals["aborted"] += route.aborted_cycles
             drift_cost += route.drift_cost_usd
             drift_gain += route.drift_gain_usd
             drift_capped_usd += route.drift_gain_capped_usd
@@ -213,6 +220,9 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  price unmoved since this route traded   {totals['stale']:>8,}"
         f"\n  pool snapshot too old to trust          {totals['old']:>8,}"
         f"\n  priced out unprofitable, never sent     {totals['unprofitable']:>8,}"
+        f"\n  under the profit floor, not booked      {totals['below_floor']:>8,}"
+        f"\n  sent, landed under the profit floor     {totals['sent_below_floor']:>8,}"
+        f"\n  cycles aborted during execution         {totals['aborted']:>8,}"
         f"\n  too small to carry its own gas          {totals['too_small']:>8,}"
         f"\n  pool became too contested               {totals['contested']:>8,}"
         f"\n  pool too shallow at any tradeable size  {totals['shallow']:>8,}"
@@ -230,6 +240,8 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  crossing depth our own fills had taken  ${book_trim_usd:>11,.2f}"
         f"\n  levels we took: gone / refilled / held  {totals['levels_gone']:>8,}"
         f" / {totals['levels_refilled']:,} / {totals['levels_expired']:,}"
+        f"   (moved: {totals['levels_relocated']:,} gone levels back at another"
+        " price, same size, still taken)"
         f"\n  trades priced with our own swap in pool {totals['impacted']:>8,}"
         f"\n  drift drawn from the gap's own follow-up {totals['conditional_draws']:>7,}"
         f"   (coin flip: {totals['symmetric_draws']:,};"
@@ -256,7 +268,11 @@ def _header(summary: RunSummary) -> str:
         + f"\n  tokens analysed       {len(summary.tokens)}"
         + f"  ({len(summary.viable_tokens)} structurally viable)"
         + f"\n  simulated trades      {summary.total_trades}"
+        + f"\n  trade profit (gross)  ${summary.total_gross_profit_usd:,.4f}"
+        + f"\n  inventory transfers  -${summary.total_travel_cost_usd:,.4f}"
+        + "   (withdrawal fees and deposit gas)"
         + f"\n  simulated net profit  ${summary.total_profit_usd:,.4f}"
+        + "   (gross less transfers, as is every NET$ below)"
     )
 
 
@@ -267,7 +283,7 @@ def _token_table(tokens: list[TokenSummary]) -> str:
         "STRAT",
         "SCORE",
         "TRADES",
-        "PROFIT$",
+        "NET$",
         "$/HR",
         "SUST$/HR",
         "EDGE p90",
@@ -316,7 +332,9 @@ def _trade_table(tokens: list[TokenSummary], duration_hours: float) -> str:
         "TOKEN",
         "TRADES",
         "WIN%",
-        "PROFIT$",
+        "GROSS$",
+        "TRAVEL$",
+        "NET$",
         "VOLUME$",
         "ROI%",
         "MONTHLY%" if show_monthly else "$/HR",
@@ -331,6 +349,8 @@ def _trade_table(tokens: list[TokenSummary], duration_hours: float) -> str:
                 token.token,
                 str(token.trades),
                 f"{token.win_rate * 100:.0f}",
+                f"{token.gross_profit_usd:,.3f}",
+                f"{token.travel_cost_usd:,.3f}",
                 f"{token.profit_usd:,.3f}",
                 f"{token.volume_usd:,.0f}",
                 f"{token.roi * 100:.3f}",
@@ -347,7 +367,7 @@ def _trade_table(tokens: list[TokenSummary], duration_hours: float) -> str:
     if not show_monthly:
         table += (
             f"\n\n  ROI% is the return over this {duration_hours * 60:.0f}-minute"
-            " window on the capital assigned to each token."
+            " window, net of transfers, on the capital of all the token's routes."
             f"\n  A monthly projection is withheld below"
             f" {MIN_HOURS_FOR_MONTHLY_PROJECTION:.0f}h of observation:"
             " extrapolating this window to 30 days"
@@ -362,18 +382,19 @@ def _realism_table(tokens: list[TokenSummary]) -> str:
     """Per token: the profit booked, and what the pre-audit model would have.
 
     Every column is a mechanism the audit added, so a reader can see which
-    one moved the number. FLAT-FEE$ is the profit with every exchange leg
-    at the flat class-A schedule; IMPACT$ the cost of our own earlier swap
-    on the price we then traded at; DRIFT$ the in-flight move applied, and
-    CAPPED$ how much favourable drift the observed-gap cap took back;
-    TRAVEL$ withdrawal fees and transfer gas paid out of profit; CONSUMED
-    the cycles the old model would have traded on liquidity we had already
-    taken; COND/FLIP how many drift draws came from the gap's own follow-up
-    against how many were still a coin flip.
+    one moved the number. GROSS$ is the trades' own profit and FLAT-FEE$
+    the same with every exchange leg at the flat class-A schedule; IMPACT$
+    the cost of our own earlier swap on the price we then traded at;
+    DRIFT$ the in-flight move applied, and CAPPED$ how much favourable
+    drift the observed-gap cap took back; TRAVEL$ withdrawal fees and
+    transfer gas paid out of profit, and NET$ what is left after them;
+    CONSUMED the cycles the old model would have traded on liquidity we
+    had already taken; COND/FLIP how many drift draws came from the gap's
+    own follow-up against how many were still a coin flip.
     """
     headers = [
-        "TOKEN", "TRADES", "PROFIT$", "FLAT-FEE$", "IMPACT$", "DRIFT$",
-        "CAPPED$", "TRAVEL$", "CONSUMED", "COND/FLIP",
+        "TOKEN", "TRADES", "GROSS$", "FLAT-FEE$", "IMPACT$", "DRIFT$",
+        "CAPPED$", "TRAVEL$", "NET$", "CONSUMED", "COND/FLIP",
     ]
     rows = []
     for token in tokens:
@@ -381,12 +402,13 @@ def _realism_table(tokens: list[TokenSummary]) -> str:
             [
                 token.token,
                 str(token.trades),
-                f"{token.profit_usd:,.2f}",
+                f"{token.gross_profit_usd:,.2f}",
                 f"{token.flat_fee_profit_usd:,.2f}",
                 f"{token.own_impact_cost_usd:,.2f}",
                 f"{token.drift_usd:+,.2f}",
                 f"{token.drift_capped_usd:,.2f}",
                 f"{token.travel_cost_usd:,.2f}",
+                f"{token.profit_usd:,.2f}",
                 str(token.declined_book_consumed),
                 f"{token.conditional_drift_draws}/{token.symmetric_drift_draws}",
             ]
@@ -465,11 +487,23 @@ def _verdict(
 ) -> str:
     lines = ["\n" + "=" * 100, "VERDICT", "=" * 100]
     profitable = [token for token in summary.ranked() if token.profit_usd > 0]
+    eaten = [
+        token
+        for token in summary.ranked()
+        if token.gross_profit_usd > 0 and token.profit_usd <= 0
+    ]
 
     if profitable:
         names = ", ".join(token.token for token in profitable[:12])
         lines.append(
-            f"  {len(profitable)} token(s) turned a simulated net profit: {names}"
+            f"  {len(profitable)} token(s) turned a simulated profit net of"
+            f" transfers: {names}"
+        )
+    if eaten:
+        names = ", ".join(token.token for token in eaten[:12])
+        lines.append(
+            f"  {len(eaten)} token(s) profitable per trade but not after the"
+            f" transfers that enabled them: {names}"
         )
     if viable:
         names = ", ".join(token.token for token in viable[:12])
@@ -554,6 +588,10 @@ def _verdict(
     )
     lines.append("              thin market cannot be extrapolated"),
     lines.append("    CAP$      trade size the venues absorb within slippage budget")
+    lines.append(
+        "              (exchange: the side the route walks, from its touch)"
+    )
+    lines.append("    NET$      trade profit less inventory transfers")
     return "\n".join(lines)
 
 
@@ -602,8 +640,11 @@ def _write_tokens_csv(summary: RunSummary, path: Path) -> None:
         "routes",
         "trades",
         "win_rate",
+        "gross_profit_usd",
+        "travel_cost_usd",
         "profit_usd",
         "volume_usd",
+        "capital_usd",
         "roi",
         "monthly_roi",
         "realised_usd_per_hour",
@@ -643,6 +684,8 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
         "gas_usd",
         "max_notional_usd",
         "trades",
+        "gross_profit_usd",
+        "travel_cost_usd",
         "profit_usd",
         "breakeven_bps",
         "edge_p90_bps",
@@ -680,6 +723,8 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
                             else round(route.max_notional_usd, 2)
                         ),
                         "trades": route_summary.trades,
+                        "gross_profit_usd": round(route_summary.gross_profit_usd, 4),
+                        "travel_cost_usd": round(route_summary.travel_cost_usd, 4),
                         "profit_usd": round(route_summary.profit_usd, 4),
                         "breakeven_bps": round(route_summary.breakeven_bps, 2),
                         "edge_p90_bps": round(route_summary.edge_p90_bps, 2),

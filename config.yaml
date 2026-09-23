@@ -220,6 +220,14 @@ execution:
   # How long a level we took from stays reduced while it remains in the
   # book. The report counts levels gone, refilled and expired unchanged.
   book_memory_seconds: 120.0
+  # --- book memory: moved orders (2026-09-24 engine audit) ---
+  # A consumed level that leaves the book and reappears at another price
+  # with exactly the size it last showed, within this many seconds, is the
+  # same order moved by its owner: what we took is subtracted there. The
+  # re-scan found one $2-9 POP ask eaten 86 times in half an hour without
+  # this. Zero forgets a level the moment it leaves.
+  book_memory_relocation_seconds: 300.0
+  # --- end book memory: moved orders ---
   # Carry our own swap's price impact into the next cycle's pool, where it
   # makes the next price worse, until real flow has moved past it.
   model_own_impact: true
