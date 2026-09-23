@@ -113,12 +113,18 @@ class TestTheDrawIsSymmetricAndReproducible:
         draws_b = [_fed(seed=999, moves=varied).draw_bps() for _ in range(8)]
         assert draws_a != draws_b
 
-    def test_both_directions_occur(self):
-        """Symmetric: the pool moves for us as often as against us."""
+    def test_without_follow_ups_every_draw_is_adverse(self):
+        """No coin flip: an unconditional move is charged against the trade.
+
+        A taker fires into an open gap and open gaps close; on the final
+        12-hour recording the coin flip drew favourable moves for AKE and
+        MUBARAK, which reverse by 90 bps, and booked them as winners.
+        """
         drift = _fed(seed=3)
         draws = [drift.draw_bps() for _ in range(200)]
-        assert any(d > 0 for d in draws)
-        assert any(d < 0 for d in draws)
+        assert all(d < 0 for d in draws)
+        assert drift.adverse_draws == 200
+        assert drift.symmetric_draws == 0
 
     def test_the_magnitude_comes_from_observed_moves(self):
         """Bootstrapped, so the real tail survives rather than a fitted one."""
@@ -176,8 +182,14 @@ class TestTheBotAppliesIt:
         assert bot.stats.drifted_trades == 0
 
     def test_gains_and_costs_are_tracked_apart(self):
+        """Favourable moves come only from follow-ups where the gap widened."""
         bot = self._bot()
-        bot.drift = _fed(seed=11)
+        drift = ExecutionDrift(latency_seconds=6.0, seed=11)
+        price = 1.0
+        for index in range(MIN_SAMPLES * 2 + 1):
+            drift.observe(6.0 * index, price, gap_open=True, closing_direction=1)
+            price *= 1.0005 if index % 2 else 0.9995  # closes, then widens
+        bot.drift = drift
         for _ in range(60):
             bot._apply_execution_drift(self._trip())
         assert bot.stats.drifted_trades == 60

@@ -55,7 +55,9 @@ class TestTheDriftModel:
             price *= 0.999
         assert all(drift.draw_bps() < 0 for _ in range(10))
 
-    def test_without_gap_flags_the_draw_stays_a_coin_flip(self):
+    def test_without_gap_flags_the_draw_is_adverse_only(self):
+        """The coin flip is gone: with no follow-ups anywhere, a move is
+        charged against the trade, never credited to it."""
         drift = ExecutionDrift(latency_seconds=4.0, seed=3)
         price = 1.0
         for index in range(40):
@@ -63,8 +65,9 @@ class TestTheDriftModel:
             price *= 1.001 if index % 2 else 0.999
         assert drift.conditional_count == 0
         draws = [drift.draw_bps() for _ in range(40)]
-        assert any(draw > 0 for draw in draws) and any(draw < 0 for draw in draws)
-        assert drift.symmetric_draws == 40
+        assert all(draw < 0 for draw in draws)
+        assert drift.adverse_draws == 40
+        assert drift.symmetric_draws == 0
 
     def test_a_follow_up_only_closes_the_sample_once(self):
         drift = ExecutionDrift(latency_seconds=4.0, seed=1)
@@ -96,14 +99,35 @@ class TestTheDriftModel:
 
 
 class TestTheBotFeedsIt:
-    def test_the_screen_records_the_gap_and_its_direction(self):
+    def test_the_screen_does_not_open_the_gap(self):
+        """The screen sees the feed, ~30 s behind; only the chain-confirmed
+        evaluation decides whether the trade condition holds."""
         bot = RouteBot(make_route(), Config())
         pool = make_pool(price_native=2.0).to_pool()
         bot.screen(pool, 2.05, 2.06, 1.0, time.time())  # CEX above the pool
-        assert bot.gap_open and bot.gap_direction == 1
+        assert not bot.gap_open
         bot.screen(pool, 1.94, 1.95, 1.0, time.time())  # CEX below the pool
-        assert bot.gap_open and bot.gap_direction == -1
-        bot.screen(pool, 1.999, 2.001, 1.0, time.time())
+        assert not bot.gap_open
+
+    def test_a_chain_confirmed_marketable_candidate_opens_it(self):
+        big = dict(price_usd=2.0, reserve_base=5_000_000.0)
+        bot = RouteBot(make_route(pool=make_pool(price_native=2.0, **big)), Config())
+        now = time.time()
+        above = make_book(mid=2.06, size_per_level=50_000.0)  # CEX bid above
+        bot.evaluate(make_pool(price_native=2.0, **big).to_pool(), above, None, 1.0, now,
+                     price_source="chain")
+        assert bot.gap_open and bot.gap_direction == 1
+        below = make_book(mid=1.94, size_per_level=50_000.0)  # CEX ask below
+        bot2 = RouteBot(make_route(pool=make_pool(price_native=2.0, **big)), Config())
+        bot2.evaluate(make_pool(price_native=2.0, **big).to_pool(), below, None, 1.0, now,
+                      price_source="chain")
+        assert bot2.gap_open and bot2.gap_direction == -1
+
+    def test_a_feed_priced_evaluation_does_not_open_it(self):
+        big = dict(price_usd=2.0, reserve_base=5_000_000.0)
+        bot = RouteBot(make_route(pool=make_pool(price_native=2.0, **big)), Config())
+        bot.evaluate(make_pool(price_native=2.0, **big).to_pool(),
+                     make_book(mid=2.06, size_per_level=50_000.0), None, 1.0, time.time())
         assert not bot.gap_open
 
     def test_a_gap_below_the_trade_condition_is_not_open(self):
@@ -119,15 +143,19 @@ class TestTheBotFeedsIt:
         assert not bot.gap_open  # but the drift model does not count it
 
     def test_observe_chain_closes_the_open_sample(self):
-        bot = RouteBot(make_route(), Config())
-        pool = make_pool(price_native=2.0).to_pool()
+        big = dict(price_usd=2.0, reserve_base=5_000_000.0)
+        bot = RouteBot(make_route(pool=make_pool(price_native=2.0, **big)), Config())
         now = time.time()
-        bot.screen(pool, 2.05, 2.06, 1.0, now)
-        bot.observe_chain(now, pool)
-        bot.screen(pool, 1.999, 2.001, 1.0, now + 6.0)
-        bot.observe_chain(now + 6.0, make_pool(price_native=2.01).to_pool())
+        bot.evaluate(make_pool(price_native=2.0, **big).to_pool(),
+                     make_book(mid=2.06, size_per_level=50_000.0), None, 1.0, now,
+                     price_source="chain")
+        assert bot.gap_open
+        bot.observe_chain(now + 6.0, make_pool(price_native=2.01, **big).to_pool())
         assert bot.drift.conditional_count == 1
-        assert bot.stats.followup_observations == 2
+        assert bot.stats.followup_observations == 1
+        assert not bot.gap_open  # a follow-up read opens nothing
+        bot.observe_chain(now + 12.0, make_pool(price_native=2.02, **big).to_pool())
+        assert bot.drift.conditional_count == 1
 
 
 class MutableKuCoin:

@@ -45,8 +45,9 @@ on one chain read, the engine reads the pool again on the next cycle
 whether or not the screen still flags it, and records how far the price
 moved *toward closing the gap*.  Once a route has enough of those the
 draw comes from them, signed, and a move toward closing reduces the DEX
-leg's proceeds.  A route without enough follow-ups keeps the coin flip,
-and the report says how many draws were which.  On BR, sampled at one
+leg's proceeds.  A route without enough follow-ups of its own borrows
+the run's pooled follow-ups, or is charged adversely (see below), and the
+report says how many draws were which.  On BR, sampled at one
 second, the gap decayed by 0.6 bps within 2 s, 1.8 within 6 s and 9.4
 within 30 s on average: the sign was not a coin flip.
 
@@ -55,15 +56,34 @@ rather than assumed.  On AKE, sampled every second for three hours, the
 pool moved 135 bps toward closing within 2 s of the condition being met,
 163 within 4 s and 162 within 6 s: the whole reversal happens inside the
 first block or two.  Square-root scaling from a 6 s follow-up would have
-charged 93 bps at 2 s; linear scaling 54.  So a follow-up move is never
-scaled *down* for a latency shorter than the follow-up interval -- the
-move seen at 6 s is charged in full at 2 s -- and only scaled up, by the
-square root of time, for a latency longer than it (Ethereum's 15 s
-against a 6 s cadence).  Where closing is gradual (BR: 1.7 bps at 2 s,
-3.6 at 6 s) this overstates the 2 s move by a couple of basis points,
-which is the direction to be wrong in.  A follow-up later than
-``MAX_CONDITIONAL_HORIZON_SECONDS`` says little about a two-second window
-and is dropped.
+charged 93 bps at 2 s; linear scaling 54.  So an *adverse* follow-up move
+(toward closing) is never scaled down for a latency shorter than the
+follow-up interval -- the move seen at 6 s is charged in full at 2 s --
+and only scaled up, by the square root of time, for a latency longer than
+it (Ethereum's 15 s against a 6 s cadence).  Where closing is gradual
+(BR: 1.7 bps at 2 s, 3.6 at 6 s) this overstates the 2 s move by a couple
+of basis points, which is the direction to be wrong in.  A *favourable*
+move (the gap widening) gets no such generosity: it is scaled by
+``sqrt(latency / elapsed)`` both ways, so a gap that widened over 6 s is
+credited at 58% of that at a 2 s latency, not in full.  A follow-up later
+than ``MAX_CONDITIONAL_HORIZON_SECONDS`` says little about a two-second
+window and is dropped.
+
+The audit of 2026-09-24 found two holes that together booked the
+fast-reversal routes as winners.  The conditioning event was the screen's
+gap, measured on the DexScreener feed that runs about 30 s behind, so a
+gap only the chain showed (the kind the engine actually trades) opened no
+sample and a gap only the stale feed showed opened a sample of zero; on
+the final 12-hour recording AKE had n=395 feed-triggered samples with a
+mean close of 4.5 bps against n=5 chain-triggered ones at 91.2 bps.  And
+a route with fewer than ``MIN_SAMPLES`` conditional samples fell back to
+a coin flip, so a route that reverses by 90 bps drew favourable moves half
+the time: +$1.21 of drift on ten trades whose recorded pool 2 s later cost
+$6.85.  The sample is now opened by the bot only when the chain-confirmed
+candidate is marketable (:meth:`ExecutionDrift.open_gap`), and a route
+short of its own samples draws from every route's conditional samples in
+the run (``pooled``) or, failing that, is charged an unconditional move
+as adverse only -- never favourable.
 """
 
 from __future__ import annotations
@@ -78,6 +98,10 @@ MIN_SAMPLES = 8
 distribution would be the assumption this module exists to remove."""
 
 MAX_SAMPLES = 512
+
+MAX_POOLED_SAMPLES = 4_096
+"""Conditional samples kept across every route of a run; several routes'
+worth, so one busy route cannot crowd the others out of the pool."""
 
 MAX_CONDITIONAL_HORIZON_SECONDS = 30.0
 """A follow-up read later than this after an open-gap observation is not
@@ -113,10 +137,30 @@ class ExecutionDrift:
     latency_seconds: float = 12.0
     seed: int = 0
     max_horizon_seconds: float = MAX_CONDITIONAL_HORIZON_SECONDS
+    pooled: deque | None = None
+    """Conditional samples of every route in the run, shared by the engine.
+
+    Each route appends its own follow-ups here, tagged with ``owner``, as
+    well as to its own record.  A route short of its own samples draws from
+    this pool rather than from a coin: what open gaps do next on other thin
+    pools is far better evidence than a symmetric guess.  The draw picks a
+    route first and then one of its samples, so a route with a standing gap
+    and hundreds of near-zero follow-ups cannot drown out the reversal
+    routes: on the final 12-hour recording POP held 36 of 45 pooled samples
+    at -0.6 bps, and AKE (mean close 112 bps on its own four) drew $0.00 of
+    drift from an unweighted pool.  ``None`` (a bot built alone) gives the
+    route a pool of its own, which then adds nothing."""
+    owner: str = ""
+    """Whose samples these are in the pooled record (the route id)."""
     conditional_draws: int = 0
     """Draws taken from the route's own open-gap follow-ups."""
+    pooled_draws: int = 0
+    """Draws taken from every route's follow-ups for want of the route's own."""
+    adverse_draws: int = 0
+    """Unconditional moves charged as adverse for want of any follow-ups."""
     symmetric_draws: int = 0
-    """Draws taken from the coin-flip bootstrap for want of follow-ups."""
+    """Coin-flip draws. Always zero since the coin flip was removed; kept so
+    a report built for the old model reads zero rather than failing."""
     _samples: deque = field(default_factory=lambda: deque(maxlen=MAX_SAMPLES))
     _conditional: deque = field(default_factory=lambda: deque(maxlen=MAX_SAMPLES))
     _last: tuple[float, float] | None = None
@@ -127,6 +171,8 @@ class ExecutionDrift:
 
     def __post_init__(self) -> None:
         self._rng = random.Random(self.seed)
+        if self.pooled is None:
+            self.pooled = deque(maxlen=MAX_POOLED_SAMPLES)
 
     def observe(
         self,
@@ -137,11 +183,14 @@ class ExecutionDrift:
     ) -> None:
         """Record a chain-confirmed price and the move since the last one.
 
-        ``gap_open`` says whether the screen saw a tradeable gap at this
-        instant, and ``closing_direction`` which way the pool price would
-        have to move to close it: ``+1`` up (the CEX bid sits above the
-        pool), ``-1`` down.  The *next* observation then yields a signed
-        move toward closing, which is the conditional sample.
+        ``gap_open`` says whether the trade condition held at this instant,
+        and ``closing_direction`` which way the pool price would have to
+        move to close it: ``+1`` up (the CEX bid sits above the pool),
+        ``-1`` down.  The *next* observation then yields a signed move
+        toward closing, which is the conditional sample.  The bot passes
+        ``gap_open=False`` here and calls :meth:`open_gap` once it knows
+        whether the chain-confirmed candidate is marketable, which it only
+        learns after the price has been recorded.
         """
         if price <= 0:
             return
@@ -158,14 +207,23 @@ class ExecutionDrift:
             if 0 < elapsed <= self.max_horizon_seconds and opened_price > 0:
                 closing_bps = (price / opened_price - 1.0) * 10_000.0 * direction
                 # Kept with its own horizon: the rescaling to the latency is
-                # decided at draw time, and never scales a move down.
+                # decided at draw time, by the sign of the move.
                 self._conditional.append((closing_bps, elapsed))
-        self._open_gap = (
-            (timestamp, price, closing_direction)
-            if gap_open and closing_direction
-            else None
-        )
+                self.pooled.append((closing_bps, elapsed, self.owner))
+        self._open_gap = None
+        if gap_open:
+            self.open_gap(timestamp, price, closing_direction)
         self._last = (timestamp, price)
+
+    def open_gap(self, timestamp: float, price: float, closing_direction: int) -> None:
+        """Start a conditional sample: the trade condition holds right now.
+
+        The next :meth:`observe` closes it with the signed move toward
+        closing.  Called by the bot when the chain-confirmed candidate is
+        marketable, never from the screen's feed-priced gap.
+        """
+        if price > 0 and closing_direction:
+            self._open_gap = (timestamp, price, 1 if closing_direction > 0 else -1)
 
     @property
     def count(self) -> int:
@@ -183,17 +241,35 @@ class ExecutionDrift:
     def conditional_ready(self) -> bool:
         return self.conditional_count >= MIN_SAMPLES
 
-    def _to_latency(self, closing_bps: float, elapsed: float) -> float:
-        """A follow-up move rescaled to the latency window; never downward.
+    @property
+    def pooled_ready(self) -> bool:
+        return self.pooled is not None and len(self.pooled) >= MIN_SAMPLES
 
-        The reversal after an open gap completes within a block or two
+    @property
+    def can_draw(self) -> bool:
+        """Whether any evidence exists to displace a trade with."""
+        return self.conditional_ready or self.pooled_ready or self.ready
+
+    def _to_latency(self, closing_bps: float, elapsed: float) -> float:
+        """A follow-up move rescaled to the latency window.
+
+        Adverse moves (toward closing, positive) are never scaled down:
+        the reversal after an open gap completes within a block or two
         (AKE: 135 bps at 2 s of a 162 bps move at 6 s), so a move seen at
-        the follow-up interval is charged in full at any shorter latency.
-        A longer latency scales it up by the square root of time.
+        the follow-up interval is charged in full at any shorter latency,
+        and a longer latency scales it up by the square root of time.
+        Favourable moves (the gap widening, negative) are scaled by
+        ``sqrt(latency / elapsed)`` either way: a gap that kept widening
+        over six seconds had not done all of it by the time a two-second
+        transaction landed, and crediting the whole move is the flattering
+        error the audit found.
         """
-        if self.latency_seconds <= elapsed or elapsed <= 0:
+        if elapsed <= 0:
             return closing_bps
-        return closing_bps * math.sqrt(self.latency_seconds / elapsed)
+        factor = math.sqrt(self.latency_seconds / elapsed)
+        if closing_bps > 0:
+            factor = max(1.0, factor)
+        return closing_bps * factor
 
     def typical_closing_bps(self) -> float:
         """Median move toward closing over the latency window, in bps.
@@ -217,18 +293,23 @@ class ExecutionDrift:
     def draw_bps(self) -> float:
         """A signed displacement for one execution, favourable when positive.
 
-        With enough open-gap follow-ups the draw is one of the route's own
-        observed moves toward closing, rescaled to the latency window and
-        negated: a gap that narrows in flight pays the DEX leg less.
-        Otherwise the magnitude is one of the route's unconditional moves
-        and the sign is a coin flip.  Nothing about the shape of either
-        distribution is assumed, and the report counts which kind each
-        trade received.
+        In order of preference:
 
-        Zero when there is not enough history, which means a route the
-        engine has barely confirmed trades as it always did.  That is a
-        real limitation rather than a safe default, and the report counts
-        how often it applies.
+        1. the route's own open-gap follow-ups, once it has
+           ``MIN_SAMPLES`` of them -- one observed move toward closing,
+           rescaled to the latency window and negated, since a gap that
+           narrows in flight pays the DEX leg less;
+        2. the same, drawn from every route's follow-ups in the run, once
+           those reach ``MIN_SAMPLES`` -- a route chosen uniformly, then one
+           of its samples;
+        3. one of the route's unconditional moves, charged as *adverse*.
+           A taker fires only into an open gap, and open gaps on these
+           pools close far more often than they widen (AKE and MUBARAK
+           reversed 91 and 96 bps on average after the trade condition);
+           a coin flip here booked those routes as winners.
+
+        Zero when there is no history of any kind, which the bot counts as
+        an undrifted trade.  The report counts which kind each trade got.
         """
         if self._rng is None:
             return 0.0
@@ -236,10 +317,19 @@ class ExecutionDrift:
             self.conditional_draws += 1
             move, elapsed = self._rng.choice(list(self._conditional))
             return -self._to_latency(move, elapsed)
+        if self.pooled_ready:
+            self.pooled_draws += 1
+            by_owner: dict[str, list[tuple[float, float]]] = {}
+            for entry in self.pooled:
+                owner = entry[2] if len(entry) > 2 else ""
+                by_owner.setdefault(owner, []).append((entry[0], entry[1]))
+            route = self._rng.choice(sorted(by_owner))
+            move, elapsed = self._rng.choice(by_owner[route])
+            return -self._to_latency(move, elapsed)
         if not self.ready:
             return 0.0
-        self.symmetric_draws += 1
+        self.adverse_draws += 1
         magnitude = self._rng.choice(list(self._samples)) * math.sqrt(
             self.latency_seconds
         )
-        return magnitude if self._rng.random() < 0.5 else -magnitude
+        return -abs(magnitude)

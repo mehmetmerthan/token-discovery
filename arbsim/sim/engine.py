@@ -24,14 +24,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass, field
 
 from ..config import Config
+from ..core.costs import CHAIN_NATIVE_SYMBOL, gas_for, gas_usd_from_price
 from ..core.models import DexPool, Route, Strategy
 from ..exchanges.dexscreener import DexScreenerClient
 from ..exchanges.evm_rpc import EvmRpcClient
 from ..exchanges.kucoin import KuCoinClient, fees_from_ticker
+from .bookmemory import BookMemory
 from .bot import RouteBot, TradeRecord
+from .drift import MAX_POOLED_SAMPLES
 
 logger = logging.getLogger(__name__)
 
@@ -116,9 +120,32 @@ class SimulationEngine:
         self.transfer_status_changes = 0
         """Assets the exchange enabled or suspended while the run was on."""
         self.routes = {route.route_id: route for route in routes}
+        self.book_memories: dict[str, BookMemory] = {}
+        """One memory per exchange market, shared by every route on it.
+
+        Per-bot memories let two routes on one market each take the same
+        resting order in the same cycle (TWT-USDT in runs/real1: a
+        triangular and a two-point trade selling into the same bids in one
+        second). Routes are evaluated one after another, and a route's
+        fills are recorded as it settles, so the next route on the market
+        sees the book less what the first one took."""
+        self.drift_pool: deque = deque(maxlen=MAX_POOLED_SAMPLES)
+        """Every route's conditional drift samples, for routes short of their own."""
         self.bots = {
-            route.route_id: RouteBot(route, config) for route in routes
+            route.route_id: RouteBot(
+                route,
+                config,
+                book_memories=self.book_memories,
+                drift_pool=self.drift_pool,
+            )
+            for route in routes
         }
+        self._gas_checked_at = 0.0
+        self.gas_readings: dict[str, dict] = {}
+        """Per chain: the gas cost adopted, where it came from and when.
+        ``source`` is ``chain`` for a fresh ``eth_gasPrice`` read, ``table``
+        when the read failed and ``CHAIN_GAS_USD`` stands in."""
+        self.gas_read_failures = 0
         self.max_book_fetches_per_tick = (
             max_book_fetches_per_tick
             if max_book_fetches_per_tick is not None
@@ -282,6 +309,78 @@ class SimulationEngine:
                     route.bridge_taker_fee * 10_000,
                 )
 
+    async def _refresh_gas(self, now: float, native_prices: dict[str, float]) -> None:
+        """Price each chain's swap from its gas price, at start and on an interval.
+
+        ``CHAIN_GAS_USD`` was a static table 5-26 times above a swap's cost
+        on 2026-09-23, and gas sets both the break-even and the smallest
+        economic trade (``economic_notional_floor``), so an assumed value
+        here decides which trades exist. The cost is ``eth_gasPrice`` x
+        ``gas.swap_gas_units`` x the native token's KuCoin mid, which the
+        tick already fetched. A chain whose read fails, or whose native
+        token has no ticker, falls back to the table and is labelled so; a
+        chain in ``fees.gas_overrides`` keeps the configured value.
+        """
+        settings = self.config.gas
+        if not settings.read_from_chain or self.rpc is None:
+            return
+        read = getattr(self.rpc, "gas_price", None)
+        if read is None:
+            return
+        if self._gas_checked_at > 0 and now - self._gas_checked_at < settings.refresh_seconds:
+            return
+        self._gas_checked_at = now
+
+        overrides = {
+            chain.lower() for chain in (self.config.fees.gas_overrides or {})
+        }
+        chains = sorted(
+            {
+                route.pool.chain_id.lower()
+                for route in self.routes.values()
+                if route.pool.chain_id.lower() not in overrides
+                and self.rpc.supports(route.pool.chain_id)
+            }
+        )
+        if not chains:
+            return
+        answers = await asyncio.gather(
+            *(read(chain) for chain in chains), return_exceptions=True
+        )
+        for chain, answer in zip(chains, answers):
+            native = native_prices.get(CHAIN_NATIVE_SYMBOL.get(chain, ""), 0.0)
+            usd = 0.0
+            if not isinstance(answer, BaseException) and native > 0:
+                usd = gas_usd_from_price(answer, native, settings.swap_gas_units)
+            if usd > 0:
+                reading = {
+                    "gas_usd": usd,
+                    "gas_price_gwei": answer / 1e9,
+                    "native_usd": native,
+                    "source": "chain",
+                    "at": now,
+                }
+            else:
+                self.gas_read_failures += 1
+                logger.warning(
+                    "%s gas read failed (%s); using the table",
+                    chain,
+                    answer if isinstance(answer, BaseException) else "no native price",
+                )
+                reading = {
+                    "gas_usd": gas_for(chain),
+                    "gas_price_gwei": None,
+                    "native_usd": native or None,
+                    "source": "table",
+                    "at": now,
+                }
+            self.gas_readings[chain] = reading
+            for route_id, route in self.routes.items():
+                if route.pool.chain_id.lower() != chain:
+                    continue
+                route.gas_usd = reading["gas_usd"]
+                self.bots[route_id].gas_source = reading["source"]
+
     async def _confirm_on_chain(
         self, route_ids: list[str], limit: int | None = None
     ) -> dict[str, "DexPool"]:
@@ -377,6 +476,7 @@ class SimulationEngine:
         bridge_prices = _bridge_prices(tickers)
         self._refresh_cex_fees(tickers)
         await self._refresh_transfer_status(now)
+        await self._refresh_gas(now, bridge_prices)
         signals = []
         for route_id, bot in self.bots.items():
             route = self.routes[route_id]
@@ -453,11 +553,9 @@ class SimulationEngine:
             self.followup_confirmations += 1
             self.routes[route_id].pool = snapshot
             self.bots[route_id].observe_chain(now, snapshot.to_pool())
-        self._observe_next = {
-            route_id for route_id in confirmations if self.bots[route_id].gap_open
-        }
 
         trades = 0
+        evaluated: list[str] = []
         profit = 0.0
         for _, route_id, bridge_price in selected:
             route = self.routes[route_id]
@@ -490,10 +588,18 @@ class SimulationEngine:
                 now=now,
                 price_source="chain" if route.pool.is_chain_priced else "feed",
             )
+            evaluated.append(route_id)
             if records and self.checkpointer is not None:
                 self.checkpointer.record_trades(records)
             trades += len(records)
             profit += sum(record.profit_usd for record in records)
+
+        # Scheduled from what evaluation found on the chain, not from the
+        # screen: the trade condition is the conditioning event, and only
+        # evaluation tests it (``RouteBot._note_trade_condition``).
+        self._observe_next = {
+            route_id for route_id in evaluated if self.bots[route_id].gap_open
+        }
 
         return TickReport(
             index=index,

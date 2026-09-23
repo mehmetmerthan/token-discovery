@@ -143,13 +143,15 @@ class TestInTheBot:
         assert bot.drift._last[1] == pytest.approx(spot_price(observed))
         assert bot.last_trade_reference == pytest.approx(spot_price(observed))
 
-    def test_a_closed_gap_forgets_the_impact(self):
+    def test_a_gap_closed_on_the_feed_does_not_forget_the_impact(self):
+        """The exchange can close a gap as well as the pool can; only the
+        observed pool moving past our swap, or time, removes it."""
         bot = RouteBot(make_route(pool=_shallow()), _config())
         bot._pending_swaps.append((Side.BUY_BASE, 5_000.0))
         bot._update_impact_anchor(_shallow().to_pool())
         # Top of book sitting on the DEX price: no edge at all.
         bot.screen(_shallow().to_pool(), 1.999, 2.001, 1.0, time.time())
-        assert bot._pending_swaps == []
+        assert len(bot._pending_swaps) == 1
 
     def test_a_deep_pool_is_barely_affected(self):
         deep = make_pool(price_native=2.0, price_usd=2.0, reserve_base=50_000_000.0)

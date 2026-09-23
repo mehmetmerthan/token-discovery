@@ -252,3 +252,21 @@ rotation:
   deposit_delay_seconds: {}
   default_withdrawal_delay_seconds: 900.0
   default_deposit_delay_seconds: 600.0
+
+# --- added 2026-09-24 with the engine audit's drift/impact/gas fixes -------
+
+# Our own swap stays in the pool the next cycle is priced on until the
+# observed price has moved past it, or until it has decayed away. It is no
+# longer forgotten on a cycle that does not trade. Measured retention of
+# other traders' pool moves on these pools is 51-90% at 300 s. 0 = no decay.
+own_impact:
+  half_life_seconds: 300.0
+
+# Per-swap gas read from the chain (eth_gasPrice x swap_gas_units x the
+# native token's KuCoin price) at start and every refresh_seconds; the
+# static table in arbsim/core/costs.py is the fallback when a read fails.
+# A chain listed in fees.gas_overrides keeps its configured value.
+gas:
+  read_from_chain: true
+  refresh_seconds: 600.0
+  swap_gas_units: 150000

@@ -699,6 +699,48 @@ class RotationConfig:
     default_deposit_delay_seconds: float = 600.0
 
 
+# -- added 2026-09-24 with the engine audit's drift/impact/gas fixes --------
+
+
+@dataclass
+class OwnImpactConfig:
+    """How long our own swap stays in the pool the next cycle is priced on.
+
+    Until the audit, a pending swap was forgotten on any evaluation that
+    did not trade -- including the one where the repeat guard fired because
+    the pool had *not* moved, which is exactly when our swap would still be
+    in it.  It now leaves only when the observed price has travelled past
+    it (other flow did the same job) or by decaying with time.
+    """
+
+    half_life_seconds: float = 300.0
+    """Half-life of a pending swap's size, in seconds; 0 disables decay.
+
+    Measured retention of other traders' pool moves on these pools is
+    51-90% at 300 s, so 300 s is the short end of what was seen: the
+    impact fades no slower than the market's own moves do.
+    """
+
+
+@dataclass
+class GasConfig:
+    """Where the per-swap gas cost comes from.
+
+    ``CHAIN_GAS_USD`` was a static table 5-26 times above what a swap cost
+    on 2026-09-23 (BSC: 0.05 gwei x ~150k gas x $766 BNB = ~$0.006 against
+    $0.15 in the table).  The engine now reads ``eth_gasPrice`` per chain
+    and prices it with the native token's KuCoin ticker; the table, updated
+    to the measured values, is the fallback when a read fails.  A chain in
+    ``fees.gas_overrides`` keeps its configured value and is not read.
+    """
+
+    read_from_chain: bool = True
+    refresh_seconds: float = 600.0
+    """How often the gas price is read again while the run is on."""
+    swap_gas_units: int = 150_000
+    """Gas one DEX swap uses; see ``arbsim.core.costs.SWAP_GAS_UNITS``."""
+
+
 @dataclass
 class Config:
     """Root configuration object."""
@@ -711,6 +753,8 @@ class Config:
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
     rotation: RotationConfig = field(default_factory=RotationConfig)
+    own_impact: OwnImpactConfig = field(default_factory=OwnImpactConfig)
+    gas: GasConfig = field(default_factory=GasConfig)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Config:
