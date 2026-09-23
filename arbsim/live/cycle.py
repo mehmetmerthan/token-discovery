@@ -7,30 +7,37 @@ recalled.  Between them lies the only genuinely new risk in going live --
 **leg risk**, where one side of the trade happens and the other does not,
 leaving inventory nobody asked for and an unhedged position.
 
-Two decisions shape everything here.
+Four decisions shape everything here.
 
 *The slow, uncertain leg goes first.*  The swap is the leg that can revert,
 that takes seconds, and whose failure is free.  Running it first means a
 revert costs gas and nothing else: no position is opened and there is
 nothing to unwind.  Running the CEX first would mean every DEX revert left
 an unwanted position, converting a free failure into an expensive one.
+Everything that could stop the hedge -- the exchange's minimums, a closed
+market, costs that cannot be priced -- is checked before the swap, while
+refusing is still free.
+
+*The hedge is bounded, and it is one order.*  It is an immediate-or-cancel
+limit at the decided price plus a bounded margin, never a market order: the
+books this project trades are thin enough for a $50 market order to walk
+several levels.  It carries one clientOid for its whole life, and after any
+failure that leaves its fate unknown it is looked up by that clientOid
+before anything is resent -- a retry is the same order, never a second one.
 
 *A half-done cycle halts the bot.*  When the swap succeeds and the CEX leg
-does not, we are holding inventory.  The tempting response -- unwind
-automatically -- is how a bad minute becomes a bad day: the unwind is
-itself a market order into whatever just moved against us, and if it also
-fails the retry loop is now trading blind.  The CEX leg is retried a
-bounded number of times, because it is a market order on a liquid pair and
-the usual failure is transient, and after that the position is recorded
-precisely and the bot stops for a human.
+does not -- refused, unknown, or filled only in part -- we are holding
+inventory.  The tempting response, unwinding automatically, is how a bad
+minute becomes a bad day: the unwind is itself an order into whatever just
+moved against us.  The position is recorded precisely and the bot stops
+for a human.
 
 *A finished cycle is booked at what the venues report.*  The rails' daily
 loss limit reads realised P&L, and the only way a position slot is freed is
 ``note_settled`` with that P&L: the quote spent or received on chain, the
-funds the exchange reports for the fill, its fee, and the gas, each priced
-in dollars from prices the caller supplies fresh for the cycle.  A cycle
-whose costs cannot be priced is refused before it starts, because a P&L
-that cannot be computed leaves the loss limit blind.
+funds and fee the exchange reports for the fill, the gas, and any residue
+under dust, each priced in dollars from prices the caller supplies fresh
+for the cycle.
 
 Nothing here decides *whether* to trade.  It carries out a cycle the rails
 have approved, and reports exactly what happened -- including, above all,
@@ -50,8 +57,10 @@ from .kucoin_trade import (
     ABSENT,
     FOUND,
     UNKNOWN,
+    Fill,
     OrderLookup,
     OrderRejected,
+    OrderUncertain,
     new_client_oid,
     to_decimal,
 )
@@ -60,10 +69,9 @@ from .safety import LimitBreached, TradingHalted
 logger = logging.getLogger(__name__)
 
 CEX_RETRIES = 2
-"""Bounded. A market order on a liquid pair usually fails for a transient
-reason; retrying forever turns one stuck leg into an unbounded loop.  A
+"""Bounded: retrying forever turns one stuck leg into an unbounded loop.  A
 retry is only ever a resend of the same clientOid, and only after the
-exchange has said it has no such order."""
+exchange has said it has no such order, or refused it for rate."""
 
 CEX_RETRY_DELAY = 1.0
 
@@ -73,6 +81,29 @@ CEX_LOOKUPS = 3
 CEX_LOOKUP_DELAY = 1.0
 """Seconds between lookups: long enough for an accepted order to become
 visible, short enough that an unhedged position is not left waiting."""
+
+FILL_CHECKS = 5
+FILL_CHECK_DELAY = 0.5
+"""An IOC order is done at once; its status can lag by a moment."""
+
+DEFAULT_CEX_MARGIN_BPS = 25.0
+"""How far past the decided price the hedge may fill, by default.
+
+The limit is the decided bid less this for a sell, the decided ask plus
+this for a buy.  Tighter fills less often; looser gives back edge that on
+the measured routes is tens of basis points in total."""
+
+MAX_CEX_MARGIN_BPS = 100.0
+"""The same ceiling the DEX leg's slippage has: past it a limit is a market
+order with extra steps."""
+
+DEFAULT_DUST_USD = 0.50
+"""What an unhedged remainder may be worth before it is a position.
+
+Rounding the hedge down to the exchange's increment always leaves a
+little -- up to one POP, about five cents -- and halting on that would halt
+every cycle.  A remainder worth more than this is a partial fill, and a
+partial fill is an open position."""
 
 NATIVE_SYMBOL: dict[str, str] = {
     "ethereum": "ETH",
@@ -119,7 +150,14 @@ class CycleOutcome:
     cex_order_id: str = ""
     cex_client_oid: str = ""
     cex_filled: bool = False
+    hedge_size: Decimal = Decimal(0)
+    """Base units the hedge set out to trade: what the swap moved."""
+    hedge_limit: Decimal = Decimal(0)
     fill: dict = field(default_factory=dict)
+    residual_base: Decimal = Decimal(0)
+    """Base units the hedge left unmatched: held after a sell hedge, owed
+    after a buy hedge."""
+    residual_usd: float = 0.0
     pnl_usd: float | None = None
     complete: bool = False
     exposed: bool = False
@@ -135,7 +173,11 @@ class CycleOutcome:
             "cex_order_id": self.cex_order_id,
             "cex_client_oid": self.cex_client_oid,
             "cex_filled": self.cex_filled,
+            "hedge_size": str(self.hedge_size),
+            "hedge_limit": str(self.hedge_limit),
             "fill": self.fill,
+            "residual_base": str(self.residual_base),
+            "residual_usd": self.residual_usd,
             "pnl_usd": self.pnl_usd,
             "complete": self.complete,
             "exposed": self.exposed,
@@ -152,6 +194,26 @@ class CycleRunner:
     trader: EvmTrader
     cex: object
     rails: object | None = None
+    cex_margin_bps: float = DEFAULT_CEX_MARGIN_BPS
+    dust_usd: float = DEFAULT_DUST_USD
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.cex_margin_bps <= MAX_CEX_MARGIN_BPS:
+            raise UnsafePlan(
+                f"CEX limit margin {self.cex_margin_bps} bps is outside "
+                f"0-{MAX_CEX_MARGIN_BPS:.0f} bps"
+            )
+        if self.dust_usd < 0:
+            raise UnsafePlan("dust cannot be negative")
+
+    def hedge_limit(self, cex_price: float | Decimal, side: str) -> Decimal:
+        """The worst price the hedge accepts: the decided price, less the
+        margin for a sell and plus it for a buy."""
+        price = to_decimal(cex_price)
+        if not price > 0:
+            raise UnsafePlan(f"non-positive decided price {cex_price}")
+        margin = to_decimal(self.cex_margin_bps) / Decimal(10_000)
+        return price * (1 - margin) if side == "sell" else price * (1 + margin)
 
     async def run(
         self,
@@ -183,6 +245,13 @@ class CycleRunner:
             )
         cex_side = "sell" if buys_on_dex else "buy"
         cex_base, cex_quote = _symbol_parts(cex_symbol)
+        limit = self.hedge_limit(cex_price, cex_side)
+        swap_armed = getattr(self.trader, "armed", None)
+        hedge_armed = getattr(self.cex, "armed", None)
+        if swap_armed is not None and hedge_armed is not None and bool(swap_armed) != bool(hedge_armed):
+            # A real swap hedged by a rehearsal is an unhedged position; a
+            # rehearsed swap hedged for real is a naked order.
+            raise UnsafePlan("the swap and the hedge must be armed together, or neither")
         native = NATIVE_SYMBOL.get(plan.chain.lower())
         missing = [
             name for name in (native, cex_quote)
@@ -205,7 +274,7 @@ class CycleRunner:
         # A hedge the exchange will refuse -- below its minimum size, on a
         # market closed to trading -- is found out here for free, rather
         # than after the swap has settled and the position is ours.
-        problem = await self._hedge_refusal(plan, cex_symbol, cex_side, cex_price, buys_on_dex)
+        problem = await self._hedge_refusal(plan, cex_symbol, limit, buys_on_dex)
         if problem:
             outcome.reason = f"hedge cannot be placed: {problem}"
             return outcome
@@ -251,116 +320,52 @@ class CycleRunner:
             dex_quote_usd = (
                 float(_to_units(outcome.dex.simulated_out_raw, quote_decimals)) * plan.quote_usd
             )
+        outcome.hedge_size = base_moved
+        outcome.hedge_limit = limit
+        quote_usd = prices_usd[cex_quote]
 
-        # One clientOid for this hedge, whatever happens to the attempts to
-        # place it: a resend is the same order, never a second one.
-        client_oid = new_client_oid()
-        outcome.cex_client_oid = client_oid
-        order_id = ""
-        unknown = False
-        for attempt in range(1 + CEX_RETRIES):
-            try:
-                order = await self.cex.place_market_order(
-                    symbol=cex_symbol,
-                    side=cex_side,
-                    size_base=float(base_moved) if cex_side == "sell" else None,
-                    funds_usd=float(base_moved) * cex_price if cex_side == "buy" else None,
-                    client_id=client_oid,
-                )
-            except OrderRejected as exc:
-                # The exchange answered: this order does not exist. A rate
-                # limit is the one refusal worth repeating.
-                outcome.reason = f"the exchange refused the hedge: {exc}"
-                logger.warning("CEX leg attempt %d refused: %s", attempt + 1, exc)
-                if exc.rate_limited and attempt < CEX_RETRIES:
-                    await asyncio.sleep(CEX_RETRY_DELAY)
-                    continue
-                break
-            except Exception as exc:  # noqa: BLE001 - sent, fate unknown
-                logger.warning(
-                    "CEX leg attempt %d/%d has no answer: %s", attempt + 1, 1 + CEX_RETRIES, exc
-                )
-                outcome.reason = f"cex leg failed: {exc}"
-                lookup = await self._locate(client_oid)
-                if lookup.state == FOUND:
-                    order_id = str(lookup.order.get("id") or "")
-                    break
-                if lookup.state == UNKNOWN:
-                    unknown = True
-                    outcome.reason = (
-                        f"the hedge {client_oid} may or may not exist: {lookup.detail}"
-                    )
-                    break
-                if attempt < CEX_RETRIES:
-                    await asyncio.sleep(CEX_RETRY_DELAY)
-                continue
-            if getattr(order, "dry", False):
-                outcome.cex_order_id = order.order_id
-                outcome.complete = True
-                outcome.reason = "dry run"
-                return outcome
-            order_id = order.order_id
-            break
+        order_id, unknown = await self._place_hedge(
+            outcome, cex_symbol, cex_side, base_moved, limit
+        )
 
-        fill_error = ""
+        fill: Fill | None = None
         if order_id:
             outcome.cex_order_id = order_id
             try:
-                outcome.fill = await self.cex.order_status(order_id)
+                fill = await self.cex.confirm_fill(
+                    order_id, checks=FILL_CHECKS, delay=FILL_CHECK_DELAY
+                )
             except Exception as exc:  # noqa: BLE001 - placed, fill unknown
-                fill_error = f"{type(exc).__name__}: {exc}"
-        if order_id and not fill_error:
-            outcome.cex_filled = True
-            outcome.complete = True
-            outcome.reason = ""
-            try:
-                outcome.pnl_usd = self._realised_pnl(
-                    outcome.fill, cex_side, cex_base, cex_quote, cex_price,
+                unknown = True
+                outcome.reason = f"hedge {order_id} was placed but its fill is unknown: {exc}"
+
+        if fill is not None:
+            outcome.fill = fill.raw
+            outcome.cex_filled = fill.size > 0
+            outcome.residual_base = base_moved - fill.size
+            outcome.residual_usd = float(abs(outcome.residual_base) * to_decimal(cex_price)) * quote_usd
+            if outcome.residual_usd <= self.dust_usd:
+                return self._settle(
+                    outcome, fill, cex_side, cex_base, cex_quote, cex_price,
                     dex_quote_usd, gas_usd, prices_usd,
                 )
-            except (UnsafePlan, ArithmeticError, ValueError) as exc:
-                # Both legs happened; only the books failed. The position
-                # stays open and the bot stops, because the loss limit
-                # cannot see what this cycle cost.
-                outcome.reason = f"cycle complete but its P&L cannot be booked: {exc}"
-                if self.rails is not None:
-                    self.rails.record("unbooked", outcome.as_dict())
-                    self.rails.halt(outcome.reason)
-                return outcome
-            if self.rails is not None:
-                self.rails.note_settled(outcome.pnl_usd)
-                self.rails.record("cycle", outcome.as_dict())
-            return outcome
-        if fill_error:
-            unknown = True
-            outcome.reason = f"hedge {order_id} was placed but its fill is unknown: {fill_error}"
+            outcome.reason = (
+                f"the hedge filled {fill.size} of {base_moved} {cex_base}; "
+                f"{outcome.residual_base} (${outcome.residual_usd:,.2f}) is unhedged"
+            )
+        elif not order_id and not outcome.reason:
+            outcome.reason = "the hedge was not placed"
 
         # -- the state this module exists for -------------------------------
-        outcome.exposed = True
-        if unknown:
-            outcome.exposure_note = (
-                f"swap {outcome.dex.tx_hash} settled on {plan.chain}; the {cex_side} "
-                f"of {base_moved} {cex_base} on {cex_symbol} (clientOid {client_oid}) "
-                "is unknown: it may have filled. Look it up before doing anything else"
-            )
-        else:
-            outcome.exposure_note = (
-                f"swap {outcome.dex.tx_hash} settled on {plan.chain} but the "
-                f"{cex_side} of {base_moved} {cex_base} on {cex_symbol} "
-                f"did not: the position is open and unhedged"
-            )
-        logger.error("EXPOSED: %s", outcome.exposure_note)
-        if self.rails is not None:
-            self.rails.record("exposed", outcome.as_dict())
-            self.rails.halt(outcome.exposure_note)
-        return outcome
+        return self._exposed(outcome, plan, cex_symbol, cex_side, cex_base, unknown)
+
+    # -- the hedge ----------------------------------------------------------
 
     async def _hedge_refusal(
         self,
         plan: SwapPlan,
         cex_symbol: str,
-        cex_side: str,
-        cex_price: float,
+        limit: Decimal,
         buys_on_dex: bool,
     ) -> str:
         """Why the hedge this swap implies could not be placed, or ``""``.
@@ -376,12 +381,66 @@ class CycleRunner:
             base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
             least = plan.min_out_raw if buys_on_dex else plan.amount_in_raw
             size = rules.round_size(_to_units(least, base_decimals))
-            price = to_decimal(cex_price)
-            if cex_side == "sell":
-                return rules.refusal(size=size, price=price)
-            return rules.refusal(funds=rules.round_funds(size * price))
+            price = rules.round_price(limit, "sell" if buys_on_dex else "buy")
+            return rules.refusal(size=size, price=price)
         except Exception as exc:  # noqa: BLE001 - nothing is spent yet; refuse
             return f"{type(exc).__name__}: {exc}"
+
+    async def _place_hedge(
+        self,
+        outcome: CycleOutcome,
+        cex_symbol: str,
+        cex_side: str,
+        size: Decimal,
+        limit: Decimal,
+    ) -> tuple[str, bool]:
+        """Place the hedge once, whatever it takes; return (order id, unknown).
+
+        One clientOid for the hedge's whole life.  A refusal is final unless
+        it was for rate; an attempt with no clear answer is looked up before
+        anything is resent, and resent only when the exchange twice says it
+        has no such order.
+        """
+        client_oid = new_client_oid()
+        outcome.cex_client_oid = client_oid
+        for attempt in range(1 + CEX_RETRIES):
+            try:
+                order = await self.cex.place_limit_ioc(
+                    cex_symbol, cex_side, size, limit, client_id=client_oid
+                )
+            except OrderRejected as exc:
+                # The exchange answered: this order does not exist. A rate
+                # limit is the one refusal worth repeating.
+                outcome.reason = f"the exchange refused the hedge: {exc}"
+                logger.warning("CEX leg attempt %d refused: %s", attempt + 1, exc)
+                if exc.rate_limited and attempt < CEX_RETRIES:
+                    await asyncio.sleep(CEX_RETRY_DELAY)
+                    continue
+                return "", False
+            except Exception as exc:  # noqa: BLE001 - sent, fate unknown
+                logger.warning(
+                    "CEX leg attempt %d/%d has no answer: %s", attempt + 1, 1 + CEX_RETRIES, exc
+                )
+                outcome.reason = f"cex leg failed: {exc}"
+                lookup = await self._locate(client_oid)
+                if lookup.state == FOUND:
+                    return str(lookup.order.get("id") or ""), False
+                if lookup.state == UNKNOWN:
+                    outcome.reason = (
+                        f"the hedge {client_oid} may or may not exist: {lookup.detail}"
+                    )
+                    return "", True
+                if attempt < CEX_RETRIES:
+                    await asyncio.sleep(CEX_RETRY_DELAY)
+                continue
+            if getattr(order, "dry", False):
+                # A settled swap hedged by a rehearsal: nothing was sent, so
+                # the position the swap opened is open. The arming check in
+                # run() keeps a configured runner from getting here.
+                outcome.reason = "the hedge was only rehearsed after a real swap"
+                return "", False
+            return order.order_id, False
+        return "", False
 
     async def _locate(self, client_oid: str) -> OrderLookup:
         """Find out whether an order whose answer was lost exists.
@@ -412,9 +471,84 @@ class CycleRunner:
             return OrderLookup(UNKNOWN, detail="absent only once: " + last.detail)
         return last
 
+    # -- the books ----------------------------------------------------------
+
+    def _settle(
+        self,
+        outcome: CycleOutcome,
+        fill: Fill,
+        cex_side: str,
+        cex_base: str,
+        cex_quote: str,
+        cex_price: float,
+        dex_quote_usd: float,
+        gas_usd: float,
+        prices_usd: dict[str, float],
+    ) -> CycleOutcome:
+        """Both legs done: book the cycle at what the venues reported."""
+        outcome.complete = True
+        outcome.reason = ""
+        try:
+            outcome.pnl_usd = self._realised_pnl(
+                fill, outcome.residual_base, cex_side, cex_base, cex_quote,
+                cex_price, dex_quote_usd, gas_usd, prices_usd,
+            )
+        except (UnsafePlan, ArithmeticError, ValueError) as exc:
+            # Both legs happened; only the books failed. The position stays
+            # open and the bot stops, because the loss limit cannot see what
+            # this cycle cost.
+            outcome.reason = f"cycle complete but its P&L cannot be booked: {exc}"
+            if self.rails is not None:
+                self.rails.record("unbooked", outcome.as_dict())
+                self.rails.halt(outcome.reason)
+            return outcome
+        if self.rails is not None:
+            self.rails.note_settled(outcome.pnl_usd)
+            self.rails.record("cycle", outcome.as_dict())
+        return outcome
+
+    def _exposed(
+        self,
+        outcome: CycleOutcome,
+        plan: SwapPlan,
+        cex_symbol: str,
+        cex_side: str,
+        cex_base: str,
+        unknown: bool,
+    ) -> CycleOutcome:
+        """Record exactly what is held, and stop for a human."""
+        outcome.exposed = True
+        tx = outcome.dex.tx_hash if outcome.dex else ""
+        if unknown:
+            outcome.exposure_note = (
+                f"swap {tx} settled on {plan.chain}; the {cex_side} of "
+                f"{outcome.hedge_size} {cex_base} on {cex_symbol} (clientOid "
+                f"{outcome.cex_client_oid}, order {outcome.cex_order_id or 'unknown'}) "
+                "is unknown: it may have filled. Look it up before doing anything else"
+            )
+        elif outcome.cex_order_id:
+            outcome.exposure_note = (
+                f"swap {tx} settled on {plan.chain}; the {cex_side} of "
+                f"{outcome.hedge_size} {cex_base} on {cex_symbol} (order "
+                f"{outcome.cex_order_id}) left {outcome.residual_base} {cex_base} "
+                f"unhedged (${outcome.residual_usd:,.2f}): the position is open"
+            )
+        else:
+            outcome.exposure_note = (
+                f"swap {tx} settled on {plan.chain} but the {cex_side} of "
+                f"{outcome.hedge_size} {cex_base} on {cex_symbol} did not: the "
+                "position is open and unhedged"
+            )
+        logger.error("EXPOSED: %s", outcome.exposure_note)
+        if self.rails is not None:
+            self.rails.record("exposed", outcome.as_dict())
+            self.rails.halt(outcome.exposure_note)
+        return outcome
+
     @staticmethod
     def _realised_pnl(
-        fill: dict,
+        fill: Fill,
+        residual_base: Decimal,
         cex_side: str,
         cex_base: str,
         cex_quote: str,
@@ -425,15 +559,17 @@ class CycleRunner:
     ) -> float:
         """Dollars in minus dollars out, from what each venue reports.
 
-        The exchange's fee is priced in whatever currency it was charged
-        in; one that cannot be priced raises rather than being booked as
-        free, since a loss limit fed a missing cost stops too late.
+        The exchange's funds and fee are its own figures for this order.
+        A remainder under dust is inventory, marked at the decided price:
+        held after a sell hedge, owed after a buy.  A fee in a currency
+        that cannot be priced raises rather than being booked as free,
+        since a loss limit fed a missing cost stops too late.
         """
         quote_usd = prices_usd[cex_quote]
-        funds = float(Decimal(str(fill.get("dealFunds") or "0"))) * quote_usd
+        funds = float(fill.funds) * quote_usd
         cex_quote_flow = funds if cex_side == "sell" else -funds
-        fee = float(Decimal(str(fill.get("fee") or "0")))
-        fee_currency = str(fill.get("feeCurrency") or cex_quote).upper()
+        fee = float(fill.fee)
+        fee_currency = fill.fee_currency or cex_quote
         if fee_currency == cex_quote:
             fee_usd = fee * quote_usd
         elif fee_currency == cex_base:
@@ -442,4 +578,6 @@ class CycleRunner:
             fee_usd = fee * prices_usd[fee_currency]
         else:
             raise UnsafePlan(f"the exchange charged its fee in {fee_currency}, which has no price")
-        return dex_quote_usd + cex_quote_flow - fee_usd - gas_usd
+        residual = float(residual_base) * cex_price * quote_usd
+        residual_flow = residual if cex_side == "sell" else -residual
+        return dex_quote_usd + cex_quote_flow - fee_usd - gas_usd + residual_flow

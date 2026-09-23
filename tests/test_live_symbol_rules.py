@@ -156,44 +156,48 @@ class TestWhatCannotBePlacedIsRefusedUnsent:
     @pytest.mark.asyncio
     async def test_the_sent_size_is_a_multiple_of_the_increment(self):
         trader = KuCoinTrader(PublicOnlySession(), CREDS, armed=False)
-        result = await trader.place_market_order(
-            "POP-USDT", "sell", size_base=1234.567891234567
+        result = await trader.place_limit_ioc(
+            "POP-USDT", "sell", size_base=1234.567891234567, limit_price=0.05
         )
         assert json.loads(result.request.body)["size"] == "1234"
 
     @pytest.mark.asyncio
-    async def test_the_sent_funds_are_a_multiple_of_the_increment(self):
+    async def test_the_sent_price_is_on_the_price_grid(self):
         trader = KuCoinTrader(PublicOnlySession(), CREDS, armed=False)
-        result = await trader.place_market_order("POP-USDT", "buy", funds_usd=49.123456789)
-        assert json.loads(result.request.body)["funds"] == "49.123456"
+        result = await trader.place_limit_ioc(
+            "POP-USDT", "buy", size_base=1000, limit_price=0.049123456789
+        )
+        assert json.loads(result.request.body)["price"] == "0.049123"
 
     @pytest.mark.asyncio
     async def test_a_size_below_the_minimum_is_refused(self):
         trader = KuCoinTrader(PublicOnlySession(), CREDS, armed=False)
         with pytest.raises(OrderRejected, match="minimum"):
-            await trader.place_market_order("POP-USDT", "sell", size_base=99.9)
+            await trader.place_limit_ioc("POP-USDT", "sell", size_base=99.9, limit_price=0.05)
         assert trader.dry_requests == 0
 
     @pytest.mark.asyncio
-    async def test_funds_below_the_minimum_are_refused(self):
+    async def test_a_value_below_the_minimum_is_refused(self):
+        """1,000 POP at 0.00005 is five cents, under minFunds of 0.1."""
         trader = KuCoinTrader(PublicOnlySession(), CREDS, armed=False)
         with pytest.raises(OrderRejected, match="minimum"):
-            await trader.place_market_order("POP-USDT", "buy", funds_usd=0.05)
+            await trader.place_limit_ioc("POP-USDT", "buy", size_base=1000, limit_price=0.00005)
 
     @pytest.mark.asyncio
     async def test_a_market_closed_to_trading_is_refused(self):
         trader = KuCoinTrader(PublicOnlySession(dict(POP_USDT, enableTrading=False)), CREDS)
         with pytest.raises(OrderRejected, match="not open"):
-            await trader.place_market_order("POP-USDT", "sell", size_base=1000)
+            await trader.place_limit_ioc("POP-USDT", "sell", size_base=1000, limit_price=0.05)
 
 
 class NeverTrader:
+    """A rehearsal's swap: built and refused at the last step."""
+
     calls = 0
 
     async def execute(self, plan, notional_usd=None):
         NeverTrader.calls += 1
-        return SwapResult(tx_hash="0xabc", sent=True, mined=True, succeeded=True,
-                          simulated_out_raw=plan.quoted_out_raw)
+        return SwapResult(sent=False, reason="not armed")
 
     async def decimals(self, chain, token):
         return 18
@@ -233,7 +237,7 @@ class TestTheCycleChecksTheHedgeBeforeTheSwap:
             cex_price=0.05, prices_usd={"BNB": 600.0, "USDT": 1.0},
         )
         assert NeverTrader.calls == 1
-        assert outcome.reason == "dry run"
+        assert outcome.reason == "not armed"
 
     @pytest.mark.asyncio
     async def test_a_symbol_whose_rules_cannot_be_read_stops_the_cycle(self):

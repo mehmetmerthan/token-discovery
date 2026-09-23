@@ -16,12 +16,14 @@ the opposite of what this module is for.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 import arbsim.live.cycle as cycle_module
 from arbsim.live.cycle import CycleRunner, Direction
 from arbsim.live.evm_trade import SwapPlan, SwapResult, UnsafePlan
-from arbsim.live.kucoin_trade import ABSENT, OrderLookup
+from arbsim.live.kucoin_trade import ABSENT, Fill, OrderLookup
 
 from .live_fakes import serve_loose_rules
 
@@ -83,17 +85,19 @@ class FakeCex:
         self.dry = dry
         self.calls: list[dict] = []
 
-    async def place_market_order(self, symbol, side, size_base=None, funds_usd=None, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
         self.calls.append(
-            {"symbol": symbol, "side": side, "size": size_base, "funds": funds_usd}
+            {"symbol": symbol, "side": side, "size": size_base, "price": limit_price}
         )
         if len(self.calls) <= self.fail_times:
             raise RuntimeError("exchange said no")
         return FakeOrder(dry=self.dry)
 
-    async def order_status(self, order_id, symbol=None):
-        return {"id": order_id, "isActive": False, "dealSize": "100",
-                "dealFunds": "50.5", "fee": "0.05", "feeCurrency": "USDT"}
+    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+        size = self.calls[-1]["size"]
+        return Fill(order_id=order_id, size=size, funds=size * Decimal("0.505"),
+                    fee=Decimal("0.05"), fee_currency="USDT", active=False,
+                    raw={"id": order_id, "dealSize": str(size)})
 
     async def find_order(self, client_oid):
         # The failures above never reach the exchange: it has no such order.
@@ -217,18 +221,34 @@ class TestTheHappyPath:
         sell = _runner(_settled())
         await _run(sell, direction=Direction.BUY_DEX_SELL_CEX)
         assert sell.cex.calls[0]["side"] == "sell"
-        assert sell.cex.calls[0]["size"] == 100.0
+        assert sell.cex.calls[0]["size"] == 100
 
         buy = _runner(_settled())
         await _run(buy, direction=Direction.BUY_CEX_SELL_DEX)
         assert buy.cex.calls[0]["side"] == "buy"
 
     @pytest.mark.asyncio
-    async def test_a_dry_order_is_not_recorded_as_filled(self):
+    async def test_a_rehearsed_hedge_after_a_real_swap_is_an_open_position(self):
+        """A dry order hedges nothing: if the swap really settled, the
+        position it opened is open, and saying "complete" would hide it."""
         runner = _runner(_settled(), dry=True)
         outcome = await _run(runner)
-        assert outcome.complete is True
+        assert outcome.complete is False
         assert outcome.cex_filled is False
+        assert outcome.exposed is True
+
+    @pytest.mark.asyncio
+    async def test_a_swap_and_a_hedge_armed_differently_are_refused(self):
+        class ArmedTrader(FakeTrader):
+            armed = True
+
+        class UnarmedCex(FakeCex):
+            armed = False
+
+        runner = CycleRunner(trader=ArmedTrader(_settled()), cex=UnarmedCex())
+        with pytest.raises(UnsafePlan, match="armed together"):
+            await _run(runner)
+        assert runner.trader.calls == 0
 
 
 class TestTheHalfDoneCycle:
@@ -280,9 +300,10 @@ class TestTheHalfDoneCycle:
         """Both legs done, books not: stop rather than book the fee as free."""
 
         class OddFeeCex(FakeCex):
-            async def order_status(self, order_id, symbol=None):
-                return {"id": order_id, "isActive": False, "dealSize": "100",
-                        "dealFunds": "50.5", "fee": "0.01", "feeCurrency": "XYZ"}
+            async def confirm_fill(self, order_id, checks=1, delay=0.0):
+                size = self.calls[-1]["size"]
+                return Fill(order_id=order_id, size=size, funds=Decimal("50.5"),
+                            fee=Decimal("0.01"), fee_currency="XYZ", active=False)
 
         rails = FakeRails()
         runner = CycleRunner(trader=FakeTrader(_settled()), cex=OddFeeCex(), rails=rails)

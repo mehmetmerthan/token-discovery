@@ -273,16 +273,16 @@ class TestTheTraderSaysWhatItKnows:
     async def test_a_timeout_after_sending_is_uncertain_not_rejected(self):
         trader = KuCoinTrader(Exchange(["accept-timeout"]), CREDS, armed=True)
         with pytest.raises(OrderUncertain):
-            await trader.place_market_order(
-                "POP-USDT", "sell", size_base=1000, client_id="abc123"
+            await trader.place_limit_ioc(
+                "POP-USDT", "sell", size_base=1000, limit_price="0.05", client_id="abc123"
             )
 
     @pytest.mark.asyncio
     async def test_an_exchange_error_code_is_a_rejection_with_its_code(self):
         trader = KuCoinTrader(Exchange(["reject-balance"]), CREDS, armed=True)
         with pytest.raises(OrderRejected) as caught:
-            await trader.place_market_order(
-                "POP-USDT", "sell", size_base=1000, client_id="abc123"
+            await trader.place_limit_ioc(
+                "POP-USDT", "sell", size_base=1000, limit_price="0.05", client_id="abc123"
             )
         assert caught.value.code == "200004"
         assert caught.value.rate_limited is False
@@ -291,22 +291,26 @@ class TestTheTraderSaysWhatItKnows:
     async def test_the_caller_names_the_client_oid(self):
         exchange = Exchange(["accept"])
         trader = KuCoinTrader(exchange, CREDS, armed=True)
-        await trader.place_market_order("POP-USDT", "sell", size_base=1000, client_id="cycle42")
+        await trader.place_limit_ioc(
+            "POP-USDT", "sell", size_base=1000, limit_price="0.05", client_id="cycle42"
+        )
         assert exchange.posts[0]["clientOid"] == "cycle42"
 
     @pytest.mark.asyncio
     async def test_a_client_oid_that_could_escape_the_lookup_path_is_refused(self):
         trader = KuCoinTrader(Exchange([]), CREDS, armed=True)
         with pytest.raises(OrderRejected, match="clientOid"):
-            await trader.place_market_order(
-                "POP-USDT", "sell", size_base=1000, client_id="../orders"
+            await trader.place_limit_ioc(
+                "POP-USDT", "sell", size_base=1000, limit_price="0.05", client_id="../orders"
             )
 
     @pytest.mark.asyncio
     async def test_lookup_states(self):
         exchange = Exchange(["accept"])
         trader = KuCoinTrader(exchange, CREDS, armed=True)
-        await trader.place_market_order("POP-USDT", "sell", size_base=1000, client_id="known1")
+        await trader.place_limit_ioc(
+            "POP-USDT", "sell", size_base=1000, limit_price="0.05", client_id="known1"
+        )
         assert (await trader.find_order("known1")).state == FOUND
         assert (await trader.find_order("never1")).state == ABSENT
         exchange.lookup = "error"

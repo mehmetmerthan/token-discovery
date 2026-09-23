@@ -18,6 +18,7 @@ import pytest
 
 from arbsim.live.cycle import CycleRunner, Direction
 from arbsim.live.evm_trade import EvmTrader, SwapPlan, SwapResult
+from arbsim.live.kucoin_trade import Fill
 from arbsim.live.safety import EXPOSURE_FILE, KILL_FILE, Exposure, SafetyRails, TradingHalted
 from arbsim.live.wallet import Wallet
 
@@ -96,8 +97,8 @@ class FakeFillCex:
         self.fee_currency = fee_currency
         self.placed: list[dict] = []
 
-    async def place_market_order(self, symbol, side, size_base=None, funds_usd=None, client_id=None):
-        self.placed.append({"symbol": symbol, "side": side, "size": size_base, "funds": funds_usd})
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+        self.placed.append({"symbol": symbol, "side": side, "size": size_base, "price": limit_price})
 
         class _Order:
             order_id = "ord-1"
@@ -105,15 +106,15 @@ class FakeFillCex:
 
         return _Order()
 
-    async def order_status(self, order_id, symbol=None):
-        return {
+    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+        return Fill.from_status({
             "id": order_id,
             "isActive": False,
             "dealSize": "1000",
             "dealFunds": self.deal_funds,
             "fee": self.fee,
             "feeCurrency": self.fee_currency,
-        }
+        })
 
 
 class SettledTrader:

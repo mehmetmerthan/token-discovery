@@ -24,6 +24,7 @@ exercises what the real thing will do.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -309,8 +310,12 @@ class OrderResult:
     order_id: str
     symbol: str
     side: str
-    size_quote_usd: float
+    size: Decimal
+    """The base quantity sent, after rounding to the increment."""
+    price: Decimal
+    """The limit sent: the worst price this order accepts."""
     dry: bool
+    client_oid: str = ""
     raw: dict = field(default_factory=dict)
     request: "SignedRequest | None" = None
     """What was, or would have been, sent.
@@ -319,6 +324,54 @@ class OrderResult:
     arming anything -- the point of a dry run is to be inspected, and an
     order you cannot see is not one you have reviewed.
     """
+
+
+@dataclass
+class Fill:
+    """What an order actually did, as the exchange reports it afterwards.
+
+    Read from the order itself rather than assumed from its acknowledgement:
+    an IOC order is acknowledged whether it fills in full, in part or not
+    at all, and only ``dealSize`` says which.
+    """
+
+    order_id: str
+    size: Decimal
+    """``dealSize``: base units that traded."""
+    funds: Decimal
+    """``dealFunds``: quote units that changed hands."""
+    fee: Decimal
+    fee_currency: str
+    active: bool
+    raw: dict = field(default_factory=dict)
+
+    @classmethod
+    def from_status(cls, data: dict) -> "Fill":
+        if not isinstance(data, dict) or not data.get("id"):
+            raise ValueError(f"not an order status: {data!r}")
+        # HF orders say "active", classic orders "isActive".
+        active = data.get("isActive", data.get("active"))
+        if active is None:
+            raise ValueError("order status does not say whether it is active")
+
+        def amount(name: str) -> Decimal:
+            raw = data.get(name)
+            if raw in (None, ""):
+                raise ValueError(f"order status has no {name}")
+            value = Decimal(str(raw))
+            if value < 0:
+                raise ValueError(f"order status has a negative {name}")
+            return value
+
+        return cls(
+            order_id=str(data["id"]),
+            size=amount("dealSize"),
+            funds=amount("dealFunds"),
+            fee=amount("fee"),
+            fee_currency=str(data.get("feeCurrency") or "").upper(),
+            active=bool(active),
+            raw=dict(data),
+        )
 
 
 def sign_request(
@@ -479,85 +532,114 @@ class KuCoinTrader:
                 balances[currency] = balances.get(currency, 0.0) + available
         return balances
 
-    async def place_market_order(
+    async def place_limit_ioc(
         self,
         symbol: str,
         side: str,
-        funds_usd: float | None = None,
-        size_base: float | None = None,
+        size_base: Decimal | float | int | str,
+        limit_price: Decimal | float | int | str,
         client_id: str | None = None,
     ) -> OrderResult:
-        """Send a market order, sized in quote currency or in base units.
+        """Send an immediate-or-cancel limit order: bounded in price and size.
 
-        A buy is sized in ``funds`` (quote spent) and a sell in ``size``
-        (base sold), which is what KuCoin accepts and also what the two legs
-        naturally know: entering a cycle we know the dollars, leaving it we
-        know the tokens.
+        The only order this trader places.  A market order on a thin book
+        has no worst price -- it walks down the levels until it is filled --
+        and the books this project trades are thin enough for a $50 order
+        to cross several of them.  An IOC limit takes what is available at
+        the limit or better and cancels the rest, so the worst outcome is a
+        partial fill at an acceptable price, which the caller reads back and
+        treats as an open position.
+
+        ``size_base`` rounds down to the base increment; ``limit_price``
+        rounds toward the stricter side of the price increment.  Both are
+        checked against the market's minimums before anything is built.
         """
         side = side.lower()
         if side not in ("buy", "sell"):
             raise OrderRejected(f"side must be buy or sell, got {side!r}")
-        if (funds_usd is None) == (size_base is None):
-            raise OrderRejected("specify exactly one of funds_usd or size_base")
         client_oid = client_id or new_client_oid()
         if not _CLIENT_OID.match(client_oid):
             raise OrderRejected(f"clientOid {client_oid!r} is not 1-40 letters, digits, - or _")
-        if funds_usd is not None and funds_usd <= 0:
-            raise OrderRejected(f"non-positive funds {funds_usd}")
-        if size_base is not None and size_base <= 0:
+        wanted_size = to_decimal(size_base)
+        wanted_price = to_decimal(limit_price)
+        if not wanted_size > 0:
             raise OrderRejected(f"non-positive size {size_base}")
+        if not wanted_price > 0:
+            raise OrderRejected(f"non-positive limit price {limit_price}")
 
-        # Rounded down to the market's own increments, and checked against
-        # its minimums, before anything is built: KuCoin rejects a size that
-        # is not a multiple of baseIncrement, and a rejection after the swap
+        # Rounded to the market's own increments, and checked against its
+        # minimums, before anything is built: KuCoin rejects a size that is
+        # not a multiple of baseIncrement, and a rejection after the swap
         # has settled leaves the cycle exposed.
         rules = await self.symbol_rules(symbol)
-        order: dict = {
+        size = rules.round_size(wanted_size)
+        price = rules.round_price(wanted_price, side)
+        problem = rules.refusal(size=size, price=price)
+        if problem:
+            raise OrderRejected(problem)
+        order = {
             "clientOid": client_oid,
             "symbol": rules.symbol,
             "side": side,
-            "type": "market",
+            "type": "limit",
+            "price": format_decimal(price),
+            "size": format_decimal(size),
+            "timeInForce": "IOC",
         }
-        if funds_usd is not None:
-            funds = rules.round_funds(funds_usd)
-            problem = rules.refusal(funds=funds)
-            order["funds"] = format_decimal(funds)
-        else:
-            size = rules.round_size(size_base)
-            problem = rules.refusal(size=size)
-            order["size"] = format_decimal(size)
-        if problem:
-            raise OrderRejected(problem)
 
         # Serialised once and reused: the signature must cover the exact
         # bytes transmitted, and re-encoding is how the two diverge.
         body = json.dumps(order, separators=(",", ":"))
         request = sign_request(self.credentials, "POST", "/api/v1/orders", body)
         payload = await self._send(
-            request, {"data": {"orderId": f"dry-{order['clientOid'][:12]}"}}
+            request, {"data": {"orderId": f"dry-{client_oid[:12]}"}}
         )
         data = payload.get("data") or {}
         return OrderResult(
             order_id=str(data.get("orderId", "")),
-            symbol=symbol,
+            symbol=rules.symbol,
             side=side,
-            size_quote_usd=float(funds_usd or 0.0),
+            size=size,
+            price=price,
             dry=bool(payload.get("dry")),
+            client_oid=client_oid,
             raw=payload if not payload.get("dry") else {},
             request=request,
         )
 
     async def order_status(self, order_id: str) -> dict:
-        """What actually filled, which is not what we asked for.
-
-        A market order's realised price is only knowable after the fact, and
-        the difference between it and the expected price is the number this
-        whole exercise is trying to measure.
-        """
+        """What actually filled, which is not what we asked for."""
+        if not _CLIENT_OID.match(order_id or ""):
+            raise OrderRejected(f"malformed order id {order_id!r}")
         endpoint = f"/api/v1/orders/{order_id}"
         request = sign_request(self.credentials, "GET", endpoint)
         payload = await self._send(request, {"data": {"id": order_id, "dry": True}})
         return payload.get("data") or {}
+
+    async def confirm_fill(
+        self, order_id: str, *, checks: int = 5, delay: float = 0.5
+    ) -> Fill:
+        """Read the order back until it is done, and report what it did.
+
+        An IOC order finishes at once, but the status the exchange serves
+        can lag it by a moment, so an order still shown active is read
+        again.  One that stays active, or cannot be read at all, raises
+        ``OrderUncertain``: its fill is not known, which is not the same
+        as its fill being zero.
+        """
+        last = "not read"
+        for attempt in range(max(1, checks)):
+            if attempt:
+                await asyncio.sleep(delay)
+            try:
+                fill = Fill.from_status(await self.order_status(order_id))
+            except (OrderRejected, OrderUncertain, ValueError) as exc:
+                last = f"{type(exc).__name__}: {exc}"
+                continue
+            if not fill.active:
+                return fill
+            last = "still active"
+        raise OrderUncertain(f"order {order_id}: fill unknown after {checks} reads ({last})")
 
     async def find_order(self, client_oid: str) -> OrderLookup:
         """Ask the exchange whether an order with this clientOid exists.

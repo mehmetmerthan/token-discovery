@@ -134,7 +134,7 @@ class TestUnarmedNeverTransmits:
     @pytest.mark.asyncio
     async def test_placing_an_order_unarmed_sends_nothing(self):
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        result = await trader.place_market_order("TUT-USDT", "buy", funds_usd=50.0)
+        result = await trader.place_limit_ioc("TUT-USDT", "buy", size_base=100, limit_price=0.5)
         assert result.dry is True
         assert trader.requests_sent == 0
         assert trader.dry_requests == 1
@@ -150,35 +150,26 @@ class TestUnarmedNeverTransmits:
         """Otherwise a dry run passes and the armed one fails."""
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
         with pytest.raises(OrderRejected, match="buy or sell"):
-            await trader.place_market_order("TUT-USDT", "hodl", funds_usd=50.0)
-        with pytest.raises(OrderRejected, match="exactly one"):
-            await trader.place_market_order("TUT-USDT", "buy")
-        with pytest.raises(OrderRejected, match="exactly one"):
-            await trader.place_market_order(
-                "TUT-USDT", "buy", funds_usd=1.0, size_base=1.0
-            )
-        with pytest.raises(OrderRejected, match="non-positive"):
-            await trader.place_market_order("TUT-USDT", "buy", funds_usd=0.0)
+            await trader.place_limit_ioc("TUT-USDT", "hodl", size_base=100, limit_price=0.5)
+        with pytest.raises(OrderRejected, match="non-positive size"):
+            await trader.place_limit_ioc("TUT-USDT", "buy", size_base=0, limit_price=0.5)
+        with pytest.raises(OrderRejected, match="non-positive limit"):
+            await trader.place_limit_ioc("TUT-USDT", "buy", size_base=100, limit_price=0)
 
 
 class TestOrderEncoding:
     @pytest.mark.asyncio
-    async def test_a_buy_is_sized_in_quote_funds(self):
+    async def test_both_sides_are_sized_in_base_units_with_a_limit(self):
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        result = await trader.place_market_order("TUT-USDT", "buy", funds_usd=50.0)
-        body = json.loads(result.request.body)
-        assert body["funds"] == "50"
-        assert "size" not in body
-
-    @pytest.mark.asyncio
-    async def test_a_sell_is_sized_in_base_units(self):
-        trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        result = await trader.place_market_order(
-            "TUT-USDT", "sell", size_base=1234.5
-        )
-        body = json.loads(result.request.body)
-        assert body["size"] == "1234.5"
-        assert "funds" not in body
+        for side in ("buy", "sell"):
+            result = await trader.place_limit_ioc(
+                "TUT-USDT", side, size_base=1234.5, limit_price=0.5
+            )
+            body = json.loads(result.request.body)
+            assert body["size"] == "1234.5"
+            assert body["price"] == "0.5"
+            assert body["type"] == "limit" and body["timeInForce"] == "IOC"
+            assert "funds" not in body
 
     @pytest.mark.asyncio
     async def test_each_order_carries_a_unique_client_id(self):
@@ -186,8 +177,8 @@ class TestOrderEncoding:
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
         ids = set()
         for _ in range(5):
-            result = await trader.place_market_order(
-                "TUT-USDT", "buy", funds_usd=10.0
+            result = await trader.place_limit_ioc(
+                "TUT-USDT", "buy", size_base=100, limit_price=0.5
             )
             ids.add(json.loads(result.request.body)["clientOid"])
         assert len(ids) == 5
