@@ -92,6 +92,23 @@ day net of transfers with $4,000 or more across the venues, in unhedged
 inventory that moved 8% in the same twelve hours. The project's lasting
 output is the audited simulator and the two measurement tools.
 
+## Block-resolution recording (2026-09-23, 7.8 h daytime): answered
+
+`out/blocks_final.jsonl` (keep it), `docs/fast-executor-plan.md` "From
+the full recording". With the swap landing one block later: POP kept 99%
+of decided value on 218 trades, HANA 71% on 61, UB 71% on 102; AKE −38%
+on 41 and MUBARAK 6% on 16. Survival is a property of the route, not of
+who opened the gap: AKE's and MUBARAK's pools are restored within a block
+by searchers whatever moved first, POP's, HANA's and UB's are not. Net
+with $4,000 in each of four buckets: $155 in 7.8 hours across the
+surviving routes, of which POP $78 through the day (read as about half,
+it exceeds a 10% share of POP's volume) and HANA plus UB $71 from one
+sell-off each. Inventory is the binding constraint on events (a $1,000
+bucket takes four trades of a sell-off and the refill lands after it),
+and the inventory's own swings (14–24% ranges that day) dwarf the income.
+The gate for a next-block executor is met by POP, HANA and UB; whether to
+build it is the operator's call on those economics.
+
 ## The open question (2026-09-23): is a block-speed system worth building?
 
 The verdict above is for *this* system: six-second REST polling, a swap

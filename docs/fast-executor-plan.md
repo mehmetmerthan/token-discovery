@@ -42,9 +42,11 @@ With $1,000 in each bucket UB captured $3.59 of $86; with $4,000, $25.94.
    with HTTP polling and 85 ms reads; a node subscription removes the poll.
 2. **Decision, per block, per route.** The engine's taker condition at the
    market's own fees (`arbsim/sim/quoting.py`), sized to the crossing depth,
-   the depth ceiling and the inventory buckets, and **only for exchange-led
-   episodes**: the pool must not have moved against us over the last block,
-   otherwise the gap is a spike a searcher is already restoring.
+   the depth ceiling and the inventory buckets, and **only on routes whose
+   measured next-block survival is high** (see "From the full recording":
+   the pools searchers patrol lose the whole gap within a block whatever
+   opened it; the quieter pools keep it). The recorder keeps running beside
+   the executor so that a route whose survival decays is dropped.
 3. **Execution.** Both legs at once. CEX leg: an immediate-or-cancel limit
    order at the seen price plus a small margin, over KuCoin's REST order
    endpoint (~100–300 ms); a market order in a crashing book can fill worse
@@ -104,6 +106,48 @@ dollars per event at $4,000 per bucket, with events a few times a day
 across a basket on volatile days and none on quiet ones. Whether that is a
 business depends on the inventory P&L, which nothing here controls.
 
-## From the full recording
+## From the full recording (7.8 hours, 2026-09-23 10:42–18:31 UTC)
 
-(filled in when `out/blocks_final.jsonl` is complete)
+The connection dropped at 17:09 UTC for six minutes and again for good at
+18:31, so the daytime window is complete and the evening is missing.
+59,889 blocks per route, 4.5% missed. Replayed with the swap landing one
+block later, at the market's own fees, the engine's book memory and its
+$0.10 floor:
+
+| route | trades | decided | delivered +1 block | kept | events | largest event | net, $1,000 buckets | net, $4,000 buckets |
+|---|---|---|---|---|---|---|---|---|
+| POP | 218 | $91.98 | $91.24 | 99% | 14 | 58% | +$38.18 | +$78.24 |
+| HANA | 61 | $260.75 | $186.10 | 71% | 8 | 104% (one sell-off) | −$14.95 | +$48.16 |
+| UB | 102 | $126.60 | $89.61 | 71% | 6 | 89% | −$3.74 | +$22.69 |
+| MUBARAK | 16 | $29.93 | $1.94 | 6% | 6 | | −$4.59 | +$1.94 |
+| AKE | 41 | $64.33 | −$24.46 | −38% | 13 | | −$35.04 | −$29.06 |
+| AIOZ | 2 | $4.54 | $3.93 | | 1 | | +$3.93 | +$3.93 |
+| TOKEN | 1 | $0.15 | $0.15 | | 1 | | +$0.15 | +$0.15 |
+
+**Survival is a property of the route, not of who moved first.** Split by
+the side that opened each episode, POP kept 100% (exchange-led) and 99%
+(pool-led), HANA 87% and 66%, UB 65% and 88%; AKE −12% and −51%, MUBARAK
+13% and −46%. On AKE and MUBARAK a searcher restores the pool within a
+block whatever opened the gap; on POP, HANA and UB nobody does. The
+executor's selection rule is therefore the recorder's own per-route
+next-block survival, measured over a day, not the episode's leadership.
+Section 2 above is corrected by this: trade the routes the recorder shows
+survive, and keep recording them so a pool that becomes patrolled is
+dropped.
+
+**Net across the surviving routes with $4,000 in each bucket: $155 in 7.8
+hours**, of which POP $78 spread over the day and HANA and UB $71 from one
+sell-off each. POP's replay sold $10,590 of POP into KuCoin in 7.8 hours,
+about twice what a 10% share of its daily volume allows, so POP's figure
+should be read as roughly half. Inventory to run six routes at $4,000 per
+bucket is $96,000, half of it in tokens whose price ranged 14–24% during
+the same window.
+
+**Decision:** the gate is met by POP, HANA and UB. Building the executor is
+justified if the operator accepts what it is: a holder of volatile tokens
+earning, at block speed, on the order of $50–150 a day on ~$50–100k of
+inventory, with the inventory's own daily swings ten to fifty times
+larger than the income. A minimal start is POP alone at $4,000 per bucket
+($16,000, half in POP), for which the recording supports roughly $40–80 a
+day; it is also the route where a live test would prove or disprove that
+KuCoin's displayed liquidity fills as shown.
