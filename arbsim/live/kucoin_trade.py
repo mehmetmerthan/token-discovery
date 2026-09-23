@@ -29,6 +29,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -39,9 +40,66 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.kucoin.com"
 
+RATE_LIMITED_CODES = ("429", "429000")
+"""KuCoin's "too many requests": refused before anything was created."""
+
+_CLIENT_OID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+"""KuCoin's clientOid alphabet and length.  Checked because the id is also
+a URL path segment in the lookup, where a slash would address another
+endpoint."""
+
+FOUND = "found"
+ABSENT = "absent"
+UNKNOWN = "unknown"
+
 
 class OrderRejected(RuntimeError):
-    """The exchange refused an order, or we refused to send it."""
+    """The exchange refused an order, or we refused to send it.
+
+    Definitive: no order exists.  ``code`` is the exchange's own error code
+    when it answered with one.
+    """
+
+    def __init__(self, message: str, code: str = "") -> None:
+        super().__init__(message)
+        self.code = str(code or "")
+
+    @property
+    def rate_limited(self) -> bool:
+        """Refused for rate, not content: resending the same order is safe."""
+        return self.code in RATE_LIMITED_CODES
+
+
+class OrderUncertain(RuntimeError):
+    """A request went out and no clear answer came back.
+
+    The order may exist.  Resending it could place a second, real order, so
+    the only safe next step is to look it up by its clientOid.
+    """
+
+
+@dataclass
+class OrderLookup:
+    """What the exchange says about one clientOid.
+
+    ``ABSENT`` only when the exchange positively says there is no such
+    order; a lookup that fails for any other reason is ``UNKNOWN``, which
+    must never be read as absent -- that is how one hedge becomes two.
+    """
+
+    state: str
+    order: dict = field(default_factory=dict)
+    detail: str = ""
+
+
+def _says_absent(message: str) -> bool:
+    text = message.lower()
+    return "not exist" in text or "not found" in text or "does not exist" in text
+
+
+def new_client_oid() -> str:
+    """One per logical order, reused on every attempt to place it."""
+    return uuid.uuid4().hex
 
 
 @dataclass(repr=False)
@@ -156,20 +214,34 @@ class KuCoinTrader:
             return {"dry": True, "request": request, **dry_result}
 
         self.requests_sent += 1
-        async with self.session.request(
-            request.method,
-            request.url,
-            data=request.body or None,
-            headers=request.headers,
-        ) as response:
-            payload = await response.json(content_type=None)
+        where = f"{request.method} {request.endpoint}"
+        try:
+            async with self.session.request(
+                request.method,
+                request.url,
+                data=request.body or None,
+                headers=request.headers,
+            ) as response:
+                status = int(getattr(response, "status", 200) or 200)
+                try:
+                    payload = await response.json(content_type=None)
+                except ValueError:
+                    payload = None
+        except Exception as exc:  # noqa: BLE001 - every transport failure is the same state
+            # The request may have reached the exchange: a timeout on the
+            # read says nothing about whether the order was created.
+            raise OrderUncertain(f"{where}: no answer ({type(exc).__name__}: {exc})") from exc
+
+        code = str(payload.get("code")) if isinstance(payload, dict) else ""
+        if status == 429 or code in RATE_LIMITED_CODES:
+            raise OrderRejected(f"{where} -> rate limited", code=code or "429")
+        if status >= 500:
+            # A gateway error can arrive after the order was accepted.
+            raise OrderUncertain(f"{where}: HTTP {status}, body {payload!r}")
         if not isinstance(payload, dict):
-            raise OrderRejected(f"unexpected response: {payload!r}")
-        if str(payload.get("code")) != "200000":
-            raise OrderRejected(
-                f"{request.method} {request.endpoint} -> {payload.get('code')}: "
-                f"{payload.get('msg')}"
-            )
+            raise OrderUncertain(f"{where}: unreadable response {payload!r}")
+        if code != "200000":
+            raise OrderRejected(f"{where} -> {code}: {payload.get('msg')}", code=code)
         return payload
 
     async def accounts(self) -> dict[str, float]:
@@ -215,9 +287,12 @@ class KuCoinTrader:
             raise OrderRejected(f"side must be buy or sell, got {side!r}")
         if (funds_usd is None) == (size_base is None):
             raise OrderRejected("specify exactly one of funds_usd or size_base")
+        client_oid = client_id or new_client_oid()
+        if not _CLIENT_OID.match(client_oid):
+            raise OrderRejected(f"clientOid {client_oid!r} is not 1-40 letters, digits, - or _")
 
         order: dict = {
-            "clientOid": client_id or uuid.uuid4().hex,
+            "clientOid": client_oid,
             "symbol": symbol,
             "side": side,
             "type": "market",
@@ -260,3 +335,31 @@ class KuCoinTrader:
         request = sign_request(self.credentials, "GET", endpoint)
         payload = await self._send(request, {"data": {"id": order_id, "dry": True}})
         return payload.get("data") or {}
+
+    async def find_order(self, client_oid: str) -> OrderLookup:
+        """Ask the exchange whether an order with this clientOid exists.
+
+        The step between a failed send and a resend.  Anything short of a
+        positive answer either way is ``UNKNOWN``: a lookup that timed out
+        has not shown the order to be absent.
+        """
+        if not _CLIENT_OID.match(client_oid or ""):
+            return OrderLookup(UNKNOWN, detail=f"malformed clientOid {client_oid!r}")
+        endpoint = f"/api/v1/order/client-order/{client_oid}"
+        request = sign_request(self.credentials, "GET", endpoint)
+        try:
+            payload = await self._send(request, {"data": None})
+        except OrderRejected as exc:
+            if _says_absent(str(exc)):
+                return OrderLookup(ABSENT, detail=str(exc))
+            return OrderLookup(UNKNOWN, detail=str(exc))
+        except OrderUncertain as exc:
+            return OrderLookup(UNKNOWN, detail=str(exc))
+        if payload.get("dry"):
+            return OrderLookup(UNKNOWN, detail="dry run: nothing was looked up")
+        data = payload.get("data")
+        if isinstance(data, dict) and data.get("id"):
+            return OrderLookup(FOUND, order=data)
+        if data is None or data == {} or data == []:
+            return OrderLookup(ABSENT, detail="the exchange has no order with this clientOid")
+        return OrderLookup(UNKNOWN, detail=f"unreadable lookup answer {data!r}")

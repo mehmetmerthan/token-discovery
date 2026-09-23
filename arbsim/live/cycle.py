@@ -46,15 +46,32 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from .evm_trade import EvmTrader, SwapPlan, SwapResult, UnsafePlan
+from .kucoin_trade import (
+    ABSENT,
+    FOUND,
+    UNKNOWN,
+    OrderLookup,
+    OrderRejected,
+    new_client_oid,
+)
 from .safety import LimitBreached, TradingHalted
 
 logger = logging.getLogger(__name__)
 
 CEX_RETRIES = 2
 """Bounded. A market order on a liquid pair usually fails for a transient
-reason; retrying forever turns one stuck leg into an unbounded loop."""
+reason; retrying forever turns one stuck leg into an unbounded loop.  A
+retry is only ever a resend of the same clientOid, and only after the
+exchange has said it has no such order."""
 
 CEX_RETRY_DELAY = 1.0
+
+CEX_LOOKUPS = 3
+"""How many times a lost order is looked up before its fate is unknown."""
+
+CEX_LOOKUP_DELAY = 1.0
+"""Seconds between lookups: long enough for an accepted order to become
+visible, short enough that an unhedged position is not left waiting."""
 
 NATIVE_SYMBOL: dict[str, str] = {
     "ethereum": "ETH",
@@ -99,6 +116,7 @@ class CycleOutcome:
     direction: str = ""
     dex: SwapResult | None = None
     cex_order_id: str = ""
+    cex_client_oid: str = ""
     cex_filled: bool = False
     fill: dict = field(default_factory=dict)
     pnl_usd: float | None = None
@@ -114,6 +132,7 @@ class CycleOutcome:
             "dex_tx": self.dex.tx_hash if self.dex else "",
             "dex_succeeded": bool(self.dex and self.dex.succeeded),
             "cex_order_id": self.cex_order_id,
+            "cex_client_oid": self.cex_client_oid,
             "cex_filled": self.cex_filled,
             "fill": self.fill,
             "pnl_usd": self.pnl_usd,
@@ -223,7 +242,12 @@ class CycleRunner:
                 float(_to_units(outcome.dex.simulated_out_raw, quote_decimals)) * plan.quote_usd
             )
 
-        order = None
+        # One clientOid for this hedge, whatever happens to the attempts to
+        # place it: a resend is the same order, never a second one.
+        client_oid = new_client_oid()
+        outcome.cex_client_oid = client_oid
+        order_id = ""
+        unknown = False
         for attempt in range(1 + CEX_RETRIES):
             try:
                 order = await self.cex.place_market_order(
@@ -231,24 +255,51 @@ class CycleRunner:
                     side=cex_side,
                     size_base=float(base_moved) if cex_side == "sell" else None,
                     funds_usd=float(base_moved) * cex_price if cex_side == "buy" else None,
+                    client_id=client_oid,
                 )
-            except Exception as exc:  # noqa: BLE001 - any failure leaves us exposed
+            except OrderRejected as exc:
+                # The exchange answered: this order does not exist. A rate
+                # limit is the one refusal worth repeating.
+                outcome.reason = f"the exchange refused the hedge: {exc}"
+                logger.warning("CEX leg attempt %d refused: %s", attempt + 1, exc)
+                if exc.rate_limited and attempt < CEX_RETRIES:
+                    await asyncio.sleep(CEX_RETRY_DELAY)
+                    continue
+                break
+            except Exception as exc:  # noqa: BLE001 - sent, fate unknown
                 logger.warning(
-                    "CEX leg attempt %d/%d failed: %s", attempt + 1, 1 + CEX_RETRIES, exc
+                    "CEX leg attempt %d/%d has no answer: %s", attempt + 1, 1 + CEX_RETRIES, exc
                 )
                 outcome.reason = f"cex leg failed: {exc}"
+                lookup = await self._locate(client_oid)
+                if lookup.state == FOUND:
+                    order_id = str(lookup.order.get("id") or "")
+                    break
+                if lookup.state == UNKNOWN:
+                    unknown = True
+                    outcome.reason = (
+                        f"the hedge {client_oid} may or may not exist: {lookup.detail}"
+                    )
+                    break
                 if attempt < CEX_RETRIES:
                     await asyncio.sleep(CEX_RETRY_DELAY)
                 continue
-            break
-
-        if order is not None:
-            outcome.cex_order_id = order.order_id
             if getattr(order, "dry", False):
+                outcome.cex_order_id = order.order_id
                 outcome.complete = True
                 outcome.reason = "dry run"
                 return outcome
-            outcome.fill = await self.cex.order_status(order.order_id)
+            order_id = order.order_id
+            break
+
+        fill_error = ""
+        if order_id:
+            outcome.cex_order_id = order_id
+            try:
+                outcome.fill = await self.cex.order_status(order_id)
+            except Exception as exc:  # noqa: BLE001 - placed, fill unknown
+                fill_error = f"{type(exc).__name__}: {exc}"
+        if order_id and not fill_error:
             outcome.cex_filled = True
             outcome.complete = True
             outcome.reason = ""
@@ -270,19 +321,58 @@ class CycleRunner:
                 self.rails.note_settled(outcome.pnl_usd)
                 self.rails.record("cycle", outcome.as_dict())
             return outcome
+        if fill_error:
+            unknown = True
+            outcome.reason = f"hedge {order_id} was placed but its fill is unknown: {fill_error}"
 
         # -- the state this module exists for -------------------------------
         outcome.exposed = True
-        outcome.exposure_note = (
-            f"swap {outcome.dex.tx_hash} settled on {plan.chain} but the "
-            f"{cex_side} of {base_moved} {cex_base} on {cex_symbol} "
-            f"did not: the position is open and unhedged"
-        )
+        if unknown:
+            outcome.exposure_note = (
+                f"swap {outcome.dex.tx_hash} settled on {plan.chain}; the {cex_side} "
+                f"of {base_moved} {cex_base} on {cex_symbol} (clientOid {client_oid}) "
+                "is unknown: it may have filled. Look it up before doing anything else"
+            )
+        else:
+            outcome.exposure_note = (
+                f"swap {outcome.dex.tx_hash} settled on {plan.chain} but the "
+                f"{cex_side} of {base_moved} {cex_base} on {cex_symbol} "
+                f"did not: the position is open and unhedged"
+            )
         logger.error("EXPOSED: %s", outcome.exposure_note)
         if self.rails is not None:
             self.rails.record("exposed", outcome.as_dict())
             self.rails.halt(outcome.exposure_note)
         return outcome
+
+    async def _locate(self, client_oid: str) -> OrderLookup:
+        """Find out whether an order whose answer was lost exists.
+
+        ``ABSENT`` only after the exchange has said so twice, a moment
+        apart: an order just accepted can take that long to become visible
+        to the lookup, and resending on the first "no such order" would
+        place a second one.  Anything else inconclusive is ``UNKNOWN``.
+        """
+        absent = 0
+        last = OrderLookup(UNKNOWN, detail="not looked up")
+        for attempt in range(CEX_LOOKUPS):
+            if attempt:
+                await asyncio.sleep(CEX_LOOKUP_DELAY)
+            try:
+                last = await self.cex.find_order(client_oid)
+            except Exception as exc:  # noqa: BLE001 - a failed lookup proves nothing
+                last = OrderLookup(UNKNOWN, detail=f"{type(exc).__name__}: {exc}")
+            if last.state == FOUND:
+                return last
+            if last.state == ABSENT:
+                absent += 1
+                if absent >= 2:
+                    return last
+            else:
+                absent = 0
+        if last.state == ABSENT:
+            return OrderLookup(UNKNOWN, detail="absent only once: " + last.detail)
+        return last
 
     @staticmethod
     def _realised_pnl(

@@ -21,6 +21,7 @@ import pytest
 import arbsim.live.cycle as cycle_module
 from arbsim.live.cycle import CycleRunner, Direction
 from arbsim.live.evm_trade import SwapPlan, SwapResult, UnsafePlan
+from arbsim.live.kucoin_trade import ABSENT, OrderLookup
 
 SYMBOL = "HANA-USDT"
 USDT = "0x55d398326f99059ff775485246999027b3197955"
@@ -32,6 +33,7 @@ PRICES = {"BNB": 600.0, "USDT": 1.0}
 @pytest.fixture(autouse=True)
 def _no_retry_delay(monkeypatch):
     monkeypatch.setattr(cycle_module, "CEX_RETRY_DELAY", 0.0)
+    monkeypatch.setattr(cycle_module, "CEX_LOOKUP_DELAY", 0.0)
 
 
 def _plan(direction=Direction.BUY_DEX_SELL_CEX) -> SwapPlan:
@@ -90,6 +92,10 @@ class FakeCex:
     async def order_status(self, order_id, symbol=None):
         return {"id": order_id, "isActive": False, "dealSize": "100",
                 "dealFunds": "50.5", "fee": "0.05", "feeCurrency": "USDT"}
+
+    async def find_order(self, client_oid):
+        # The failures above never reach the exchange: it has no such order.
+        return OrderLookup(ABSENT, detail="order not exist")
 
 
 class FakeRails:
