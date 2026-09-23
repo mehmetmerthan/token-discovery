@@ -45,11 +45,108 @@ import time
 from dataclasses import dataclass, field
 
 from ..core.keccak import selector
-from ..exchanges.evm_rpc import RpcError, RpcReverted, decode_address, decode_uint
+from ..exchanges.evm_rpc import (
+    EvmRpcClient,
+    RpcError,
+    RpcReverted,
+    RpcUnavailable,
+    decode_address,
+    decode_uint,
+)
 from .dex_quote import ROUTERS, SOLIDLY_ROUTERS
 from .wallet import Wallet
 
 logger = logging.getLogger(__name__)
+
+# -- transport ----------------------------------------------------------------
+
+_EXECUTION_ANSWERS = (
+    "revert",
+    "out of gas",
+    "gas required exceeds",
+    "insufficient funds",
+    "invalid opcode",
+    "invalid jump",
+    "stack underflow",
+    "stack overflow",
+)
+"""Error messages in which a node ran the transaction and reports the result.
+
+Every honest node runs the same EVM against the same state, so asking the
+next endpoint about one of these only repeats the answer.
+"""
+
+_SIMULATIONS = ("eth_call", "eth_estimateGas")
+
+
+def _is_an_answer(method: str, error: object) -> bool:
+    """Whether an error body is the chain's word on our transaction.
+
+    For a simulation that is an execution result (a revert, out of gas).
+    Anything else -- a parse error, a pruned block, a method the endpoint
+    does not serve -- is one endpoint's limitation and says nothing about
+    the transaction, so the next endpoint is asked.  Reads of chain state
+    (nonce, fees, receipts) cannot be refused by the chain at all, so every
+    error body on them is an endpoint's.
+    """
+    if method not in _SIMULATIONS:
+        return False
+    code = error.get("code") if isinstance(error, dict) else None
+    message = str(error.get("message", "") if isinstance(error, dict) else error).lower()
+    return code == 3 or any(marker in message for marker in _EXECUTION_ANSWERS)
+
+
+class LiveRpc(EvmRpcClient):
+    """The shared client, with the failover the write path needs.
+
+    ``EvmRpcClient`` rotates endpoints on transport errors and rate limits,
+    and reads any other JSON-RPC error body as the chain's final word.  For
+    the simulator's probes that is right: "no such function" is the answer
+    the transfer-tax screen is looking for, and asking a second endpoint
+    would double the load on routes that are already throttled.
+
+    For the live path it was wrong.  bsc-dataseed, the first BSC endpoint,
+    refused the trader's estimate with a JSON parse error, the client
+    reported it as a revert, and bsc-rpc.publicnode.com -- which accepted
+    the same payload -- was never asked.  So this subclass fails over on
+    every error body that is not an execution result, and leaves the shared
+    client, and therefore the simulator, exactly as it was.
+    """
+
+    def _advance(self, chain: str) -> None:
+        urls = self._endpoints_for(chain)
+        self._cursor[chain] = (self._cursor.get(chain, 0) + 1) % len(urls)
+        self.rotation_count += 1
+
+    async def _result(self, chain: str, method: str, params: list) -> object:
+        urls = self._endpoints_for(chain)
+        refusals: list[str] = []
+        for _ in range(len(urls)):
+            body = await self._post(
+                chain, {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+            )
+            if isinstance(body, dict) and "error" in body:
+                if _is_an_answer(method, body["error"]):
+                    raise RpcReverted(f"{method} failed on {chain}: {body['error']}")
+                refusals.append(str(body["error"]))
+            elif isinstance(body, dict) and "result" in body:
+                return body["result"]
+            else:
+                refusals.append(f"no result: {body!r}")
+            self._advance(chain)
+        self.failure_count += 1
+        raise RpcUnavailable(
+            f"{method}: no endpoint on {chain} gave a usable answer: "
+            + "; ".join(refusals)
+        )
+
+    async def call(
+        self, chain: str, to: str, data: str, block_tag: str = "latest"
+    ) -> str:
+        """``eth_call`` with the same failover as the write path's reads."""
+        return str(
+            await self._result(chain, "eth_call", [{"to": to, "data": data}, block_tag])
+        )
 
 # -- ERC20 ------------------------------------------------------------------
 
@@ -534,13 +631,23 @@ class EvmTrader:
             "data": data,
         }
 
+        # The estimate is built separately from the transaction to be signed.
+        # JSON-RPC quantities are hex strings, and bsc-dataseed refuses a JSON
+        # integer outright; chainId and nonce are not part of what is being
+        # estimated, and each is one more field a strict node can refuse.
+        estimate = {
+            "from": self.wallet.address,
+            "to": to,
+            "data": data,
+            "value": "0x0",
+        }
         try:
-            gas = await self.rpc.estimate_gas(
-                chain, {**transaction, "from": self.wallet.address}
-            )
+            gas = await self.rpc.estimate_gas(chain, estimate)
         except RpcReverted as exc:
             return SwapResult(reason=f"{label} reverts on estimate: {exc}")
-        transaction["gas"] = int(gas * 1.25)  # headroom for state drift
+        except RpcError as exc:
+            return SwapResult(reason=f"{label} could not be estimated: {exc}")
+        transaction["gas"] = gas + gas // 4  # headroom for state drift
 
         await self._price_gas(chain, transaction)
 
