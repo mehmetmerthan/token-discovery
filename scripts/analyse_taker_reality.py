@@ -256,9 +256,13 @@ def replay(rows: list[dict], cadence: int, nominal: float = 300.0, margin_bps: f
     out: list[dict] = []
     last_trade = -1e18
     taken: dict[tuple[str, float], float] = {}
-    """Levels our replayed fills consumed, keyed by (book side, price),
-    with the size seen: the same order is not eaten twice, exactly as the
-    engine's book memory refuses it."""
+    """Levels our replayed fills consumed, keyed by (book side, price):
+    the same order is not eaten twice, exactly as the engine's book memory
+    refuses it."""
+    seen: dict[tuple[str, float], float] = {}
+    """The level's displayed size when we took from it; a level is
+    forgotten when gone or grown past this (not past the taken quantity,
+    which after a partial take re-ate the same order: audit 2026-09-23)."""
     for index in range(0, len(rows), cadence):
         row = rows[index]
         if row["t"] - last_trade < 6.0:
@@ -297,8 +301,9 @@ def replay(rows: list[dict], cadence: int, nominal: float = 300.0, margin_bps: f
             if key[0] != book_side:
                 continue
             size_now = present.get(round(key[1], 12))
-            if size_now is None or size_now > taken[key] * (1.0 + 1e-9):
+            if size_now is None or size_now > seen.get(key, taken[key]) * (1.0 + 1e-9):
                 del taken[key]
+                seen.pop(key, None)
         levels = []
         for price, size in raw_levels:
             left = size - taken.get((book_side, price), 0.0)
@@ -334,6 +339,9 @@ def replay(rows: list[dict], cadence: int, nominal: float = 300.0, margin_bps: f
         for price, quantity in consumed:
             key = (book_side, price)
             taken[key] = taken.get(key, 0.0) + quantity
+            size_seen = present.get(round(price, 12))
+            if size_seen is not None:
+                seen[key] = size_seen
         out.append(
             {
                 "t": row["t"], "side": side, "notional": notional,

@@ -149,8 +149,11 @@ and recommended POP alone at $4,000 per bucket for "$40–80 a day". The
 re-scan found POP's replay value to be mostly one bot's small order eaten
 repeatedly as it moved down the book, and UB's to be a market maker's
 grid re-quoted upward; with a moved order recognised by its size, POP is
-worth $24 and UB $27 for the day, and $21 and $16 inventory-bounded at
-$4,000 per bucket. HANA's one crash ($168 gross, $48 bounded) is the only
-route that meets the gate, on one event. The recommendation to build for
-POP is withdrawn; the honest ceiling across the surviving routes is tens
-of dollars a day on about $48,000 of inventory.
+worth $24 and UB $35 for the day, and $21 and $15 inventory-bounded at
+$4,000 per bucket. HANA's one crash ($171 gross, $48 bounded) assumes we
+could sell half of the flow that closed the gap without moving the pool;
+with our own impact carried forward it is $39 (30 s pool recovery) or $7
+(120 s). No route meets the gate once own impact is charged. The
+recommendation to build for POP is withdrawn; the honest ceiling across
+the surviving routes is tens of dollars a day on about $48,000 of
+inventory.

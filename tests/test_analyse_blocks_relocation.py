@@ -75,3 +75,13 @@ def test_bounded_replay_accepts_the_option() -> None:
     assert strict["trades"] == 1
     assert loose["trades"] > strict["trades"]
     assert strict["delivered"] < loose["delivered"]
+
+
+def test_partial_take_is_remembered_while_the_level_is_unchanged() -> None:
+    # A $600 level, a $300 cap: the level is larger than what we took but
+    # unchanged, so the remainder is all that is left to take next block.
+    reference = 0.0020
+    rows = _rows([0.00180, 0.00180, 0.00180, 0.00180], size=600.0 / 0.00180, reference=reference)
+    trades = replay(rows, 1)
+    assert [round(t["notional"]) for t in trades] == [300, 300]
+    assert trades[0]["block"] == 100 and trades[1]["block"] == 101

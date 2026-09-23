@@ -14,8 +14,11 @@ arrive every half second or so.
 So this records at block resolution.  For every new block on each route's
 chain, the pool is read pinned to that block; the exchange's level-2 book
 comes from KuCoin's public websocket, which pushes a 50-level snapshot
-every 100 ms, and the latest snapshot at the moment the block was seen is
-stored with its own timestamp.  The engine's taker condition is evaluated
+every 100 ms; the latest snapshot *after the pool read returns* (about
+90 ms after the block was seen) is stored, with the exchange's own
+timestamp, so ``book_age_ms`` (block seen minus snapshot received) is
+negative when a snapshot arrived during the read.  The engine's taker
+condition is evaluated
 exactly as the bot evaluates it, at the market's own fees.  Every block is
 recorded compactly; a block where the condition is met, and the blocks
 that follow it, are recorded in full so the replay can land a swap one,
@@ -253,6 +256,7 @@ async def chain_loop(
                 "t": round(seen_at, 3),
                 "read_ms": round((read_at - seen_at) * 1000.0),
                 "book_age_ms": round((seen_at - book_received) * 1000.0),
+                "book_ts": book_stamp,
                 "route": route.route_id,
                 "token": route.token_symbol,
                 "chain": chain,

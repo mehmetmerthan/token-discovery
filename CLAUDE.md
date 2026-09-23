@@ -119,14 +119,18 @@ book-memory rule (forget a consumed level when its price disappears)
 re-eats an order that its owner moves: POP's $91 is mostly one bot's $2–9
 order walking down a dead book (real liquidity below the pool price about
 $34 in its best half hour) and UB's $90 is a market maker's $300 grid
-re-quoted upward. With a moved order recognised by its unchanged size:
-POP $24, UB $27, HANA $168 (one 12% crash at 14:13 UTC, genuine flow),
-AKE −$21. Inventory-bounded at $4,000 per bucket, net of transfers: POP
-$21, HANA $48, UB $16 in 7.8 hours, $85 on $48,000 of inventory whose
-token half ranged 14–24% that day. AKE's and MUBARAK's pools are restored
-within a block by searchers whatever moved first. The gate for a
-next-block executor is met by HANA alone, on one event, and the plan's
-"POP alone, $40–80 a day" is withdrawn.
+re-quoted upward. With a moved order recognised by its unchanged size
+(and the auditor's partial-take bug fixed): POP $24, UB $35, HANA $171
+(one 12% crash at 14:13 UTC, genuine flow), AKE −$21. The auditor's
+largest finding: the replay sells half of the flow that actually closed
+HANA's gap without moving the pool; carrying our own impact forward HANA
+is $39 with a 30 s pool recovery and $7 with 120 s, UB $18 and $10, POP
+unchanged. Inventory-bounded at $4,000 per bucket, net of transfers and
+before own impact: POP $21, HANA $48, UB $15 in 7.8 hours, on $48,000 of
+inventory whose token half ranged 14–24% that day. AKE's and MUBARAK's
+pools are restored within a block by searchers whatever moved first. No
+route meets the gate for a next-block executor once own impact is
+charged; the plan's "POP alone, $40–80 a day" is withdrawn.
 
 ## The open question (2026-09-23): is a block-speed system worth building?
 
@@ -262,7 +266,7 @@ total is over N × $1,000, not $1,000.
 ## Running things
 
 ```
-python -m pytest                      # 1,127 tests, ~1.5 min
+python -m pytest                      # 1,128 tests, ~1.5 min
 python -m arbsim selftest             # paper replication
 python -m arbsim run --duration 43200 --interval 6 --evm-only \
     --checkpoint-interval 3600 --output runs/NAME

@@ -118,6 +118,12 @@ def replay(rows: list[dict], horizon_blocks: int, nominal: float = 300.0, margin
     triangular = rows[0].get("strategy") == "triangular" if rows else False
     out = []
     taken: dict[tuple[str, float], float] = {}
+    seen: dict[tuple[str, float], float] = {}
+    """(book side, price) -> the level's displayed size when we took from it.
+    A level is forgotten when it is gone or has grown past that size; after
+    a partial take the unchanged level is still larger than what we took,
+    and comparing with the taken quantity (the bug the 2026-09-23 audit
+    found) ate the same order again the next block."""
     signatures: dict[tuple[str, float], float] = {}
     """(book side, order size) -> time a level of that size was consumed."""
     last_trade_block = -10**9
@@ -156,8 +162,9 @@ def replay(rows: list[dict], horizon_blocks: int, nominal: float = 300.0, margin
             if key[0] != book_side:
                 continue
             size_now = present.get(round(key[1], 12))
-            if size_now is None or size_now > taken[key] * (1.0 + 1e-9):
+            if size_now is None or size_now > seen.get(key, taken[key]) * (1.0 + 1e-9):
                 del taken[key]
+                seen.pop(key, None)
         if relocation_window_s > 0:
             for key in list(signatures):
                 if row["t"] - signatures[key] > relocation_window_s:
@@ -202,6 +209,7 @@ def replay(rows: list[dict], horizon_blocks: int, nominal: float = 300.0, margin
             taken[(book_side, price)] = taken.get((book_side, price), 0.0) + quantity
             size_seen = present.get(round(price, 12))
             if size_seen is not None:
+                seen[(book_side, price)] = size_seen
                 signatures[(book_side, round(size_seen, 6))] = row["t"]
         out.append({
             "block": row["block"], "t": row["t"], "side": side, "notional": notional,
