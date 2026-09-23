@@ -33,6 +33,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 
 from .credentials import KuCoinCredentials
 
@@ -47,6 +48,9 @@ _CLIENT_OID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 """KuCoin's clientOid alphabet and length.  Checked because the id is also
 a URL path segment in the lookup, where a slash would address another
 endpoint."""
+
+_SYMBOL = re.compile(r"^[A-Z0-9]{1,20}-[A-Z0-9]{1,20}$")
+"""A KuCoin spot symbol, which also lands in URL paths."""
 
 FOUND = "found"
 ABSENT = "absent"
@@ -100,6 +104,179 @@ def _says_absent(message: str) -> bool:
 def new_client_oid() -> str:
     """One per logical order, reused on every attempt to place it."""
     return uuid.uuid4().hex
+
+
+# -- symbol rules ---------------------------------------------------------------
+
+RULES_MAX_AGE = 86_400.0
+"""Seconds before a symbol's rules are read again.  KuCoin changes
+increments and minimums rarely but without notice; a day-old copy is the
+most this trusts."""
+
+_PRECISION = 80
+"""Decimal digits for rounding.  The default context keeps 28, and a raw
+18-decimal amount of a cheap token can carry thirty: rounding that to 28
+digits first can push it up across an increment, so a sell would exceed
+what is held."""
+
+
+def to_decimal(value: Decimal | float | int | str) -> Decimal:
+    """A Decimal from a caller's number, reading a float as its shortest text.
+
+    ``Decimal(0.3)`` is 0.29999999999999998889..., which floored to an
+    increment of 0.000001 loses a whole increment nobody meant to lose.
+    """
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, float):
+        return Decimal(repr(value))
+    return Decimal(value)
+
+
+def format_decimal(value: Decimal) -> str:
+    """Plain positional text, never an exponent: KuCoin rejects ``1E+3``."""
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def _floor_to(value: Decimal, increment: Decimal) -> Decimal:
+    with localcontext() as context:
+        context.prec = _PRECISION
+        steps = (value / increment).to_integral_value(rounding=ROUND_FLOOR)
+        return steps * increment
+
+
+def _ceil_to(value: Decimal, increment: Decimal) -> Decimal:
+    with localcontext() as context:
+        context.prec = _PRECISION
+        steps = (value / increment).to_integral_value(rounding=ROUND_CEILING)
+        return steps * increment
+
+
+@dataclass(frozen=True)
+class SymbolRules:
+    """One KuCoin market's increments and minimums, as the exchange states them.
+
+    Read from the public ``/api/v2/symbols/{symbol}`` endpoint.  Every field
+    is required: a defaulted increment is a guess, and a guessed increment
+    is an order the exchange rejects after the swap has already settled.
+    """
+
+    symbol: str
+    base_currency: str
+    quote_currency: str
+    base_increment: Decimal
+    quote_increment: Decimal
+    price_increment: Decimal
+    base_min_size: Decimal
+    quote_min_size: Decimal
+    min_funds: Decimal
+    base_max_size: Decimal | None = None
+    enable_trading: bool = True
+    fetched_at: float = 0.0
+
+    @classmethod
+    def from_api(cls, data: dict, fetched_at: float | None = None) -> "SymbolRules":
+        if not isinstance(data, dict):
+            raise ValueError(f"symbol rules are not an object: {data!r}")
+
+        def required(name: str) -> Decimal:
+            raw = data.get(name)
+            if raw in (None, ""):
+                raise ValueError(f"symbol rules have no {name}")
+            value = Decimal(str(raw))
+            if value < 0:
+                raise ValueError(f"symbol rules have a negative {name}: {raw!r}")
+            return value
+
+        increments = {
+            name: required(name)
+            for name in ("baseIncrement", "quoteIncrement", "priceIncrement")
+        }
+        for name, value in increments.items():
+            if value <= 0:
+                raise ValueError(f"symbol rules have a non-positive {name}")
+        # KuCoin states minFunds on most markets; where it does not, the
+        # quote minimum is the floor an order's value must clear.
+        min_funds = data.get("minFunds")
+        max_size = data.get("baseMaxSize")
+        symbol = str(data.get("symbol") or "")
+        base = str(data.get("baseCurrency") or "")
+        quote = str(data.get("quoteCurrency") or "")
+        if not (symbol and base and quote):
+            raise ValueError("symbol rules do not name the market and its currencies")
+        return cls(
+            symbol=symbol.upper(),
+            base_currency=base.upper(),
+            quote_currency=quote.upper(),
+            base_increment=increments["baseIncrement"],
+            quote_increment=increments["quoteIncrement"],
+            price_increment=increments["priceIncrement"],
+            base_min_size=required("baseMinSize"),
+            quote_min_size=required("quoteMinSize"),
+            min_funds=Decimal(str(min_funds)) if min_funds not in (None, "") else required("quoteMinSize"),
+            base_max_size=Decimal(str(max_size)) if max_size not in (None, "") else None,
+            enable_trading=bool(data.get("enableTrading", False)),
+            fetched_at=time.time() if fetched_at is None else fetched_at,
+        )
+
+    def round_size(self, size: Decimal | float | int | str) -> Decimal:
+        """Base quantity, down to the increment: never more than was asked."""
+        return _floor_to(to_decimal(size), self.base_increment)
+
+    def round_funds(self, funds: Decimal | float | int | str) -> Decimal:
+        """Quote amount, down to the increment: never more than was asked."""
+        return _floor_to(to_decimal(funds), self.quote_increment)
+
+    def round_price(self, price: Decimal | float | int | str, side: str) -> Decimal:
+        """A limit price, rounded toward the stricter side.
+
+        A sell's limit is the least it accepts, so it rounds up; a buy's is
+        the most it pays, so it rounds down.  Either way the rounded limit
+        is never worse than the one computed.
+        """
+        value = to_decimal(price)
+        if side == "sell":
+            return _ceil_to(value, self.price_increment)
+        return _floor_to(value, self.price_increment)
+
+    def refusal(
+        self,
+        *,
+        size: Decimal | None = None,
+        funds: Decimal | None = None,
+        price: Decimal | None = None,
+    ) -> str:
+        """Why an order of this size cannot be placed, or ``""`` if it can.
+
+        ``size`` and ``funds`` are already rounded.  With a ``price`` the
+        order's value is checked against the funds minimum too.
+        """
+        if not self.enable_trading:
+            return f"{self.symbol} is not open for trading"
+        if size is not None:
+            if size <= 0 or size < self.base_min_size:
+                return (
+                    f"size {format_decimal(size)} is below {self.symbol}'s "
+                    f"minimum of {format_decimal(self.base_min_size)}"
+                )
+            if self.base_max_size is not None and size > self.base_max_size:
+                return (
+                    f"size {format_decimal(size)} is above {self.symbol}'s "
+                    f"maximum of {format_decimal(self.base_max_size)}"
+                )
+            if price is not None:
+                funds = size * price
+        if funds is not None:
+            floor = max(self.min_funds, self.quote_min_size)
+            if funds <= 0 or funds < floor:
+                return (
+                    f"value {format_decimal(funds)} {self.quote_currency} is below "
+                    f"{self.symbol}'s minimum of {format_decimal(floor)}"
+                )
+        return ""
 
 
 @dataclass(repr=False)
@@ -194,6 +371,7 @@ class KuCoinTrader:
         self._armed = bool(armed)
         self.requests_sent = 0
         self.dry_requests = 0
+        self._rules: dict[str, SymbolRules] = {}
 
     @property
     def armed(self) -> bool:
@@ -244,6 +422,40 @@ class KuCoinTrader:
             raise OrderRejected(f"{where} -> {code}: {payload.get('msg')}", code=code)
         return payload
 
+    async def _get_public(self, endpoint: str) -> dict:
+        """An unsigned read of public market data.
+
+        Sent whether or not the trader is armed: it carries no credential
+        and changes nothing, exactly like the simulator's own KuCoin reads.
+        """
+        request = SignedRequest(method="GET", endpoint=endpoint, body="", headers={})
+        try:
+            async with self.session.request("GET", request.url) as response:
+                payload = await response.json(content_type=None)
+        except Exception as exc:  # noqa: BLE001 - reported to the caller as unreadable
+            raise OrderUncertain(f"GET {endpoint}: no answer ({type(exc).__name__}: {exc})") from exc
+        if not isinstance(payload, dict) or str(payload.get("code")) != "200000":
+            raise OrderRejected(f"GET {endpoint} -> {payload!r}")
+        return payload
+
+    async def symbol_rules(self, symbol: str, max_age: float = RULES_MAX_AGE) -> SymbolRules:
+        """The market's increments and minimums, read at most ``max_age`` ago."""
+        key = symbol.upper()
+        if not _SYMBOL.match(key):
+            raise OrderRejected(f"not a KuCoin symbol: {symbol!r}")
+        cached = self._rules.get(key)
+        if cached is not None and time.time() - cached.fetched_at < max_age:
+            return cached
+        payload = await self._get_public(f"/api/v2/symbols/{key}")
+        try:
+            rules = SymbolRules.from_api(payload.get("data"))
+        except ValueError as exc:
+            raise OrderRejected(f"{key}: unreadable symbol rules: {exc}") from exc
+        if rules.symbol != key:
+            raise OrderRejected(f"asked for {key}'s rules and was given {rules.symbol}'s")
+        self._rules[key] = rules
+        return rules
+
     async def accounts(self) -> dict[str, float]:
         """Available balance per currency.
 
@@ -290,21 +502,32 @@ class KuCoinTrader:
         client_oid = client_id or new_client_oid()
         if not _CLIENT_OID.match(client_oid):
             raise OrderRejected(f"clientOid {client_oid!r} is not 1-40 letters, digits, - or _")
+        if funds_usd is not None and funds_usd <= 0:
+            raise OrderRejected(f"non-positive funds {funds_usd}")
+        if size_base is not None and size_base <= 0:
+            raise OrderRejected(f"non-positive size {size_base}")
 
+        # Rounded down to the market's own increments, and checked against
+        # its minimums, before anything is built: KuCoin rejects a size that
+        # is not a multiple of baseIncrement, and a rejection after the swap
+        # has settled leaves the cycle exposed.
+        rules = await self.symbol_rules(symbol)
         order: dict = {
             "clientOid": client_oid,
-            "symbol": symbol,
+            "symbol": rules.symbol,
             "side": side,
             "type": "market",
         }
         if funds_usd is not None:
-            if funds_usd <= 0:
-                raise OrderRejected(f"non-positive funds {funds_usd}")
-            order["funds"] = f"{funds_usd:.8f}".rstrip("0").rstrip(".")
+            funds = rules.round_funds(funds_usd)
+            problem = rules.refusal(funds=funds)
+            order["funds"] = format_decimal(funds)
         else:
-            if size_base is None or size_base <= 0:
-                raise OrderRejected(f"non-positive size {size_base}")
-            order["size"] = f"{size_base:.12f}".rstrip("0").rstrip(".")
+            size = rules.round_size(size_base)
+            problem = rules.refusal(size=size)
+            order["size"] = format_decimal(size)
+        if problem:
+            raise OrderRejected(problem)
 
         # Serialised once and reused: the signature must cover the exact
         # bytes transmitted, and re-encoding is how the two diverge.

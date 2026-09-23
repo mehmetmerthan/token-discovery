@@ -96,6 +96,15 @@ class Exchange:
             async def json(self, content_type=None):
                 return self.body
 
+        if method == "GET" and endpoint.startswith("/api/v2/symbols/"):
+            symbol = endpoint.rsplit("/", 1)[1]
+            rules = {
+                "symbol": symbol, "baseCurrency": symbol.split("-")[0],
+                "quoteCurrency": symbol.split("-")[1], "baseMinSize": "1",
+                "quoteMinSize": "0.1", "baseIncrement": "1", "quoteIncrement": "0.000001",
+                "priceIncrement": "0.000001", "minFunds": "0.1", "enableTrading": True,
+            }
+            return _Response(200, {"code": "200000", "data": rules})
         if method == "POST" and endpoint == "/api/v1/orders":
             body = json.loads(data)
             self.posts.append(body)

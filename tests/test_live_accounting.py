@@ -21,6 +21,7 @@ from arbsim.live.evm_trade import EvmTrader, SwapPlan, SwapResult
 from arbsim.live.safety import EXPOSURE_FILE, KILL_FILE, Exposure, SafetyRails, TradingHalted
 from arbsim.live.wallet import Wallet
 
+from .live_fakes import serve_loose_rules
 from .test_evm_trade import FACTORY, TEST_ADDRESS, TEST_KEY, TOKEN_IN, TOKEN_OUT, FakeRpc
 
 OK_RECEIPT = {"status": "0x1", "gasUsed": hex(100_000), "effectiveGasPrice": hex(10**9)}
@@ -86,6 +87,8 @@ class TestAnApprovalIsNotAPosition:
 
 class FakeFillCex:
     """A CEX whose order fills in full and reports what it filled."""
+
+    symbol_rules = staticmethod(serve_loose_rules)
 
     def __init__(self, deal_funds: str, fee: str = "0.05", fee_currency: str = "USDT"):
         self.deal_funds = deal_funds

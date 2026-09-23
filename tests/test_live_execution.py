@@ -33,6 +33,8 @@ from arbsim.live.dex_quote import (
 )
 from arbsim.live.kucoin_trade import OrderRejected, KuCoinTrader, sign_request
 
+from .live_fakes import loose_rules
+
 CREDS = KuCoinCredentials(key="apikey", secret="apisecret", passphrase="passphrase")
 
 
@@ -88,13 +90,42 @@ class TestSigning:
 
 
 class _Session:
-    """Records what would be sent; fails the test if it ever is."""
+    """Serves public market data; fails the test on anything signed.
+
+    An unarmed trader still reads a market's public rules -- unsigned, the
+    same read the simulator makes -- so it can round and check an order it
+    will not send.  Nothing carrying a credential may leave.
+    """
 
     def __init__(self):
         self.calls = []
 
-    def request(self, *args, **kwargs):  # pragma: no cover - must not run
-        raise AssertionError("an unarmed trader must not transmit")
+    def request(self, method, url, data=None, headers=None):
+        if method == "GET" and "/api/v2/symbols/" in url and not headers:
+            symbol = url.rsplit("/", 1)[1]
+            rules = loose_rules(symbol)
+
+            class _Response:
+                status = 200
+
+                async def json(self, content_type=None):
+                    return {"code": "200000", "data": {
+                        "symbol": rules.symbol, "baseCurrency": rules.base_currency,
+                        "quoteCurrency": rules.quote_currency, "baseMinSize": "0.0001",
+                        "quoteMinSize": "0.01", "baseIncrement": "0.0001",
+                        "quoteIncrement": "0.000001", "priceIncrement": "0.00000001",
+                        "minFunds": "0.1", "enableTrading": True,
+                    }}
+
+            class _Context:
+                async def __aenter__(self_inner):
+                    return _Response()
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _Context()
+        raise AssertionError("an unarmed trader must not transmit")  # pragma: no cover
 
 
 class TestUnarmedNeverTransmits:

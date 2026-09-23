@@ -53,6 +53,7 @@ from .kucoin_trade import (
     OrderLookup,
     OrderRejected,
     new_client_oid,
+    to_decimal,
 )
 from .safety import LimitBreached, TradingHalted
 
@@ -200,6 +201,15 @@ class CycleRunner:
                 outcome.reason = f"halted: {reason}"
                 return outcome
 
+        # -- the hedge must be placeable before anything is spent ----------
+        # A hedge the exchange will refuse -- below its minimum size, on a
+        # market closed to trading -- is found out here for free, rather
+        # than after the swap has settled and the position is ours.
+        problem = await self._hedge_refusal(plan, cex_symbol, cex_side, cex_price, buys_on_dex)
+        if problem:
+            outcome.reason = f"hedge cannot be placed: {problem}"
+            return outcome
+
         # -- leg one: the swap, which may revert for free -------------------
         try:
             outcome.dex = await self.trader.execute(plan, notional_usd)
@@ -344,6 +354,34 @@ class CycleRunner:
             self.rails.record("exposed", outcome.as_dict())
             self.rails.halt(outcome.exposure_note)
         return outcome
+
+    async def _hedge_refusal(
+        self,
+        plan: SwapPlan,
+        cex_symbol: str,
+        cex_side: str,
+        cex_price: float,
+        buys_on_dex: bool,
+    ) -> str:
+        """Why the hedge this swap implies could not be placed, or ``""``.
+
+        Sized at the least the swap can move: its minimum output when it
+        buys on chain, its exact input when it sells.  Anything that stops
+        the check -- rules that cannot be read, decimals the chain will not
+        give -- is itself a refusal, since the alternative is finding out
+        after the swap.
+        """
+        try:
+            rules = await self.cex.symbol_rules(cex_symbol)
+            base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
+            least = plan.min_out_raw if buys_on_dex else plan.amount_in_raw
+            size = rules.round_size(_to_units(least, base_decimals))
+            price = to_decimal(cex_price)
+            if cex_side == "sell":
+                return rules.refusal(size=size, price=price)
+            return rules.refusal(funds=rules.round_funds(size * price))
+        except Exception as exc:  # noqa: BLE001 - nothing is spent yet; refuse
+            return f"{type(exc).__name__}: {exc}"
 
     async def _locate(self, client_oid: str) -> OrderLookup:
         """Find out whether an order whose answer was lost exists.

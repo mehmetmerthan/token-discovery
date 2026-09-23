@@ -23,6 +23,8 @@ from arbsim.live.cycle import CycleRunner, Direction
 from arbsim.live.evm_trade import SwapPlan, SwapResult, UnsafePlan
 from arbsim.live.kucoin_trade import ABSENT, OrderLookup
 
+from .live_fakes import serve_loose_rules
+
 SYMBOL = "HANA-USDT"
 USDT = "0x55d398326f99059ff775485246999027b3197955"
 HANA = "0x2222222222222222222222222222222222222222"
@@ -96,6 +98,8 @@ class FakeCex:
     async def find_order(self, client_oid):
         # The failures above never reach the exchange: it has no such order.
         return OrderLookup(ABSENT, detail="order not exist")
+
+    symbol_rules = staticmethod(serve_loose_rules)
 
 
 class FakeRails:
