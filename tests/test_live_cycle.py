@@ -18,16 +18,38 @@ from __future__ import annotations
 
 import pytest
 
+import arbsim.live.cycle as cycle_module
 from arbsim.live.cycle import CycleRunner, Direction
-from arbsim.live.evm_trade import SwapResult, UnsafePlan
+from arbsim.live.evm_trade import SwapPlan, SwapResult, UnsafePlan
 
 SYMBOL = "HANA-USDT"
+USDT = "0x55d398326f99059ff775485246999027b3197955"
+HANA = "0x2222222222222222222222222222222222222222"
+WALLET = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+PRICES = {"BNB": 600.0, "USDT": 1.0}
 
 
-class FakePlan:
-    """Only the fields the runner reads: it does not price anything."""
+@pytest.fixture(autouse=True)
+def _no_retry_delay(monkeypatch):
+    monkeypatch.setattr(cycle_module, "CEX_RETRY_DELAY", 0.0)
 
-    chain = "bsc"
+
+def _plan(direction=Direction.BUY_DEX_SELL_CEX) -> SwapPlan:
+    """A real plan: the runner reads which side is the quote from it."""
+    if direction == Direction.BUY_DEX_SELL_CEX:
+        token_in, token_out = USDT, HANA
+        amount_in, quoted = 50 * 10**18, 100 * 10**18
+    else:
+        token_in, token_out = HANA, USDT
+        amount_in, quoted = 100 * 10**18, 50 * 10**18
+    return SwapPlan(
+        chain="bsc", dex="pancakeswap", kind="v3",
+        token_in=token_in, token_out=token_out,
+        amount_in_raw=amount_in, min_out_raw=quoted * 995 // 1000,
+        quoted_out_raw=quoted, recipient=WALLET, fee_bps=1.0,
+        pool_factory="0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865",
+        quote_token=USDT, quote_usd=1.0,
+    )
 
 
 class FakeTrader:
@@ -35,11 +57,14 @@ class FakeTrader:
         self.result = result
         self.calls = 0
 
-    async def execute(self, plan, notional_usd):
+    async def execute(self, plan, notional_usd=None):
         self.calls += 1
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
+
+    async def decimals(self, chain, token):
+        return 18
 
 
 class FakeOrder:
@@ -54,7 +79,7 @@ class FakeCex:
         self.dry = dry
         self.calls: list[dict] = []
 
-    async def place_market_order(self, symbol, side, size_base=None, funds_usd=None):
+    async def place_market_order(self, symbol, side, size_base=None, funds_usd=None, client_id=None):
         self.calls.append(
             {"symbol": symbol, "side": side, "size": size_base, "funds": funds_usd}
         )
@@ -62,12 +87,17 @@ class FakeCex:
             raise RuntimeError("exchange said no")
         return FakeOrder(dry=self.dry)
 
+    async def order_status(self, order_id, symbol=None):
+        return {"id": order_id, "isActive": False, "dealSize": "100",
+                "dealFunds": "50.5", "fee": "0.05", "feeCurrency": "USDT"}
+
 
 class FakeRails:
     def __init__(self, halted=False):
         self._halted = halted
         self.events: list[tuple] = []
         self.halt_reason = ""
+        self.settled: list[float] = []
 
     def is_halted(self):
         return (self._halted, "kill file present" if self._halted else "")
@@ -79,6 +109,12 @@ class FakeRails:
         self._halted = True
         self.halt_reason = reason
 
+    def note_settled(self, pnl):
+        self.settled.append(pnl)
+
+    def note_pnl(self, pnl):
+        self.settled.append(pnl)
+
 
 def _runner(dex_result, fail_times=0, dry=False, rails=None):
     return CycleRunner(
@@ -89,16 +125,19 @@ def _runner(dex_result, fail_times=0, dry=False, rails=None):
 
 
 def _settled():
-    return SwapResult(tx_hash="0xabc", sent=True, mined=True, succeeded=True)
+    return SwapResult(
+        tx_hash="0xabc", sent=True, mined=True, succeeded=True,
+        simulated_out_raw=100 * 10**18,
+    )
 
 
-async def _run(runner, **kw):
+async def _run(runner, direction=Direction.BUY_DEX_SELL_CEX, **kw):
     params = dict(
-        plan=FakePlan(),
+        plan=_plan(direction),
         cex_symbol=SYMBOL,
-        direction=Direction.BUY_DEX_SELL_CEX,
-        notional_usd=50.0,
-        cex_size_base=100.0,
+        direction=direction,
+        cex_price=0.5,
+        prices_usd=PRICES,
     )
     params.update(kw)
     return await runner.run(**params)
@@ -143,6 +182,15 @@ class TestNothingHappenedSoNothingIsOwed:
         assert runner.trader.calls == 0
         assert runner.cex.calls == []
 
+    @pytest.mark.asyncio
+    async def test_a_plan_that_trades_the_wrong_way_is_refused(self):
+        """A buy-on-DEX cycle handed a swap that sells would hedge the
+        wrong side and double the position instead of closing it."""
+        runner = _runner(_settled())
+        with pytest.raises(UnsafePlan, match="buys"):
+            await _run(runner, plan=_plan(Direction.BUY_CEX_SELL_DEX))
+        assert runner.trader.calls == 0
+
 
 class TestTheHappyPath:
     @pytest.mark.asyncio
@@ -154,34 +202,16 @@ class TestTheHappyPath:
         assert outcome.cex_filled is True
 
     @pytest.mark.asyncio
-    async def test_a_sell_is_sized_in_base_and_a_buy_in_funds(self):
+    async def test_a_dex_buy_is_hedged_by_a_cex_sell_and_vice_versa(self):
         """KuCoin's own convention: leaving a cycle we know the tokens."""
         sell = _runner(_settled())
-        await _run(sell, direction=Direction.BUY_DEX_SELL_CEX, cex_size_base=100.0)
+        await _run(sell, direction=Direction.BUY_DEX_SELL_CEX)
         assert sell.cex.calls[0]["side"] == "sell"
         assert sell.cex.calls[0]["size"] == 100.0
 
         buy = _runner(_settled())
-        await _run(
-            buy,
-            direction=Direction.BUY_CEX_SELL_DEX,
-            cex_size_base=None,
-            cex_funds_usd=50.0,
-        )
+        await _run(buy, direction=Direction.BUY_CEX_SELL_DEX)
         assert buy.cex.calls[0]["side"] == "buy"
-        assert buy.cex.calls[0]["funds"] == 50.0
-
-    @pytest.mark.asyncio
-    async def test_the_wrong_sizing_for_the_side_is_refused(self):
-        """A buy sized in tokens would spend an amount nobody computed."""
-        runner = _runner(_settled())
-        with pytest.raises(UnsafePlan, match="funds"):
-            await _run(
-                runner,
-                direction=Direction.BUY_CEX_SELL_DEX,
-                cex_size_base=100.0,
-                cex_funds_usd=None,
-            )
 
     @pytest.mark.asyncio
     async def test_a_dry_order_is_not_recorded_as_filled(self):
@@ -234,3 +264,19 @@ class TestTheHalfDoneCycle:
         outcome = await _run(runner)
         assert "0xabc" in outcome.exposure_note
         assert SYMBOL in outcome.exposure_note
+
+    @pytest.mark.asyncio
+    async def test_a_fee_that_cannot_be_priced_halts_with_the_position_open(self):
+        """Both legs done, books not: stop rather than book the fee as free."""
+
+        class OddFeeCex(FakeCex):
+            async def order_status(self, order_id, symbol=None):
+                return {"id": order_id, "isActive": False, "dealSize": "100",
+                        "dealFunds": "50.5", "fee": "0.01", "feeCurrency": "XYZ"}
+
+        rails = FakeRails()
+        runner = CycleRunner(trader=FakeTrader(_settled()), cex=OddFeeCex(), rails=rails)
+        outcome = await _run(runner)
+        assert outcome.pnl_usd is None
+        assert rails.settled == []
+        assert rails.is_halted()[0] is True

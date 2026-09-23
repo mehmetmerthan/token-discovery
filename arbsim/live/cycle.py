@@ -24,6 +24,14 @@ bounded number of times, because it is a market order on a liquid pair and
 the usual failure is transient, and after that the position is recorded
 precisely and the bot stops for a human.
 
+*A finished cycle is booked at what the venues report.*  The rails' daily
+loss limit reads realised P&L, and the only way a position slot is freed is
+``note_settled`` with that P&L: the quote spent or received on chain, the
+funds the exchange reports for the fill, its fee, and the gas, each priced
+in dollars from prices the caller supplies fresh for the cycle.  A cycle
+whose costs cannot be priced is refused before it starts, because a P&L
+that cannot be computed leaves the loss limit blind.
+
 Nothing here decides *whether* to trade.  It carries out a cycle the rails
 have approved, and reports exactly what happened -- including, above all,
 when it does not know.
@@ -35,8 +43,10 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from .evm_trade import EvmTrader, SwapPlan, SwapResult, UnsafePlan
+from .safety import LimitBreached, TradingHalted
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +56,35 @@ reason; retrying forever turns one stuck leg into an unbounded loop."""
 
 CEX_RETRY_DELAY = 1.0
 
+NATIVE_SYMBOL: dict[str, str] = {
+    "ethereum": "ETH",
+    "base": "ETH",
+    "arbitrum": "ETH",
+    "optimism": "ETH",
+    "bsc": "BNB",
+    "polygon": "POL",
+    "avalanche": "AVAX",
+}
+"""The currency each chain charges gas in, for pricing a cycle's gas."""
+
 
 class Direction:
     """Which venue is bought and which is sold."""
 
     BUY_DEX_SELL_CEX = "buy_dex_sell_cex"
     BUY_CEX_SELL_DEX = "buy_cex_sell_dex"
+
+
+def _to_units(raw: int, decimals: int) -> Decimal:
+    """Raw integer amount to whole tokens, exactly: a shift, not a division."""
+    return Decimal(raw).scaleb(-decimals)
+
+
+def _symbol_parts(symbol: str) -> tuple[str, str]:
+    base, _, quote = symbol.upper().partition("-")
+    if not base or not quote:
+        raise UnsafePlan(f"not a KuCoin symbol: {symbol!r}")
+    return base, quote
 
 
 @dataclass
@@ -67,6 +100,8 @@ class CycleOutcome:
     dex: SwapResult | None = None
     cex_order_id: str = ""
     cex_filled: bool = False
+    fill: dict = field(default_factory=dict)
+    pnl_usd: float | None = None
     complete: bool = False
     exposed: bool = False
     exposure_note: str = ""
@@ -80,6 +115,8 @@ class CycleOutcome:
             "dex_succeeded": bool(self.dex and self.dex.succeeded),
             "cex_order_id": self.cex_order_id,
             "cex_filled": self.cex_filled,
+            "fill": self.fill,
+            "pnl_usd": self.pnl_usd,
             "complete": self.complete,
             "exposed": self.exposed,
             "exposure_note": self.exposure_note,
@@ -101,25 +138,42 @@ class CycleRunner:
         plan: SwapPlan,
         cex_symbol: str,
         direction: str,
-        notional_usd: float,
-        cex_size_base: float | None = None,
-        cex_funds_usd: float | None = None,
+        *,
+        cex_price: float,
+        prices_usd: dict[str, float],
+        notional_usd: float | None = None,
     ) -> CycleOutcome:
-        """Swap first, then hedge on the CEX.
+        """Swap first, then hedge on the CEX, then book what it realised.
 
-        ``cex_size_base`` and ``cex_funds_usd`` mirror KuCoin's own sizing:
-        a sell knows its tokens, a buy knows its dollars.  Exactly one is
-        required, and passing the wrong one for the side is refused rather
-        than coerced -- a buy sized in tokens would spend an amount nobody
-        computed.
+        ``cex_price`` is the price the decision was made at: the bid a sell
+        was decided on, the ask a buy was.  ``prices_usd`` prices, fresh for
+        this cycle, the currencies its costs are paid in -- the chain's gas
+        token and the exchange's quote currency at least.  ``notional_usd``
+        is the caller's own figure, passed through to the trader.
         """
         outcome = CycleOutcome(direction=direction)
 
-        cex_side = "sell" if direction == Direction.BUY_DEX_SELL_CEX else "buy"
-        if cex_side == "sell" and cex_size_base is None:
-            raise UnsafePlan("selling on the CEX needs the base size to sell")
-        if cex_side == "buy" and cex_funds_usd is None:
-            raise UnsafePlan("buying on the CEX needs the funds to spend")
+        if direction not in (Direction.BUY_DEX_SELL_CEX, Direction.BUY_CEX_SELL_DEX):
+            raise UnsafePlan(f"unknown direction {direction!r}")
+        buys_on_dex = direction == Direction.BUY_DEX_SELL_CEX
+        if plan.buys_base != buys_on_dex:
+            raise UnsafePlan(
+                f"a {direction} cycle needs a swap that "
+                f"{'buys' if buys_on_dex else 'sells'} the traded token"
+            )
+        cex_side = "sell" if buys_on_dex else "buy"
+        cex_base, cex_quote = _symbol_parts(cex_symbol)
+        native = NATIVE_SYMBOL.get(plan.chain.lower())
+        missing = [
+            name for name in (native, cex_quote)
+            if not name or not (prices_usd.get(name) or 0.0) > 0
+        ]
+        if missing:
+            outcome.reason = (
+                "cannot price the cycle's costs: no dollar price for "
+                + ", ".join(str(name) for name in missing)
+            )
+            return outcome
 
         if self.rails is not None:
             halted, reason = self.rails.is_halted()
@@ -130,29 +184,53 @@ class CycleRunner:
         # -- leg one: the swap, which may revert for free -------------------
         try:
             outcome.dex = await self.trader.execute(plan, notional_usd)
-        except UnsafePlan as exc:
+        except (UnsafePlan, LimitBreached, TradingHalted) as exc:
             outcome.reason = f"swap refused: {exc}"
             return outcome
 
+        gas_usd = (
+            float(_to_units(outcome.dex.total_gas_wei, 18)) * prices_usd[native]
+        )
+
         if not outcome.dex.sent:
             # Not armed, or refused before broadcast. Nothing happened, so
-            # there is nothing to hedge and nothing to unwind.
+            # there is nothing to hedge and nothing to unwind -- except any
+            # approval that was mined on the way, whose gas is spent.
             outcome.reason = outcome.dex.reason or "swap not sent"
+            if outcome.dex.extra_gas_wei and self.rails is not None:
+                self.rails.note_pnl(-gas_usd)
             return outcome
 
         if not outcome.dex.succeeded:
+            # Mined and reverted: the gas is the whole cost, and the slot the
+            # swap took is free again.
             outcome.reason = outcome.dex.reason or "swap did not succeed"
+            outcome.pnl_usd = -gas_usd
+            if self.rails is not None:
+                self.rails.note_settled(outcome.pnl_usd)
             return outcome
 
         # -- leg two: the hedge, which we are now committed to --------------
         # From here a failure leaves a position. The swap has settled.
+        base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
+        quote_decimals = await self.trader.decimals(plan.chain, plan.quote_token)
+        if buys_on_dex:
+            base_moved = _to_units(outcome.dex.simulated_out_raw, base_decimals)
+            dex_quote_usd = -float(_to_units(plan.amount_in_raw, quote_decimals)) * plan.quote_usd
+        else:
+            base_moved = _to_units(plan.amount_in_raw, base_decimals)
+            dex_quote_usd = (
+                float(_to_units(outcome.dex.simulated_out_raw, quote_decimals)) * plan.quote_usd
+            )
+
+        order = None
         for attempt in range(1 + CEX_RETRIES):
             try:
                 order = await self.cex.place_market_order(
                     symbol=cex_symbol,
                     side=cex_side,
-                    size_base=cex_size_base if cex_side == "sell" else None,
-                    funds_usd=cex_funds_usd if cex_side == "buy" else None,
+                    size_base=float(base_moved) if cex_side == "sell" else None,
+                    funds_usd=float(base_moved) * cex_price if cex_side == "buy" else None,
                 )
             except Exception as exc:  # noqa: BLE001 - any failure leaves us exposed
                 logger.warning(
@@ -162,12 +240,34 @@ class CycleRunner:
                 if attempt < CEX_RETRIES:
                     await asyncio.sleep(CEX_RETRY_DELAY)
                 continue
+            break
 
+        if order is not None:
             outcome.cex_order_id = order.order_id
-            outcome.cex_filled = not getattr(order, "dry", False)
+            if getattr(order, "dry", False):
+                outcome.complete = True
+                outcome.reason = "dry run"
+                return outcome
+            outcome.fill = await self.cex.order_status(order.order_id)
+            outcome.cex_filled = True
             outcome.complete = True
-            outcome.reason = "dry run" if getattr(order, "dry", False) else ""
+            outcome.reason = ""
+            try:
+                outcome.pnl_usd = self._realised_pnl(
+                    outcome.fill, cex_side, cex_base, cex_quote, cex_price,
+                    dex_quote_usd, gas_usd, prices_usd,
+                )
+            except (UnsafePlan, ArithmeticError, ValueError) as exc:
+                # Both legs happened; only the books failed. The position
+                # stays open and the bot stops, because the loss limit
+                # cannot see what this cycle cost.
+                outcome.reason = f"cycle complete but its P&L cannot be booked: {exc}"
+                if self.rails is not None:
+                    self.rails.record("unbooked", outcome.as_dict())
+                    self.rails.halt(outcome.reason)
+                return outcome
             if self.rails is not None:
+                self.rails.note_settled(outcome.pnl_usd)
                 self.rails.record("cycle", outcome.as_dict())
             return outcome
 
@@ -175,7 +275,7 @@ class CycleRunner:
         outcome.exposed = True
         outcome.exposure_note = (
             f"swap {outcome.dex.tx_hash} settled on {plan.chain} but the "
-            f"{cex_side} of {cex_size_base or cex_funds_usd} on {cex_symbol} "
+            f"{cex_side} of {base_moved} {cex_base} on {cex_symbol} "
             f"did not: the position is open and unhedged"
         )
         logger.error("EXPOSED: %s", outcome.exposure_note)
@@ -183,3 +283,35 @@ class CycleRunner:
             self.rails.record("exposed", outcome.as_dict())
             self.rails.halt(outcome.exposure_note)
         return outcome
+
+    @staticmethod
+    def _realised_pnl(
+        fill: dict,
+        cex_side: str,
+        cex_base: str,
+        cex_quote: str,
+        cex_price: float,
+        dex_quote_usd: float,
+        gas_usd: float,
+        prices_usd: dict[str, float],
+    ) -> float:
+        """Dollars in minus dollars out, from what each venue reports.
+
+        The exchange's fee is priced in whatever currency it was charged
+        in; one that cannot be priced raises rather than being booked as
+        free, since a loss limit fed a missing cost stops too late.
+        """
+        quote_usd = prices_usd[cex_quote]
+        funds = float(Decimal(str(fill.get("dealFunds") or "0"))) * quote_usd
+        cex_quote_flow = funds if cex_side == "sell" else -funds
+        fee = float(Decimal(str(fill.get("fee") or "0")))
+        fee_currency = str(fill.get("feeCurrency") or cex_quote).upper()
+        if fee_currency == cex_quote:
+            fee_usd = fee * quote_usd
+        elif fee_currency == cex_base:
+            fee_usd = fee * cex_price * quote_usd
+        elif (prices_usd.get(fee_currency) or 0.0) > 0:
+            fee_usd = fee * prices_usd[fee_currency]
+        else:
+            raise UnsafePlan(f"the exchange charged its fee in {fee_currency}, which has no price")
+        return dex_quote_usd + cex_quote_flow - fee_usd - gas_usd

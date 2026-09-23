@@ -54,6 +54,7 @@ from ..exchanges.evm_rpc import (
     decode_uint,
 )
 from .dex_quote import ROUTERS, SOLIDLY_ROUTERS, decode_amounts_out
+from .safety import APPROVAL, SWAP
 from .wallet import Wallet
 
 logger = logging.getLogger(__name__)
@@ -153,6 +154,7 @@ class LiveRpc(EvmRpcClient):
 SELECTOR_APPROVE = selector("approve(address,uint256)")
 SELECTOR_ALLOWANCE = selector("allowance(address,address)")
 SELECTOR_BALANCE_OF = selector("balanceOf(address)")
+SELECTOR_DECIMALS = selector("decimals()")
 SELECTOR_FACTORY = selector("factory()")
 
 # -- swaps ------------------------------------------------------------------
@@ -345,6 +347,13 @@ class SwapPlan:
     stable: bool | None = None
     pool_factory: str = ""
     deadline: int = 0
+    quote_token: str = ""
+    """The side of the swap priced in dollars: ``token_in`` when the swap
+    buys the traded token, ``token_out`` when it sells it.  The trade's
+    notional and its P&L are both measured on this side."""
+    quote_usd: float = 0.0
+    """Dollars per whole ``quote_token``: 1.0 for a USD stablecoin, a fresh
+    price for anything else.  Required whenever ``quote_token`` is set."""
 
     def __post_init__(self) -> None:
         if self.amount_in_raw <= 0:
@@ -371,12 +380,33 @@ class SwapPlan:
             raise UnsafePlan("a concentrated swap needs its pool's fee tier")
         if self.kind == "solidly" and (self.stable is None or not self.pool_factory):
             raise UnsafePlan("a Solidly swap needs its pool's flavour and factory")
+        if _clean(self.token_in) == _clean(self.token_out):
+            raise UnsafePlan("a swap needs two different tokens")
+        if self.quote_token:
+            if _clean(self.quote_token) not in (_clean(self.token_in), _clean(self.token_out)):
+                raise UnsafePlan(
+                    f"quote token {self.quote_token} is neither side of the swap"
+                )
+            if not self.quote_usd > 0:
+                raise UnsafePlan("a quote token needs its dollar price")
         if not self.deadline:
             self.deadline = int(time.time()) + DEADLINE_SECONDS
 
     @property
     def slippage_bps(self) -> float:
         return (1.0 - self.min_out_raw / self.quoted_out_raw) * 10_000.0
+
+    @property
+    def buys_base(self) -> bool:
+        """True when the swap spends the quote token to buy the traded one."""
+        if not self.quote_token:
+            raise UnsafePlan("the plan does not say which side is the quote")
+        return _clean(self.quote_token) == _clean(self.token_in)
+
+    @property
+    def base_token(self) -> str:
+        """The traded token: whichever side is not the quote."""
+        return self.token_out if self.buys_base else self.token_in
 
     def calldata(self) -> str:
         if self.kind == "v3":
@@ -428,10 +458,19 @@ class SwapResult:
     gas_used: int = 0
     effective_gas_price: int = 0
     reason: str = ""
+    simulated_out_raw: int = 0
+    """What ``eth_call`` said the swap would return, just before signing."""
+    extra_gas_wei: int = 0
+    """Gas spent on this plan's behalf by other transactions: an approval
+    mined before the swap.  Part of the cycle's cost whatever happens next."""
 
     @property
     def gas_cost_wei(self) -> int:
         return self.gas_used * self.effective_gas_price
+
+    @property
+    def total_gas_wei(self) -> int:
+        return self.gas_cost_wei + self.extra_gas_wei
 
 
 @dataclass
@@ -454,6 +493,7 @@ class EvmTrader:
     chain whose gas is negligible; a spike can otherwise cost more in fees
     than the whole trade was worth."""
     _verified_routers: dict[tuple[str, str, str], str] = field(default_factory=dict)
+    _decimals: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # From here on ``armed`` is fixed. It was a plain attribute that any
@@ -519,6 +559,22 @@ class EvmTrader:
             chain, token, encode_balance_of(self.wallet.address)
         )
         return decode_uint(raw)
+
+    async def decimals(self, chain: str, token: str) -> int:
+        """A token's decimals, asked of the token and remembered.
+
+        Never defaulted to 18: a 6- or 8-decimal token read as 18 is off by
+        a factor of 10^10 or more, and nothing downstream would complain.
+        """
+        key = (chain.lower(), _clean(token))
+        known = self._decimals.get(key)
+        if known is not None:
+            return known
+        value = decode_uint(await self.rpc.call(chain, token, SELECTOR_DECIMALS))
+        if not 0 <= value <= 36:
+            raise UnsafePlan(f"implausible decimals {value} for {token}")
+        self._decimals[key] = value
+        return value
 
     async def ensure_approval(
         self, plan: SwapPlan, router: str, *, headroom: float = 1.0
@@ -589,30 +645,47 @@ class EvmTrader:
             )
 
         approval = await self.ensure_approval(plan, router)
+        # Gas an approval spent is part of this plan's cost however the swap
+        # goes, so it travels on every result from here on.
+        approval_gas = approval.gas_cost_wei if approval is not None else 0
         if approval is not None and not approval.succeeded:
-            return SwapResult(reason=f"approval did not succeed: {approval.reason}")
+            return SwapResult(
+                reason=f"approval did not succeed: {approval.reason}",
+                extra_gas_wei=approval_gas,
+            )
 
         try:
             simulated = await self.simulate(plan, router)
         except RpcReverted as exc:
-            return SwapResult(reason=f"swap reverts against current state: {exc}")
+            return SwapResult(
+                reason=f"swap reverts against current state: {exc}",
+                extra_gas_wei=approval_gas,
+            )
         except (RpcError, ValueError) as exc:
-            return SwapResult(reason=f"swap could not be simulated: {exc}")
+            return SwapResult(
+                reason=f"swap could not be simulated: {exc}",
+                extra_gas_wei=approval_gas,
+            )
         if simulated < plan.min_out_raw:
             return SwapResult(
                 reason=(
                     f"simulated output {simulated} is below the {plan.min_out_raw} "
                     "minimum; the gap has moved and this would revert"
-                )
+                ),
+                simulated_out_raw=simulated,
+                extra_gas_wei=approval_gas,
             )
 
-        return await self._send(
+        result = await self._send(
             plan.chain,
             to=router,
             data=plan.calldata(),
             label="swap",
             notional_usd=notional_usd,
         )
+        result.simulated_out_raw = simulated
+        result.extra_gas_wei = approval_gas
+        return result
 
     # -- transport ----------------------------------------------------------
 
@@ -674,7 +747,11 @@ class EvmTrader:
 
         tx_hash = await self.rpc.send_raw(chain, raw)
         if self.rails is not None:
-            self.rails.note_order(notional_usd)
+            # An approval is a transaction but not a position: booking it as
+            # one took the only open slot and refused the swap it enabled.
+            self.rails.note_order(
+                notional_usd, kind=APPROVAL if label == "approve" else SWAP
+            )
             self.rails.record(label, {"chain": chain, "tx": tx_hash, "to": to})
         logger.info("sent %s on %s: %s", label, chain, tx_hash)
         return await self.wait_for(chain, tx_hash)
