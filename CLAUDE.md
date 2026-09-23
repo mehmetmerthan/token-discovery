@@ -78,6 +78,20 @@ as evidence, quote none of them as results.
 - All five V3 swap-router addresses: `factory()` matches real pools. Pool
   fees are read from chain (the table was wrong for 49 of 128).
 
+## Verdict (2026-09-23): no, not as a business
+
+`docs/verdict-2026-09-23.md`. The final 12-hour recording (`out/
+taker_reality_final.jsonl`, keep it) replayed as the engine trades: MUBARAK
+0 of 19 opportunities survive a 2-second latency (reversal +183 bps), AKE
+delivered −$3.60 on decided +$6.62 (reversal +76 bps, reproducing the
+first recording), TOKEN never fired, AIOZ three trades in twelve hours.
+POP passes the pre-set rule (41 trades, +$37.64 delivered of +$42.76
+decided, bids still there 6 s later 88% of the time) but is one thin
+meme token, one-directional, capped by KuCoin's book at roughly $10–40 a
+day net of transfers with $4,000 or more across the venues, in unhedged
+inventory that moved 8% in the same twelve hours. The project's lasting
+output is the audited simulator and the two measurement tools.
+
 ## Where the evidence points
 
 After the audit and the 1-second measurement, the expected outcome is
