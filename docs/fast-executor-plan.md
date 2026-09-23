@@ -1,0 +1,109 @@
+# The system that could capture it: a next-block executor for exchange-led dislocations
+
+Written 2026-09-23 while the block-resolution recording ran, so that the
+decision on the full file is a build decision. Numbers below are from the
+first 4.5 hours of `out/blocks_final.jsonl`; the final section is filled in
+from the complete file.
+
+## What the recording shows the opportunity is
+
+Two kinds of gap, separated by who moved first over the block that opened
+them:
+
+- **Pool-led.** A large swap moves the pool; KuCoin stands still. One block
+  later the pool is back: a searcher restores it inside the next block. AKE:
+  35 episodes, 23 pool-led, a next-block swap lost on 32 of 37 trades.
+  **Not reachable** without bundling with the block builder.
+- **Exchange-led.** KuCoin's quote moves first and the pool lags for several
+  blocks. HANA kept 82% of decided value one block later, UB 76%, POP 99%,
+  and the exchange leg can even be a block late as well. **Reachable** by a
+  system that sees each block, decides, and lands the swap in the next one.
+
+The value is concentrated in events. HANA's $195 came in 27 minutes of a 7%
+drop; UB's $86 in one hour. In quiet hours the same routes earn cents. This
+is a volatility harvest: it pays when a token moves sharply and the exchange
+leads the chain, which is unpredictable and, on the evidence of fifteen
+quiet hours of one-second recording, not daily on any one token.
+
+The binding constraint is inventory, not speed. Every HANA and UB
+opportunity ran the same direction (buy at KuCoin, sell on chain), so the
+capturable share of an event is the token already held on chain when it
+starts; a transfer to refill takes ten minutes and arrives after the event.
+With $1,000 in each bucket UB captured $3.59 of $86; with $4,000, $25.94.
+
+## Architecture
+
+1. **Market data.** KuCoin's public websocket `level2Depth50` for every
+   market in the basket (a 50-level snapshot on every change, ~100 ms). The
+   chain head by websocket `newHeads` from a paid node (QuickNode, Alchemy,
+   Chainstack; $50–100 a month), and every pool read in one Multicall3 call
+   pinned to the new block (Multicall3 is deployed on BSC at
+   `0xcA11bde05977b3631167028862bE2a173976CA11`). Today's recorder does this
+   with HTTP polling and 85 ms reads; a node subscription removes the poll.
+2. **Decision, per block, per route.** The engine's taker condition at the
+   market's own fees (`arbsim/sim/quoting.py`), sized to the crossing depth,
+   the depth ceiling and the inventory buckets, and **only for exchange-led
+   episodes**: the pool must not have moved against us over the last block,
+   otherwise the gap is a spike a searcher is already restoring.
+3. **Execution.** Both legs at once. CEX leg: an immediate-or-cancel limit
+   order at the seen price plus a small margin, over KuCoin's REST order
+   endpoint (~100–300 ms); a market order in a crashing book can fill worse
+   than the snapshot. DEX leg: a pre-approved, bounded router allowance and
+   pre-built calldata, an EIP-1559 transaction with a competitive priority
+   fee, submitted through a private relay so it lands in the next block and
+   never sits in the public mempool (48Club Puissant on BSC has a free
+   tier; bloxroute is the paid alternative). The swap's minimum output is
+   the decided edge less a margin, so a gap that closes before landing
+   reverts and costs gas rather than a loss. A reverted swap triggers the
+   existing half-failed-cycle handling (`arbsim/live/cycle.py`): unwind the
+   exchange leg at once.
+4. **Inventory.** A basket of the routes the recording validates, each with
+   token and quote held on both venues. Transfers through KuCoin's
+   withdrawal and deposit API when a bucket drains, at the fees and delays
+   already modelled (`arbsim/sim/portfolio.py`). The tokens are held; their
+   price risk is the operator's, and it is larger than the arbitrage income
+   on any single day.
+5. **Safety.** The rails that exist (`arbsim/live/safety.py`: arming at
+   construction, per-trade and daily caps, daily loss halt, kill file) plus
+   a per-token inventory cap and a per-event cap.
+
+## What it costs
+
+Node with websocket subscriptions: $50–100 a month. Private relay: free tier
+to start. Capital: the recording says $4,000 per bucket per token is where
+the inventory stops being the constraint on a $10k event; four buckets,
+five tokens, is $80,000 of meme-token and stablecoin inventory, of which
+half is tokens exposed to their own price. A smaller start is one token at
+$4,000 per bucket, $16,000, on the route the full recording ranks first.
+
+## Gate and phases
+
+1. **Gate, on the full 12-hour file:** a route qualifies if its exchange-led
+   episodes keep at least half of decided value one block later on at least
+   ten trades, and its inventory-bounded net at $4,000 per bucket is
+   positive. A second day's recording confirms event frequency; it is
+   cheap and should be run before capital is committed.
+2. **Build (about a week):** the data layer (node subscription + Multicall
+   reads + the depth feed, already written for the recorder), the decision
+   loop (the engine's condition, inventory-aware, exchange-led only), the
+   executor (IOC order + private-relay swap + unwind), the rails.
+3. **Shadow phase (one day):** run it unarmed against live feeds, logging
+   every decision it would have sent, and compare with the recorder's
+   replay. If they disagree, the executor is wrong, not the market.
+4. **Live test:** the operator's keys and capital, one token, strict caps,
+   a few events. This is the only way to learn whether KuCoin's asks fill
+   as displayed during a sell-off and whether the private relay lands the
+   swap next block. Nothing before this step involves money.
+5. **Scale** by tokens and buckets only as events prove out.
+
+## The honest bottom line
+
+This is a system that holds volatile tokens and earns a rebate on their
+sharpest moves. The rebate is real and measurable, on the order of tens of
+dollars per event at $4,000 per bucket, with events a few times a day
+across a basket on volatile days and none on quiet ones. Whether that is a
+business depends on the inventory P&L, which nothing here controls.
+
+## From the full recording
+
+(filled in when `out/blocks_final.jsonl` is complete)

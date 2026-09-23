@@ -185,6 +185,116 @@ def replay(rows: list[dict], horizon_blocks: int, nominal: float = 300.0, margin
     return out
 
 
+def episodes(rows: list[dict]) -> list[dict]:
+    """Runs of consecutive condition-met blocks, each with who moved first.
+
+    An episode is *exchange-led* when, over the block that opened it, the
+    exchange quote on the crossed side moved more than the pool did, and
+    *pool-led* otherwise.  Pool-led spikes are restored within a block by
+    searchers; exchange-led dislocations are the ones a next-block executor
+    can take, because the pool lags the exchange for several blocks.
+    """
+    by_block = {row["block"]: row for row in rows}
+    out: list[dict] = []
+    current: dict | None = None
+    for row in rows:
+        if row.get("side"):
+            if current is not None and row["block"] == current["last_block"] + 1:
+                current["last_block"] = row["block"]
+                current["blocks"] += 1
+                continue
+            previous = by_block.get(row["block"] - 1)
+            pool_move = cex_move = 0.0
+            if previous is not None:
+                pool_move = (row["spot"] / previous["spot"] - 1.0) * 10_000.0
+                if row["side"] == "ask":
+                    cex_move = (row["bid"] / previous["bid"] - 1.0) * 10_000.0
+                else:
+                    cex_move = (row["ask"] / previous["ask"] - 1.0) * 10_000.0
+            current = {
+                "start_block": row["block"], "last_block": row["block"], "blocks": 1,
+                "t": row["t"], "side": row["side"], "edge_bps": row["edge_bps"],
+                "pool_move_bps": pool_move, "cex_move_bps": cex_move,
+                "led_by": "exchange" if abs(cex_move) > abs(pool_move) else "pool",
+            }
+            out.append(current)
+        else:
+            current = None
+    return out
+
+
+def replay_bounded(
+    rows: list[dict],
+    horizon_blocks: int,
+    inventory_usd: float = 1_000.0,
+    transfer_delay_s: float = 600.0,
+    transfer_cost_usd: float = 1.15,
+    **kwargs,
+) -> dict:
+    """The replay under finite inventory on each venue.
+
+    A bid (buy at the exchange, sell on chain) spends exchange settlement
+    and on-chain token; an ask spends exchange token and on-chain quote.
+    Each of the four buckets starts at ``inventory_usd``.  A bucket that
+    runs dry is refilled from its counterpart at the other venue after
+    ``transfer_delay_s`` (a withdrawal or a deposit), at
+    ``transfer_cost_usd``, taken from profit.  This is what bounds a
+    one-directional burst: a $1,000 on-chain bucket takes four $250
+    trades of a sell-off and the refill arrives after the event.
+    """
+    trades = replay(rows, horizon_blocks, **kwargs)
+    buckets = {
+        "cex_quote": inventory_usd, "cex_token": inventory_usd,
+        "dex_token": inventory_usd, "dex_quote": inventory_usd,
+    }
+    in_transit: list[tuple[float, str, float]] = []
+    delivered = decided = transfers_cost = 0.0
+    taken = trimmed = refused = transfers = 0
+    for trade in trades:
+        now = trade["t"]
+        arrived = [x for x in in_transit if x[0] <= now]
+        for _, bucket, amount in arrived:
+            buckets[bucket] += amount
+        in_transit = [x for x in in_transit if x[0] > now]
+        if trade["side"] == "bid":
+            spend, receive = ("cex_quote", "dex_token"), ("cex_token", "dex_quote")
+        else:
+            spend, receive = ("cex_token", "dex_quote"), ("dex_token", "cex_quote")
+        available = min(buckets[spend[0]], buckets[spend[1]])
+        notional = min(trade["notional"], available)
+        if notional < 10.0:
+            refused += 1
+        else:
+            scale = notional / trade["notional"]
+            if scale < 0.999:
+                trimmed += 1
+            for bucket in spend:
+                buckets[bucket] -= notional
+            for bucket in receive:
+                buckets[bucket] += notional
+            delivered += trade["delivered"] * scale
+            decided += trade["decided"] * scale
+            taken += 1
+        # Refill an empty spend bucket from the other venue's matching asset.
+        for bucket, source in (
+            ("cex_quote", "dex_quote"), ("dex_token", "cex_token"),
+            ("cex_token", "dex_token"), ("dex_quote", "cex_quote"),
+        ):
+            pending = sum(a for _, b, a in in_transit if b == bucket)
+            if buckets[bucket] < inventory_usd * 0.25 and pending == 0 and buckets[source] >= inventory_usd * 0.75:
+                amount = inventory_usd * 0.5
+                buckets[source] -= amount
+                in_transit.append((now + transfer_delay_s, bucket, amount))
+                transfers += 1
+                transfers_cost += transfer_cost_usd
+    return {
+        "trades": taken, "trimmed": trimmed, "refused": refused,
+        "decided": decided, "delivered": delivered,
+        "transfers": transfers, "transfers_cost": transfers_cost,
+        "net": delivered - transfers_cost,
+    }
+
+
 def closing_moves(rows: list[dict]) -> dict[int, list[float]]:
     by_block = {row["block"]: row for row in rows}
     out: dict[int, list[float]] = {h: [] for h in HORIZONS_BLOCKS}
@@ -254,6 +364,38 @@ def report(series: dict[str, list[dict]]) -> None:
                 f"    landing +{horizon} block(s)      {len(trades):>4} trades  decided ${decided:+,.2f}  "
                 f"delivered ${delivered:+,.2f}  ({100 * wins / len(trades):.0f}% won, "
                 f"{100 * share:.0f}% of decided kept)"
+            )
+        # Who moved first, and what a finite inventory would have captured.
+        runs = episodes(rows)
+        led = {"exchange": [e for e in runs if e["led_by"] == "exchange"],
+               "pool": [e for e in runs if e["led_by"] == "pool"]}
+        print(
+            f"  episodes: {len(runs)} ({len(led['exchange'])} exchange-led, {len(led['pool'])} pool-led); "
+            f"length median {statistics.median(e['blocks'] for e in runs):.0f} blocks"
+            if runs else "  episodes: none"
+        )
+        # Events: trades separated by less than ten minutes belong together.
+        events: list[list[dict]] = []
+        for trade in base:
+            if events and trade["t"] - events[-1][-1]["t"] < 600.0:
+                events[-1].append(trade)
+            else:
+                events.append([trade])
+        if events:
+            per_event = sorted((sum(t["delivered"] for t in e) for e in events), reverse=True)
+            total = sum(per_event)
+            print(
+                f"  events (trades less than 10 min apart): {len(events)}; delivered per event "
+                f"median ${statistics.median(per_event):+,.2f}, largest ${per_event[0]:+,.2f} "
+                f"({100 * per_event[0] / total:.0f}% of the route's total)" if total else ""
+            )
+        for inventory in (1_000.0, 4_000.0):
+            bounded = replay_bounded(rows, 1, inventory_usd=inventory)
+            print(
+                f"  with ${inventory:,.0f} in each of the four buckets, landing +1 block: "
+                f"{bounded['trades']} trades ({bounded['trimmed']} trimmed, {bounded['refused']} refused), "
+                f"delivered ${bounded['delivered']:+,.2f}, {bounded['transfers']} transfers "
+                f"${bounded['transfers_cost']:,.2f}, net ${bounded['net']:+,.2f}"
             )
     print("\n" + "=" * 96)
     print("HOW TO READ THIS")
