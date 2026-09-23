@@ -51,6 +51,18 @@ were forgotten after two minutes and eaten again. The numbers in
 `runs/full24` and `runs/long1` are pre-audit and wrong; keep all of them
 as evidence, quote none of them as results.
 
+**Still open in the engine (found 2026-09-23, `docs/rescan-2026-09-23.md`):**
+`arbsim/sim/bookmemory.py` forgets a consumed level when its price leaves
+the snapshot, so an order that its owner moves (a bot walking a small ask
+down the book, a market maker re-quoting a grid) is eaten again at every
+new price. The block and 1-second analysers now bracket this with a
+"moved order counted once" replay (`RELOCATION_WINDOW_S` in
+`scripts/analyse_blocks.py`); the engine does not, so `runs/real1`'s POP
+result ($25.53 on 69 trades, 98 forgotten levels) is an upper bound. If
+the engine is run for a decision again, port the rule first (recognise a
+level of exactly the size just consumed, at another price, inside a
+window, and treat it as taken).
+
 ## What has been verified against reality (not just unit-tested)
 
 - KuCoin's per-symbol fee coefficient (`takerCoefficient` 1/2/3 in
@@ -89,25 +101,32 @@ POP passes the pre-set rule (41 trades, +$37.64 delivered of +$42.76
 decided, bids still there 6 s later 88% of the time) but is one thin
 meme token, one-directional, capped by KuCoin's book at roughly $10–40 a
 day net of transfers with $4,000 or more across the venues, in unhedged
-inventory that moved 8% in the same twelve hours. The project's lasting
+inventory that moved 8% in the same twelve hours. The re-scan of
+2026-09-23 (`docs/rescan-2026-09-23.md`) lowers even this: with a moved
+order recognised by its size, POP's twelve hours are worth $26.40, and
+the same doubt applies to the engine's own book memory. The project's lasting
 output is the audited simulator and the two measurement tools.
 
-## Block-resolution recording (2026-09-23, 7.8 h daytime): answered
+## Block-resolution recording (2026-09-23, 7.8 h daytime): answered, then corrected
 
 `out/blocks_final.jsonl` (keep it), `docs/fast-executor-plan.md` "From
-the full recording". With the swap landing one block later: POP kept 99%
-of decided value on 218 trades, HANA 71% on 61, UB 71% on 102; AKE −38%
-on 41 and MUBARAK 6% on 16. Survival is a property of the route, not of
-who opened the gap: AKE's and MUBARAK's pools are restored within a block
-by searchers whatever moved first, POP's, HANA's and UB's are not. Net
-with $4,000 in each of four buckets: $155 in 7.8 hours across the
-surviving routes, of which POP $78 through the day (read as about half,
-it exceeds a 10% share of POP's volume) and HANA plus UB $71 from one
-sell-off each. Inventory is the binding constraint on events (a $1,000
-bucket takes four trades of a sell-off and the refill lands after it),
-and the inventory's own swings (14–24% ranges that day) dwarf the income.
-The gate for a next-block executor is met by POP, HANA and UB; whether to
-build it is the operator's call on those economics.
+the full recording", **corrected by `docs/rescan-2026-09-23.md`** (a
+neutral re-scan with an independent auditor; read it before quoting any
+figure from the plan). With the swap landing one block later the script
+says POP kept 99% of decided value on 218 trades, HANA 71% on 61, UB 71%
+on 102; AKE −38% on 41 and MUBARAK 6% on 16. The re-scan found that the
+book-memory rule (forget a consumed level when its price disappears)
+re-eats an order that its owner moves: POP's $91 is mostly one bot's $2–9
+order walking down a dead book (real liquidity below the pool price about
+$34 in its best half hour) and UB's $90 is a market maker's $300 grid
+re-quoted upward. With a moved order recognised by its unchanged size:
+POP $24, UB $27, HANA $168 (one 12% crash at 14:13 UTC, genuine flow),
+AKE −$21. Inventory-bounded at $4,000 per bucket, net of transfers: POP
+$21, HANA $48, UB $16 in 7.8 hours, $85 on $48,000 of inventory whose
+token half ranged 14–24% that day. AKE's and MUBARAK's pools are restored
+within a block by searchers whatever moved first. The gate for a
+next-block executor is met by HANA alone, on one event, and the plan's
+"POP alone, $40–80 a day" is withdrawn.
 
 ## The open question (2026-09-23): is a block-speed system worth building?
 
@@ -215,6 +234,12 @@ total is over N × $1,000, not $1,000.
   and swaps move pools; a snapshot refreshed from the venue contains
   neither, so the engine has to carry its own footprint forward. An
   unchanged order is the same order, however long it sits.
+- **An order that moves is still the same order.** A memory keyed by
+  price cannot see it; the re-scan found one bot's $2–9 ask, walked down
+  a dead book one tick every ten seconds, booked 86 times in half an
+  hour. Size is the next-best identity; bracket with and without it, and
+  quote the lower figure. Look at the actual book behind any route whose
+  trades are small and many.
 - **Condition a model on the event it is used for.** A drift sample
   conditioned on the screen's 10 bps gap was noise around zero; on the
   trade's own condition the same routes reverse by 135 bps.
@@ -237,7 +262,7 @@ total is over N × $1,000, not $1,000.
 ## Running things
 
 ```
-python -m pytest                      # 1,122 tests, ~1.5 min
+python -m pytest                      # 1,127 tests, ~1.5 min
 python -m arbsim selftest             # paper replication
 python -m arbsim run --duration 43200 --interval 6 --evm-only \
     --checkpoint-interval 3600 --output runs/NAME

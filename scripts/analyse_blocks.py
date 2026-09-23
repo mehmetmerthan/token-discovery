@@ -28,6 +28,8 @@ from collections import defaultdict
 from pathlib import Path
 
 HORIZONS_BLOCKS = (1, 2, 3, 5)
+RELOCATION_WINDOW_S = 300.0
+"""A consumed order re-posted at another price within this many seconds counts once."""
 
 
 def load(path: Path) -> dict[str, list[dict]]:
@@ -94,17 +96,30 @@ def _crossing(levels, price, side):
 
 
 def replay(rows: list[dict], horizon_blocks: int, nominal: float = 300.0, margin_bps: float = 30.0,
-           min_profit_usd: float = 0.10, max_book_age_ms: float = 30_000.0) -> list[dict]:
+           min_profit_usd: float = 0.10, max_book_age_ms: float = 30_000.0,
+           relocation_window_s: float = 0.0) -> list[dict]:
     """Every opportunity, CEX leg at the block's book, swap landing later.
 
     KuCoin pushes a new snapshot only when the book changes, so an old
     snapshot is an unchanged book, not a stalled feed; only an age of many
     seconds says the feed itself had stopped.
+
+    Book memory: a level a replayed fill consumed is not eaten again while
+    it sits there unchanged.  With ``relocation_window_s`` > 0 a level of
+    exactly the size of a consumed one, appearing at another price within
+    that window, is treated as the same order moved by its owner rather
+    than as new liquidity.  The re-scan of 2026-09-23 found that without
+    this rule one bot's $2-9 order, walked down KuCoin's POP book one tick
+    every ten seconds, was eaten 86 times in half an hour.  Neither rule is
+    the truth (a taken order may or may not be re-posted); the two bracket
+    it.
     """
     by_block = {row["block"]: row for row in rows}
     triangular = rows[0].get("strategy") == "triangular" if rows else False
     out = []
     taken: dict[tuple[str, float], float] = {}
+    signatures: dict[tuple[str, float], float] = {}
+    """(book side, order size) -> time a level of that size was consumed."""
     last_trade_block = -10**9
     for row in rows:
         if not row.get("side") or "bids" not in row:
@@ -143,11 +158,19 @@ def replay(rows: list[dict], horizon_blocks: int, nominal: float = 300.0, margin
             size_now = present.get(round(key[1], 12))
             if size_now is None or size_now > taken[key] * (1.0 + 1e-9):
                 del taken[key]
+        if relocation_window_s > 0:
+            for key in list(signatures):
+                if row["t"] - signatures[key] > relocation_window_s:
+                    del signatures[key]
         levels = []
         for price, size in raw_levels:
             left = size - taken.get((book_side, price), 0.0)
-            if left > 0:
-                levels.append([price, left])
+            if left <= 0:
+                continue
+            if (relocation_window_s > 0 and (book_side, price) not in taken
+                    and (book_side, round(size, 6)) in signatures):
+                continue  # the same order, moved; not new liquidity
+            levels.append([price, left])
         notional = min(cap, _crossing(levels, bid_price if side == "bid" else ask_price, side))
         if notional < 10.0:
             continue
@@ -177,6 +200,9 @@ def replay(rows: list[dict], horizon_blocks: int, nominal: float = 300.0, margin
         delivered = later_outcome[0]
         for price, quantity in consumed:
             taken[(book_side, price)] = taken.get((book_side, price), 0.0) + quantity
+            size_seen = present.get(round(price, 12))
+            if size_seen is not None:
+                signatures[(book_side, round(size_seen, 6))] = row["t"]
         out.append({
             "block": row["block"], "t": row["t"], "side": side, "notional": notional,
             "decided": decided, "delivered": delivered, "edge_bps": row["edge_bps"],
@@ -365,6 +391,12 @@ def report(series: dict[str, list[dict]]) -> None:
                 f"delivered ${delivered:+,.2f}  ({100 * wins / len(trades):.0f}% won, "
                 f"{100 * share:.0f}% of decided kept)"
             )
+            moved = replay(rows, horizon, relocation_window_s=RELOCATION_WINDOW_S)
+            moved_delivered = sum(t["delivered"] for t in moved)
+            print(
+                f"      a moved order counted once     {len(moved):>4} trades  "
+                f"delivered ${moved_delivered:+,.2f}"
+            )
         # Who moved first, and what a finite inventory would have captured.
         runs = episodes(rows)
         led = {"exchange": [e for e in runs if e["led_by"] == "exchange"],
@@ -391,11 +423,14 @@ def report(series: dict[str, list[dict]]) -> None:
             )
         for inventory in (1_000.0, 4_000.0):
             bounded = replay_bounded(rows, 1, inventory_usd=inventory)
+            moved = replay_bounded(rows, 1, inventory_usd=inventory,
+                                   relocation_window_s=RELOCATION_WINDOW_S)
             print(
                 f"  with ${inventory:,.0f} in each of the four buckets, landing +1 block: "
                 f"{bounded['trades']} trades ({bounded['trimmed']} trimmed, {bounded['refused']} refused), "
                 f"delivered ${bounded['delivered']:+,.2f}, {bounded['transfers']} transfers "
-                f"${bounded['transfers_cost']:,.2f}, net ${bounded['net']:+,.2f}"
+                f"${bounded['transfers_cost']:,.2f}, net ${bounded['net']:+,.2f}; "
+                f"a moved order counted once: net ${moved['net']:+,.2f}"
             )
     print("\n" + "=" * 96)
     print("HOW TO READ THIS")
@@ -404,6 +439,9 @@ def report(series: dict[str, list[dict]]) -> None:
     print("  value, the fast system is worth building. If the value is gone at +1 block, the")
     print("  gap is taken inside the block it opens in, by searchers who bundle with the")
     print("  builder, and it is not reachable from outside. Judge each route on its own.")
+    print("  'A moved order counted once' treats a consumed order that reappears at another")
+    print("  price with the same size as the same order, not new liquidity; the two lines")
+    print("  bracket what a real taker would have found. Quote the lower one.")
 
 
 def main(argv: list[str] | None = None) -> int:

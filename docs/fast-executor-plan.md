@@ -143,11 +143,14 @@ should be read as roughly half. Inventory to run six routes at $4,000 per
 bucket is $96,000, half of it in tokens whose price ranged 14–24% during
 the same window.
 
-**Decision:** the gate is met by POP, HANA and UB. Building the executor is
-justified if the operator accepts what it is: a holder of volatile tokens
-earning, at block speed, on the order of $50–150 a day on ~$50–100k of
-inventory, with the inventory's own daily swings ten to fifty times
-larger than the income. A minimal start is POP alone at $4,000 per bucket
-($16,000, half in POP), for which the recording supports roughly $40–80 a
-day; it is also the route where a live test would prove or disprove that
-KuCoin's displayed liquidity fills as shown.
+**Decision (superseded the same day, see `docs/rescan-2026-09-23.md`):**
+the paragraph that stood here said the gate was met by POP, HANA and UB
+and recommended POP alone at $4,000 per bucket for "$40–80 a day". The
+re-scan found POP's replay value to be mostly one bot's small order eaten
+repeatedly as it moved down the book, and UB's to be a market maker's
+grid re-quoted upward; with a moved order recognised by its size, POP is
+worth $24 and UB $27 for the day, and $21 and $16 inventory-bounded at
+$4,000 per bucket. HANA's one crash ($168 gross, $48 bounded) is the only
+route that meets the gate, on one event. The recommendation to build for
+POP is withdrawn; the honest ceiling across the surviving routes is tens
+of dollars a day on about $48,000 of inventory.
