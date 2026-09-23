@@ -399,15 +399,22 @@ class EvmRpcClient:
             f"all endpoints failed for {chain}: {'; '.join(errors)}"
         )
 
-    async def call(self, chain: str, to: str, data: str) -> str:
-        """Single ``eth_call``, returning the raw hex result."""
+    async def call(
+        self, chain: str, to: str, data: str, block_tag: str = "latest"
+    ) -> str:
+        """Single ``eth_call``, returning the raw hex result.
+
+        ``block_tag`` pins the read to a block (``hex(number)``) so a series
+        of reads describes the chain block by block rather than whatever
+        was latest when each answer came back.
+        """
         body = await self._post(
             chain,
             {
                 "jsonrpc": "2.0",
                 "id": 1,
                 "method": "eth_call",
-                "params": [{"to": to, "data": data}, "latest"],
+                "params": [{"to": to, "data": data}, block_tag],
             },
         )
         if isinstance(body, dict) and "error" in body:
@@ -707,12 +714,14 @@ class EvmRpcClient:
         address: str,
         base_address: str,
         quote_address: str,
+        block_tag: str = "latest",
     ) -> ChainPrice | None:
         """Read a pool's live price, oriented so ``base_address`` is the base.
 
         The chain reports token1-per-token0 in its own ordering, which has
         nothing to do with which side a route treats as its base, so the
-        result is inverted when they disagree.
+        result is inverted when they disagree.  ``block_tag`` pins the read
+        to one block; identity is read at latest, since it never changes.
         """
         identified = await self.identity(chain, address)
         if identified is None:
@@ -741,7 +750,7 @@ class EvmRpcClient:
             else SELECTOR_SLOT0
         )
         try:
-            raw = await self.call(chain, address, selector)
+            raw = await self.call(chain, address, selector, block_tag=block_tag)
             if identified.kind in ("v2", "solidly"):
                 reserve0, reserve1, _ = decode_reserves(raw)
                 price = price_from_reserves(
@@ -776,7 +785,7 @@ class EvmRpcClient:
         )
 
     async def read_prices(
-        self, requests: list[tuple[str, str, str, str]]
+        self, requests: list[tuple[str, str, str, str]], block_tag: str = "latest"
     ) -> dict[str, ChainPrice]:
         """Read many pools concurrently, keyed by ``chain:address``.
 
@@ -787,7 +796,7 @@ class EvmRpcClient:
             return {}
         results = await asyncio.gather(
             *(
-                self.read_price(chain, address, base, quote)
+                self.read_price(chain, address, base, quote, block_tag=block_tag)
                 for chain, address, base, quote in requests
             ),
             return_exceptions=True,

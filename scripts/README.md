@@ -193,3 +193,30 @@ and 15 s after the condition was met; the share of consumed levels still
 present 6 and 12 s later; how often the sequence was unchanged across 6 s;
 and the opportunity rate sampled every second against every sixth. Run it
 during the active window (09:00-12:00 UTC); gaps are rare outside it.
+
+## record_blocks.py / analyse_blocks.py
+
+The one-second recordings showed that the gaps worth the most (AKE and
+MUBARAK, 76 to 183 bps when they open) are gone within about two seconds.
+Whether a faster system is worth building depends on how much of that value
+is still there one block after the spike, which one-second sampling cannot
+see. This records at block resolution: the pool read pinned to every new
+block on its chain (BSC blocks arrive every 0.4 to 0.6 s), and KuCoin's
+50-level book from its public websocket, which pushes a snapshot whenever
+the book changes. The engine's taker condition is evaluated at every block
+at the market's own fees; blocks where it is met, and the blocks after, are
+stored in full.
+
+```
+python -m scripts.record_blocks --duration 43200
+python -m scripts.analyse_blocks out/blocks.jsonl
+```
+
+The analysis replays each opportunity with the exchange leg against the
+block's book and the swap landing one, two, three and five blocks later,
+beside the same cycle landing in the same block (a searcher's view). If the
+"+1 block" line keeps most of the decided value, a next-block executor
+captures it and is worth building; if the value is gone at +1 block, the gap
+is taken inside the block it opens in and is not reachable from outside.
+Run it with nothing else on the machine; it uses about half of KuCoin's
+websocket allowance and a steady 15 reads per second on the chain.

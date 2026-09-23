@@ -92,6 +92,30 @@ day net of transfers with $4,000 or more across the venues, in unhedged
 inventory that moved 8% in the same twelve hours. The project's lasting
 output is the audited simulator and the two measurement tools.
 
+## The open question (2026-09-23): is a block-speed system worth building?
+
+The verdict above is for *this* system: six-second REST polling, a swap
+landing two seconds after the decision. The measurements say the spread
+exists and is large -- MUBARAK +$44.90 and AKE +$27.85 of decided value in
+twelve hours at one-second sampling -- and that it is taken within about
+two seconds by someone faster. Whether a next-block executor (websocket
+book, block-level pool reads, fast RPC, pre-approved tokens) would capture
+it is decided by one block-resolution recording, 12 hours, daytime, with
+nothing else running:
+```
+python -m scripts.record_blocks --duration 43200 --output out/blocks_final.jsonl
+python -m scripts.analyse_blocks out/blocks_final.jsonl
+```
+Gate: if a route keeps at least half of its decided value with the swap
+landing one block later, on at least ten trades, build the fast execution
+layer (a paid node, the operator's keys, a small live test). If the value
+is gone at +1 block, the gap is taken inside the block it opens in by
+searchers bundling with the builder, and it is not reachable from a
+CEX-DEX bot. The other lever, independent of speed, is more venues: POP-type
+standing gaps were found on one of 94 KuCoin tokens at 24 bps class-C
+fees; exchanges with many thin altcoin books and lower fees (MEXC, Gate,
+Bitget) multiply that set without changing the engine's core.
+
 ## Where the evidence points
 
 After the audit and the 1-second measurement, the expected outcome is
