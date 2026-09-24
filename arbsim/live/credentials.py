@@ -20,6 +20,18 @@ from dataclasses import dataclass
 KUCOIN_KEY = "KUCOIN_API_KEY"
 KUCOIN_SECRET = "KUCOIN_API_SECRET"
 KUCOIN_PASSPHRASE = "KUCOIN_API_PASSPHRASE"
+KUCOIN_KEY_VERSION = "KUCOIN_API_KEY_VERSION"
+"""Optional: the key's version as KuCoin's API management page shows it.
+Not a secret; it selects the ``KC-API-KEY-VERSION`` header."""
+
+KEY_VERSIONS = ("2", "3")
+"""Versions whose passphrase is sent HMAC-signed, as this module signs it.
+
+Version 1 sent the passphrase in clear, and KuCoin no longer issues it; a
+request declaring the wrong version is refused as a bad signature, so the
+version is stated rather than guessed, and "2" stays the default."""
+
+DEFAULT_KEY_VERSION = "2"
 
 
 class MissingCredentials(RuntimeError):
@@ -31,10 +43,19 @@ class KuCoinCredentials:
     key: str
     secret: str
     passphrase: str
+    key_version: str = DEFAULT_KEY_VERSION
+
+    def __post_init__(self) -> None:
+        if self.key_version not in KEY_VERSIONS:
+            raise MissingCredentials(
+                f"KuCoin key version {self.key_version!r} is not one of "
+                f"{', '.join(KEY_VERSIONS)}; set {KUCOIN_KEY_VERSION} to the version "
+                "the API management page shows"
+            )
 
     def __repr__(self) -> str:  # pragma: no cover - defensive
         """Never render the secret, however this object is printed."""
-        return f"KuCoinCredentials(key={self.key[:4]}...redacted)"
+        return f"KuCoinCredentials(key={self.key[:4]}...redacted, version={self.key_version})"
 
 
 def load_kucoin(environ: dict | None = None) -> KuCoinCredentials | None:
@@ -50,7 +71,10 @@ def load_kucoin(environ: dict | None = None) -> KuCoinCredentials | None:
     passphrase = (env.get(KUCOIN_PASSPHRASE) or "").strip()
     if not (key and secret and passphrase):
         return None
-    return KuCoinCredentials(key=key, secret=secret, passphrase=passphrase)
+    version = (env.get(KUCOIN_KEY_VERSION) or "").strip() or DEFAULT_KEY_VERSION
+    return KuCoinCredentials(
+        key=key, secret=secret, passphrase=passphrase, key_version=version
+    )
 
 
 def require_kucoin(environ: dict | None = None) -> KuCoinCredentials:

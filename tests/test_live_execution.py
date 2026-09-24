@@ -90,17 +90,39 @@ class TestSigning:
 
 
 class _Session:
-    """Serves public market data; fails the test on anything signed.
+    """Serves public market data and signed reads; fails the test on any
+    request that would change the account.
 
     An unarmed trader still reads a market's public rules -- unsigned, the
     same read the simulator makes -- so it can round and check an order it
-    will not send.  Nothing carrying a credential may leave.
+    will not send, and it reads its own balances with a signed GET, which
+    changes nothing.  No POST or DELETE may leave.
     """
 
     def __init__(self):
         self.calls = []
+        self.signed: list[str] = []
 
     def request(self, method, url, data=None, headers=None):
+        if method == "GET" and headers and "/api/v1/accounts" in url:
+            self.signed.append(f"GET {url.split('api.kucoin.com', 1)[1]}")
+
+            class _Balances:
+                status = 200
+
+                async def json(self, content_type=None):
+                    return {"code": "200000", "data": [
+                        {"currency": "USDT", "type": "trade", "available": "12.5"},
+                    ]}
+
+            class _BalancesContext:
+                async def __aenter__(self_inner):
+                    return _Balances()
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _BalancesContext()
         if method == "GET" and "/api/v2/symbols/" in url and not headers:
             symbol = url.rsplit("/", 1)[1]
             rules = loose_rules(symbol)
@@ -140,10 +162,15 @@ class TestUnarmedNeverTransmits:
         assert trader.dry_requests == 1
 
     @pytest.mark.asyncio
-    async def test_reading_balances_unarmed_sends_nothing(self):
-        trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        assert await trader.accounts() == {}
-        assert trader.requests_sent == 0
+    async def test_reading_balances_unarmed_is_a_real_read(self):
+        """A signed GET changes nothing, and a rehearsal that cannot read the
+        account it would trade on is not rehearsing it."""
+        session = _Session()
+        trader = KuCoinTrader(session, CREDS, armed=False)
+        assert await trader.accounts() == {"USDT": 12.5}
+        assert session.signed == ["GET /api/v1/accounts?type=trade"]
+        assert trader.requests_sent == 1
+        assert trader.dry_requests == 0
 
     @pytest.mark.asyncio
     async def test_a_rehearsal_still_validates_its_arguments(self):

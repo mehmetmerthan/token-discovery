@@ -7,8 +7,9 @@ half.
 
 KuCoin signs the concatenation ``timestamp + METHOD + endpoint + body`` with
 HMAC-SHA256 under the API secret, base64-encoded, and separately signs the
-passphrase with the same secret (the v2 scheme, selected by the
-``KC-API-KEY-VERSION: 2`` header).  Two details bite:
+passphrase with the same secret (the scheme of key versions 2 and 3, the
+version declared in ``KC-API-KEY-VERSION`` from the credentials, "2" unless
+set).  Two details bite:
 
 * the endpoint in the signature must include the query string exactly as
   sent, so the signed string and the URL are built from one value rather
@@ -16,10 +17,13 @@ passphrase with the same secret (the v2 scheme, selected by the
 * the body must be the byte-identical JSON that is transmitted, so it is
   serialised once and reused, never re-encoded.
 
-Every method here is also reachable in a dry mode that returns what it
-would have sent.  That is not a convenience: it makes the unarmed path run
-the same argument-building and signing code as the armed one, so a rehearsal
-exercises what the real thing will do.
+Every method that changes the account -- a POST or a DELETE -- is also
+reachable in a dry mode that returns what it would have sent.  That is not a
+convenience: it makes the unarmed path run the same argument-building and
+signing code as the armed one, so a rehearsal exercises what the real thing
+will do.  A signed GET changes nothing, so it is sent armed or not: a
+rehearsal that cannot read the balances, the key's permissions or an
+order's fill is not rehearsing the account it would trade on.
 """
 
 from __future__ import annotations
@@ -61,6 +65,13 @@ FOUND = "found"
 ABSENT = "absent"
 UNKNOWN = "unknown"
 
+CLASSIC_TRADE = "trade"
+HF_TRADE = "trade_hf"
+
+MAX_CLOCK_SKEW_MS = 3_000
+"""KuCoin refuses a request stamped more than 5,000 ms from its own clock;
+past three seconds a busy moment's latency is enough to cross that."""
+
 
 class OrderRejected(RuntimeError):
     """The exchange refused an order, or we refused to send it.
@@ -99,6 +110,33 @@ class OrderLookup:
     state: str
     order: dict = field(default_factory=dict)
     detail: str = ""
+
+
+@dataclass
+class Preflight:
+    """The account and the key as KuCoin describes them; nothing was changed.
+
+    ``problems`` lists every reason not to trade, the key's and the
+    account's first.  Empty means every check passed.
+    """
+
+    account_type: str = ""
+    """"classic" or "hf", as ``/api/v1/hf/accounts/opened`` answers."""
+    key_version: str = ""
+    """The key's own version, as its record states it."""
+    key_version_sent: str = ""
+    key_remark: str = ""
+    permissions: list[str] = field(default_factory=list)
+    can_withdraw: bool | None = None
+    ip_restricted: bool | None = None
+    balances: dict[str, Decimal] = field(default_factory=dict)
+    rules: dict[str, "SymbolRules"] = field(default_factory=dict)
+    clock_skew_ms: int | None = None
+    problems: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
 
 
 def _says_absent(message: str) -> bool:
@@ -409,7 +447,7 @@ def sign_request(
             "KC-API-SIGN": signature,
             "KC-API-TIMESTAMP": stamp,
             "KC-API-PASSPHRASE": passphrase,
-            "KC-API-KEY-VERSION": "2",
+            "KC-API-KEY-VERSION": credentials.key_version,
             "Content-Type": "application/json",
         },
     )
@@ -447,19 +485,29 @@ class KuCoinTrader:
         self._booked: dict[str, dict] = {}
         """Orders on the rails' books, by clientOid: one booking per order,
         however many times it is transmitted."""
+        self._key_refusal = ""
 
     @property
     def armed(self) -> bool:
         """Decided at construction; there is no setter, by design."""
         return self._armed
 
-    async def _send(self, request: SignedRequest, dry_result: dict) -> dict:
-        """Transmit, or return what would have been transmitted.
+    @property
+    def key_refusal(self) -> str:
+        """Why the last preflight found this key or account unfit to trade,
+        or ``""``.  While it is set every order is refused, armed or not."""
+        return self._key_refusal
 
-        The rehearsal returns after the same signing and serialisation the
-        real call performs, so an error in either shows up dry.
+    async def _send(self, request: SignedRequest, dry_result: dict) -> dict:
+        """Transmit, or -- for what would change the account -- say what would be.
+
+        Only a GET goes out unarmed: it reads the balances, an order's fill
+        or the key's own permissions, and changes nothing.  A POST or a
+        DELETE places or cancels, and waits for arming; unarmed it returns
+        after the same signing and serialisation the real call performs, so
+        an error in either shows up dry.
         """
-        if not self.armed:
+        if request.method != "GET" and not self.armed:
             self.dry_requests += 1
             logger.info(
                 "DRY %s %s body=%s", request.method, request.endpoint, request.body
@@ -531,28 +579,143 @@ class KuCoinTrader:
         self._rules[key] = rules
         return rules
 
-    async def accounts(self) -> dict[str, float]:
-        """Available balance per currency.
+    async def _get_signed(self, endpoint: str) -> dict:
+        """A signed read: sent armed or not, since it changes nothing."""
+        return await self._send(sign_request(self.credentials, "GET", endpoint), {})
+
+    async def balances(self, account_type: str = CLASSIC_TRADE) -> dict[str, Decimal]:
+        """Available balance per currency, in the given trading account.
 
         Reads the *available* figure, not the total: funds held against a
         resting order are not ours to spend, and treating them as spendable
-        is how an account double-commits.
+        is how an account double-commits.  A classic account trades from
+        ``trade``, a high-frequency one from ``trade_hf``; asking the wrong
+        one reads empty, not an error.
         """
-        endpoint = "/api/v1/accounts?type=trade"
-        request = sign_request(self.credentials, "GET", endpoint)
-        payload = await self._send(request, {"data": []})
-        balances: dict[str, float] = {}
+        if account_type not in (CLASSIC_TRADE, HF_TRADE):
+            raise OrderRejected(f"unknown trading account {account_type!r}")
+        payload = await self._get_signed(f"/api/v1/accounts?type={account_type}")
+        balances: dict[str, Decimal] = {}
         for row in payload.get("data") or []:
             if not isinstance(row, dict):
                 continue
-            currency = row.get("currency")
+            currency = str(row.get("currency") or "").upper()
             try:
-                available = float(row.get("available") or 0.0)
-            except (TypeError, ValueError):
+                available = Decimal(str(row.get("available") or "0"))
+            except ArithmeticError:
                 continue
             if currency:
-                balances[currency] = balances.get(currency, 0.0) + available
+                balances[currency] = balances.get(currency, Decimal(0)) + available
         return balances
+
+    async def accounts(self) -> dict[str, float]:
+        """Available balance per currency in the classic trading account."""
+        return {currency: float(amount) for currency, amount in (await self.balances()).items()}
+
+    async def preflight(
+        self,
+        symbols: list[str],
+        needs: dict[str, Decimal | float | int | str] | None = None,
+    ) -> "Preflight":
+        """Read everything a first order depends on, and change nothing.
+
+        The key's own record (``/api/v1/user/api-key``): its version and its
+        permissions.  A key that can withdraw is refused -- with it, a bug or
+        a leak moves funds off the exchange, and nothing in this package can
+        take that back.  The account's type (``/api/v1/hf/accounts/opened``):
+        this trader speaks the classic order and balance endpoints only, so a
+        high-frequency account is refused rather than traded on the wrong
+        book.  The balances of that account against ``needs``; each symbol's
+        rules; and the clock against KuCoin's, which refuses a request
+        stamped more than five seconds off.
+
+        Anything that cannot be read is a refusal too: an unverified key is
+        not a verified one.  Every refusal about the key or the account is
+        remembered, and this trader places no order while it stands.
+        """
+        report = Preflight(key_version_sent=self.credentials.key_version)
+        key_problems: list[str] = []
+
+        try:
+            info = (await self._get_signed("/api/v1/user/api-key")).get("data")
+            if not isinstance(info, dict):
+                raise OrderRejected(f"unreadable key record {info!r}")
+            report.permissions = [
+                part.strip() for part in str(info.get("permission") or "").split(",") if part.strip()
+            ]
+            report.key_version = str(info.get("apiVersion") or "")
+            report.key_remark = str(info.get("remark") or "")
+            report.ip_restricted = bool(str(info.get("ipWhitelist") or "").strip())
+            lowered = [permission.lower() for permission in report.permissions]
+            report.can_withdraw = any("withdraw" in permission for permission in lowered)
+            if report.can_withdraw:
+                key_problems.append(
+                    "the key can withdraw: create a key with trade permission only"
+                )
+            if "spot" not in lowered:
+                key_problems.append(
+                    f"the key has no spot trading permission ({', '.join(report.permissions) or 'none'})"
+                )
+            if report.key_version and report.key_version != self.credentials.key_version:
+                key_problems.append(
+                    f"the key is version {report.key_version} but requests declare "
+                    f"{self.credentials.key_version}; set KUCOIN_API_KEY_VERSION"
+                )
+        except (OrderRejected, OrderUncertain) as exc:
+            key_problems.append(f"the key's permissions could not be read: {exc}")
+
+        try:
+            opened = (await self._get_signed("/api/v1/hf/accounts/opened")).get("data")
+            if not isinstance(opened, bool):
+                raise OrderRejected(f"unreadable account type {opened!r}")
+            report.account_type = "hf" if opened else "classic"
+            if opened:
+                key_problems.append(
+                    "the account trades high-frequency (trade_hf): this trader speaks "
+                    "only the classic /api/v1/orders and trade endpoints, so its orders "
+                    "and balances would miss the account's book"
+                )
+        except (OrderRejected, OrderUncertain) as exc:
+            key_problems.append(f"the account type could not be read: {exc}")
+
+        account = HF_TRADE if report.account_type == "hf" else CLASSIC_TRADE
+        try:
+            report.balances = await self.balances(account)
+        except (OrderRejected, OrderUncertain) as exc:
+            report.problems.append(f"the {account} balances could not be read: {exc}")
+        for currency, amount in (needs or {}).items():
+            wanted = to_decimal(amount)
+            held = report.balances.get(currency.upper(), Decimal(0))
+            if held < wanted:
+                report.problems.append(
+                    f"{format_decimal(held)} {currency.upper()} available in {account}, "
+                    f"{format_decimal(wanted)} needed"
+                )
+
+        for symbol in symbols:
+            try:
+                rules = await self.symbol_rules(symbol, max_age=0.0)
+            except (OrderRejected, OrderUncertain) as exc:
+                report.problems.append(f"{symbol}: rules could not be read: {exc}")
+                continue
+            report.rules[rules.symbol] = rules
+            if not rules.enable_trading:
+                report.problems.append(f"{rules.symbol} is not open for trading")
+
+        try:
+            server = (await self._get_public("/api/v1/timestamp")).get("data")
+            report.clock_skew_ms = int(time.time() * 1000) - int(server)
+            if abs(report.clock_skew_ms) > MAX_CLOCK_SKEW_MS:
+                report.problems.append(
+                    f"the clock is {report.clock_skew_ms} ms off KuCoin's; requests "
+                    "more than 5,000 ms off are refused"
+                )
+        except (OrderRejected, OrderUncertain, TypeError, ValueError) as exc:
+            report.problems.append(f"KuCoin's clock could not be read: {exc}")
+
+        report.problems[:0] = key_problems
+        self._key_refusal = "; ".join(key_problems)
+        return report
 
     async def place_limit_ioc(
         self,
@@ -579,6 +742,8 @@ class KuCoinTrader:
         side = side.lower()
         if side not in ("buy", "sell"):
             raise OrderRejected(f"side must be buy or sell, got {side!r}")
+        if self._key_refusal:
+            raise OrderRejected(f"refused: the preflight found {self._key_refusal}")
         client_oid = client_id or new_client_oid()
         if not _CLIENT_OID.match(client_oid):
             raise OrderRejected(f"clientOid {client_oid!r} is not 1-40 letters, digits, - or _")

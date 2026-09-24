@@ -438,6 +438,9 @@ class CycleRunner:
         itself a refusal, since the alternative is finding out after the
         swap.
         """
+        refusal = getattr(self.cex, "key_refusal", "")
+        if refusal:
+            return f"the exchange preflight refused this key or account: {refusal}"
         try:
             rules = await self.cex.symbol_rules(cex_symbol)
             base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
