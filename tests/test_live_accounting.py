@@ -128,7 +128,7 @@ class SettledTrader:
         return SwapResult(
             tx_hash="0xabc", sent=True, mined=True, succeeded=True,
             gas_used=100_000, effective_gas_price=10**9,
-            simulated_out_raw=1000 * 10**18,
+            simulated_out_raw=1000 * 10**18, delivered_out_raw=1000 * 10**18,
         )
 
     async def decimals(self, chain, token):

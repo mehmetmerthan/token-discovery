@@ -147,7 +147,7 @@ def _runner(dex_result, fail_times=0, dry=False, rails=None):
 def _settled():
     return SwapResult(
         tx_hash="0xabc", sent=True, mined=True, succeeded=True,
-        simulated_out_raw=100 * 10**18,
+        simulated_out_raw=100 * 10**18, delivered_out_raw=100 * 10**18,
     )
 
 

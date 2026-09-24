@@ -275,6 +275,14 @@ CANCEL_GAS = 21_000
 
 FEE_FIELDS = ("type", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas")
 
+TRANSFER_TOPIC = "0x" + keccak256(b"Transfer(address,address,uint256)").hex()
+
+DELIVERY_READS = 3
+"""Attempts at the balance across the swap's block.  An endpoint a block
+behind answers "header not found" for a block it has not imported yet."""
+
+DELIVERY_READ_DELAY = 1.0
+
 NOTIONAL_TOLERANCE = 0.05
 """How far a caller's notional may sit from the one derived from the plan.
 
@@ -709,6 +717,11 @@ class SwapResult:
     reason: str = ""
     simulated_out_raw: int = 0
     """What ``eth_call`` said the swap would return, just before signing."""
+    delivered_out_raw: int | None = None
+    """What the swap actually put in the wallet, measured after it was
+    mined.  ``None`` when it could not be measured, which is not zero."""
+    delivery_source: str = ""
+    """How ``delivered_out_raw`` was measured, or why it could not be."""
     extra_gas_wei: int = 0
     """Gas spent on this plan's behalf by other transactions: an approval
     mined before the swap.  Part of the cycle's cost whatever happens next."""
@@ -812,11 +825,52 @@ class EvmTrader:
         )
         return decode_uint(raw)
 
-    async def balance(self, chain: str, token: str) -> int:
+    async def balance(self, chain: str, token: str, block_tag: str = "latest") -> int:
         raw = await self.rpc.call(
-            chain, token, encode_balance_of(self.wallet.address)
+            chain, token, encode_balance_of(self.wallet.address), block_tag
         )
         return decode_uint(raw)
+
+    async def measure_delivery(self, plan: SwapPlan, result: SwapResult) -> None:
+        """Set what the mined swap put in the wallet, as the chain holds it.
+
+        The simulation is what the pool would have paid a moment before
+        signing; the pool can move before the block, and a token can take a
+        cut in transfer that no router's minimum sees.  So the wallet's
+        ``token_out`` balance is read at the swap's block and the one
+        before it: pinned to those two blocks, the difference is what that
+        block delivered, whatever "latest" a lagging endpoint serves.
+        Failing that, the receipt's own Transfer events to the wallet.
+        Never raises -- the swap is already mined -- and an amount that
+        cannot be measured is left ``None``, never guessed.
+        """
+        problem = "the receipt names no block"
+        block = result.block_number
+        if block > 0:
+            for attempt in range(DELIVERY_READS):
+                if attempt:
+                    await asyncio.sleep(DELIVERY_READ_DELAY)
+                try:
+                    before = await self.balance(plan.chain, plan.token_out, hex(block - 1))
+                    after = await self.balance(plan.chain, plan.token_out, hex(block))
+                except (RpcError, ValueError) as exc:
+                    problem = f"balance across block {block} unreadable: {exc}"
+                    continue
+                result.delivered_out_raw = after - before
+                result.delivery_source = f"balance across block {block}"
+                return
+        try:
+            logged = transfers_to(result.receipt, plan.token_out, self.wallet.address)
+        except (TypeError, ValueError) as exc:
+            logged = None
+            problem += f"; Transfer events unreadable: {exc}"
+        if logged is not None:
+            result.delivered_out_raw = logged
+            result.delivery_source = f"Transfer events in the receipt ({problem})"
+            return
+        result.delivered_out_raw = None
+        result.delivery_source = f"not measured: {problem}; the receipt carries no logs"
+        logger.error("swap %s delivery not measured: %s", result.tx_hash, result.delivery_source)
 
     async def decimals(self, chain: str, token: str) -> int:
         """A token's decimals, asked of the token and remembered.
@@ -1025,6 +1079,12 @@ class EvmTrader:
         )
         result.simulated_out_raw = simulated
         result.extra_gas_wei = approval_gas
+        if result.succeeded:
+            try:
+                await self.measure_delivery(plan, result)
+            except Exception as exc:  # noqa: BLE001 - the swap is mined; never raise past it
+                result.delivered_out_raw = None
+                result.delivery_source = f"not measured: {type(exc).__name__}: {exc}"
         return result
 
     # -- transport ----------------------------------------------------------
@@ -1369,6 +1429,33 @@ class EvmTrader:
             )
             return SwapResult(reason="not armed", nonce=nonce, fees=fees)
         return await self._broadcast(chain, raw, transaction, "cancel", 0.0, CANCEL)
+
+
+def transfers_to(receipt: dict, token: str, owner: str) -> int | None:
+    """Net ``token`` the receipt's Transfer events moved to ``owner``.
+
+    In minus out, over the events ``token`` itself emitted: another
+    contract's event naming the same addresses moves nothing.  ``None`` when
+    the receipt carries no logs at all, which is not the same as zero.
+    """
+    logs = receipt.get("logs") if isinstance(receipt, dict) else None
+    if not isinstance(logs, list):
+        return None
+    token = token.lower()
+    owner_word = _clean(owner)
+    net = 0
+    for log in logs:
+        if not isinstance(log, dict) or str(log.get("address", "")).lower() != token:
+            continue
+        topics = [str(topic).lower() for topic in log.get("topics") or []]
+        if len(topics) != 3 or topics[0] != TRANSFER_TOPIC:
+            continue
+        amount = int(str(log.get("data") or "0x0"), 16)
+        if topics[2][-40:] == owner_word:
+            net += amount
+        if topics[1][-40:] == owner_word:
+            net -= amount
+    return net
 
 
 def outbid(price_wei: object) -> int:

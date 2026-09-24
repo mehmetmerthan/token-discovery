@@ -34,10 +34,11 @@ for a human.
 
 *A finished cycle is booked at what the venues report.*  The rails' daily
 loss limit reads realised P&L, and the only way a position slot is freed is
-``note_settled`` with that P&L: the quote spent or received on chain, the
-funds and fee the exchange reports for the fill, the gas, and any residue
-under dust, each priced in dollars from prices the caller supplies fresh
-for the cycle.
+``note_settled`` with that P&L: the quote spent on chain or received as the
+wallet measured it, the funds and fee the exchange reports for the fill,
+the gas, and any residue under dust, each priced in dollars from prices the
+caller supplies fresh for the cycle.  The hedge is sized on what the swap
+measurably delivered, not on its simulation.
 
 Nothing here decides *whether* to trade.  It carries out a cycle the rails
 have approved, and reports exactly what happened -- including, above all,
@@ -165,6 +166,10 @@ class CycleOutcome:
     """Base units the hedge left unmatched: held after a sell hedge, owed
     after a buy hedge."""
     residual_usd: float = 0.0
+    delivered_raw: int | None = None
+    """What the swap measurably put in the wallet, raw; ``None`` if unmeasured."""
+    delivery_flag: str = ""
+    """Why the delivery cannot be trusted as the model assumed, if it cannot."""
     pnl_usd: float | None = None
     complete: bool = False
     exposed: bool = False
@@ -179,6 +184,12 @@ class CycleOutcome:
             "dex_nonce": self.dex.nonce if self.dex else None,
             "dex_succeeded": bool(self.dex and self.dex.succeeded),
             "dex_unknown": bool(self.dex and self.dex.unknown),
+            "dex_simulated_out": str(self.dex.simulated_out_raw) if self.dex else "",
+            "dex_delivered_out": (
+                str(self.delivered_raw) if self.delivered_raw is not None else None
+            ),
+            "delivery_source": self.dex.delivery_source if self.dex else "",
+            "delivery_flag": self.delivery_flag,
             "cex_order_id": self.cex_order_id,
             "cex_client_oid": self.cex_client_oid,
             "cex_filled": self.cex_filled,
@@ -344,14 +355,19 @@ class CycleRunner:
         # From here a failure leaves a position. The swap has settled.
         base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
         quote_decimals = await self.trader.decimals(plan.chain, plan.quote_token)
+        delivered_raw = self._delivery(outcome, plan)
+        measured = outcome.dex.delivered_out_raw is not None
         if buys_on_dex:
-            base_moved = _to_units(outcome.dex.simulated_out_raw, base_decimals)
+            if delivered_raw <= 0:
+                # Paid and received nothing measurable. Selling tokens that
+                # never arrived would open a position, not close one.
+                outcome.reason = outcome.delivery_flag
+                return self._exposed(outcome, plan, cex_symbol, cex_side, cex_base, False)
+            base_moved = _to_units(delivered_raw, base_decimals)
             dex_quote_usd = -float(_to_units(plan.amount_in_raw, quote_decimals)) * plan.quote_usd
         else:
             base_moved = _to_units(plan.amount_in_raw, base_decimals)
-            dex_quote_usd = (
-                float(_to_units(outcome.dex.simulated_out_raw, quote_decimals)) * plan.quote_usd
-            )
+            dex_quote_usd = float(_to_units(delivered_raw, quote_decimals)) * plan.quote_usd
         outcome.hedge_size = base_moved
         outcome.hedge_limit = limit
         quote_usd = prices_usd[cex_quote]
@@ -376,15 +392,23 @@ class CycleRunner:
             outcome.cex_filled = fill.size > 0
             outcome.residual_base = base_moved - fill.size
             outcome.residual_usd = float(abs(outcome.residual_base) * to_decimal(cex_price)) * quote_usd
-            if outcome.residual_usd <= self.dust_usd:
-                return self._settle(
+            if outcome.residual_usd <= self.dust_usd and measured:
+                settled = self._settle(
                     outcome, fill, cex_side, cex_base, cex_quote, cex_price,
                     dex_quote_usd, gas_usd, prices_usd,
                 )
-            outcome.reason = (
-                f"the hedge filled {fill.size} of {base_moved} {cex_base}; "
-                f"{outcome.residual_base} (${outcome.residual_usd:,.2f}) is unhedged"
-            )
+                if settled.delivery_flag:
+                    self._flag_delivery(settled)
+                return settled
+            if not measured:
+                # The hedge matched an estimate. What is left over cannot be
+                # known, so the position is not closed on the books.
+                outcome.reason = outcome.delivery_flag
+            else:
+                outcome.reason = (
+                    f"the hedge filled {fill.size} of {base_moved} {cex_base}; "
+                    f"{outcome.residual_base} (${outcome.residual_usd:,.2f}) is unhedged"
+                )
         elif not order_id and not outcome.reason:
             outcome.reason = "the hedge was not placed"
 
@@ -523,6 +547,49 @@ class CycleRunner:
             return OrderLookup(UNKNOWN, detail="absent only once: " + last.detail)
         return last
 
+    # -- what the swap delivered ---------------------------------------------
+
+    @staticmethod
+    def _delivery(outcome: CycleOutcome, plan: SwapPlan) -> int:
+        """What the swap put in the wallet, raw; flags what cannot be trusted.
+
+        The hedge closes what arrived, not what was simulated: the pool moves
+        between the simulation and the block, and a token that takes a cut
+        in transfer delivers less than any router minimum sees.  A delivery
+        that was not measured falls back to the simulation -- the closest
+        estimate, so the likely position is still closed -- but the cycle
+        then ends exposed, because its remainder cannot be known.  One below
+        the plan's minimum, which the router enforced on the pool's output,
+        means the token itself kept a share: the cycle is booked at what
+        arrived and the bot stops, since every later trade would repeat it.
+        """
+        dex = outcome.dex
+        delivered = dex.delivered_out_raw
+        if delivered is None:
+            outcome.delivery_flag = (
+                f"what swap {dex.tx_hash} delivered was not measured "
+                f"({dex.delivery_source or 'no measurement'}); the hedge was sized on the "
+                f"simulated {dex.simulated_out_raw}. Check the wallet's balance"
+            )
+            outcome.delivered_raw = None
+            return dex.simulated_out_raw
+        outcome.delivered_raw = delivered
+        if delivered < plan.min_out_raw:
+            outcome.delivery_flag = (
+                f"swap {dex.tx_hash} delivered {delivered}, below the {plan.min_out_raw} "
+                "minimum the router enforced on the pool's output: the token keeps a "
+                "share in transfer, so its cost is not what the plan assumed"
+            )
+        return delivered
+
+    def _flag_delivery(self, outcome: CycleOutcome) -> None:
+        """Booked, but stop: the delivery says the model of this token is wrong."""
+        outcome.reason = outcome.delivery_flag
+        logger.error("DELIVERY: %s", outcome.delivery_flag)
+        if self.rails is not None:
+            self.rails.record("delivery", outcome.as_dict())
+            self.rails.halt(outcome.delivery_flag)
+
     # -- the books ----------------------------------------------------------
 
     def _settle(
@@ -599,7 +666,13 @@ class CycleRunner:
         """Record exactly what is held, and stop for a human."""
         outcome.exposed = True
         tx = outcome.dex.tx_hash if outcome.dex else ""
-        if unknown:
+        if outcome.delivered_raw is not None and outcome.delivered_raw <= 0 and not outcome.hedge_size:
+            outcome.exposure_note = (
+                f"swap {tx} settled on {plan.chain} and delivered nothing measurable: "
+                f"{outcome.delivery_flag}. Nothing was hedged. Check the wallet before "
+                "doing anything else"
+            )
+        elif unknown:
             outcome.exposure_note = (
                 f"swap {tx} settled on {plan.chain}; the {cex_side} of "
                 f"{outcome.hedge_size} {cex_base} on {cex_symbol} (clientOid "
@@ -619,6 +692,8 @@ class CycleRunner:
                 f"{outcome.hedge_size} {cex_base} on {cex_symbol} did not: the "
                 "position is open and unhedged"
             )
+        if outcome.delivery_flag and outcome.delivery_flag not in outcome.exposure_note:
+            outcome.exposure_note += f". Also: {outcome.delivery_flag}"
         logger.error("EXPOSED: %s", outcome.exposure_note)
         if self.rails is not None:
             self.rails.record("exposed", outcome.as_dict())

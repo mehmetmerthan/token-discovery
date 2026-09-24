@@ -320,7 +320,7 @@ class BookedSwap:
         self.rails.note_order(0.0, kind=APPROVAL)
         self.rails.note_order(50.0)
         return SwapResult(tx_hash="0xabc", sent=True, mined=True, succeeded=True,
-                          simulated_out_raw=1000 * 10**18)
+                          simulated_out_raw=1000 * 10**18, delivered_out_raw=1000 * 10**18)
 
     async def decimals(self, chain, token):
         return 18

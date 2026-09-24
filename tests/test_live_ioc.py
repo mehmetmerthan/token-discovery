@@ -116,7 +116,7 @@ class SettledSwap:
 
     async def execute(self, plan, notional_usd=None):
         return SwapResult(tx_hash="0xabc", sent=True, mined=True, succeeded=True,
-                          simulated_out_raw=self.out_raw)
+                          simulated_out_raw=self.out_raw, delivered_out_raw=self.out_raw)
 
     async def decimals(self, chain, token):
         return 18

@@ -71,13 +71,18 @@ class FakeRpc:
         self.sent: list[str] = []
         self.calls: list[tuple] = []
 
-    async def call(self, chain, to, data):
+    async def call(self, chain, to, data, block_tag="latest"):
         self.calls.append((chain, to, data))
         if data.startswith("0xc45a0155"):  # factory()
             return "0x" + self.answers.get("factory", FACTORY).removeprefix("0x").rjust(64, "0")
         if data.startswith("0xdd62ed3e"):  # allowance
             return "0x" + f"{self.answers.get('allowance', 2**255):064x}"
         if data.startswith("0x70a08231"):  # balanceOf
+            # ``balance_at`` answers reads pinned to a block, keyed by the
+            # token and the block tag, as a measurement after a swap asks.
+            pinned = self.answers.get("balance_at", {}).get((to.lower(), block_tag))
+            if pinned is not None:
+                return "0x" + f"{pinned:064x}"
             return "0x" + f"{self.answers.get('balance', 10**24):064x}"
         if data.startswith("0x313ce567"):  # decimals()
             return "0x" + f"{self.answers.get('decimals', 18):064x}"

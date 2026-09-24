@@ -150,7 +150,7 @@ class SettledTrader:
     async def execute(self, plan, notional_usd=None):
         return SwapResult(
             tx_hash="0xabc", sent=True, mined=True, succeeded=True,
-            simulated_out_raw=1000 * 10**18,
+            simulated_out_raw=1000 * 10**18, delivered_out_raw=1000 * 10**18,
         )
 
     async def decimals(self, chain, token):
