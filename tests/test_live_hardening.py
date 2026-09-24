@@ -9,6 +9,8 @@ trade because the rails refused the approval's zero notional.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from arbsim.live.credentials import KuCoinCredentials
@@ -55,8 +57,8 @@ class TestNothingPrintsTheKey:
     def test_an_order_result_carrying_the_request_is_safe_to_print(self):
         request = sign_request(CREDS, "POST", "/api/v1/orders", "{}", 1)
         result = OrderResult(
-            order_id="", symbol="TUT-USDT", side="buy", size_quote_usd=1.0,
-            dry=True, request=request,
+            order_id="", symbol="TUT-USDT", side="buy", size=Decimal("1"),
+            price=Decimal("0.5"), dry=True, request=request,
         )
         assert "apikey" not in repr(result)
 

@@ -14,9 +14,13 @@ test key that might be real is a liability.
 from __future__ import annotations
 
 import pytest
+from eth_abi import encode as encode_abi
+from eth_utils import keccak
 
 from arbsim.live.evm_trade import (
     SELECTOR_EXACT_INPUT_SINGLE,
+    SELECTOR_MULTICALL_DEADLINE,
+    SELECTOR_SWAP_SOLIDLY,
     SELECTOR_SWAP_V2,
     EvmTrader,
     SwapPlan,
@@ -29,6 +33,8 @@ from arbsim.live.evm_trade import (
 )
 from arbsim.live.wallet import MalformedKey, MissingKey, Wallet, load
 from arbsim.exchanges.evm_rpc import RpcReverted
+
+from .live_fakes import OpenRails
 
 TEST_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 TEST_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
@@ -50,6 +56,8 @@ def _plan(**overrides) -> SwapPlan:
         recipient=TEST_ADDRESS,
         fee_bps=1.0,
         pool_factory=FACTORY,
+        quote_token=TOKEN_IN,
+        quote_usd=1.0,
     )
     base.update(overrides)
     return SwapPlan(**base)
@@ -63,25 +71,48 @@ class FakeRpc:
         self.sent: list[str] = []
         self.calls: list[tuple] = []
 
-    async def call(self, chain, to, data):
+    async def call(self, chain, to, data, block_tag="latest"):
         self.calls.append((chain, to, data))
         if data.startswith("0xc45a0155"):  # factory()
             return "0x" + self.answers.get("factory", FACTORY).removeprefix("0x").rjust(64, "0")
         if data.startswith("0xdd62ed3e"):  # allowance
             return "0x" + f"{self.answers.get('allowance', 2**255):064x}"
         if data.startswith("0x70a08231"):  # balanceOf
+            # ``balance_at`` answers reads pinned to a block, keyed by the
+            # token and the block tag, as a measurement after a swap asks.
+            pinned = self.answers.get("balance_at", {}).get((to.lower(), block_tag))
+            if pinned is not None:
+                return "0x" + f"{pinned:064x}"
             return "0x" + f"{self.answers.get('balance', 10**24):064x}"
+        if data.startswith("0x313ce567"):  # decimals()
+            return "0x" + f"{self.answers.get('decimals', 18):064x}"
         raise AssertionError(f"unexpected call {data[:10]}")
 
     async def call_from(self, chain, transaction):
         if self.answers.get("simulate_reverts"):
             raise RpcReverted("simulated revert")
-        return "0x" + f"{self.answers.get('simulated', 10**18):064x}"
+        simulated = self.answers.get("simulated", 10**18)
+        data = transaction["data"]
+        if data.startswith((SELECTOR_SWAP_V2, SELECTOR_SWAP_SOLIDLY)):
+            # What the constant-product routers really return: uint256[]
+            # amounts, [amountIn, amountOut], ABI-encoded as offset, length,
+            # then the elements. Encoded by eth_abi, not by the code under
+            # test, so a shared misunderstanding cannot pass.
+            amount_in = int(data[10 : 10 + 64], 16)
+            return "0x" + encode_abi(["uint256[]"], [[amount_in, simulated]]).hex()
+        if data.startswith(SELECTOR_MULTICALL_DEADLINE):
+            # SwapRouter02's multicall returns bytes[]: one result per call,
+            # here exactInputSingle's amountOut.
+            inner = encode_abi(["uint256"], [simulated])
+            return "0x" + encode_abi(["bytes[]"], [[inner]]).hex()
+        return "0x" + f"{simulated:064x}"
 
     async def chain_id(self, chain):
         return self.answers.get("chain_id", 56)
 
-    async def nonce(self, chain, address):
+    async def nonce(self, chain, address, block_tag="pending"):
+        if block_tag == "latest":
+            return self.answers.get("mined_nonce", self.answers.get("nonce", 7))
         return self.answers.get("nonce", 7)
 
     async def estimate_gas(self, chain, transaction):
@@ -100,17 +131,22 @@ class FakeRpc:
 
     async def send_raw(self, chain, raw):
         self.sent.append(raw)
-        return "0xdeadbeef"
+        # A node answers with the transaction's hash, keccak of its bytes;
+        # computed with eth_utils, not by the code under test.
+        return "0x" + keccak(bytes.fromhex(raw.removeprefix("0x"))).hex()
 
     async def receipt(self, chain, tx_hash):
         return self.answers.get("receipt")
 
 
 def _trader(armed=False, **answers) -> EvmTrader:
+    """An armed trader must have rails; these allow everything, because the
+    tests using this helper are about something other than the caps."""
     return EvmTrader(
         rpc=FakeRpc(**answers),
         wallet=Wallet(address=TEST_ADDRESS, _private_key=TEST_KEY),
         armed=armed,
+        rails=OpenRails() if armed else None,
     )
 
 
@@ -220,7 +256,7 @@ class TestArming:
     async def test_unarmed_builds_and_signs_but_does_not_send(self):
         """The rehearsal must exercise the parts it is rehearsing."""
         trader = _trader(armed=False)
-        result = await trader.execute(_plan(), notional_usd=50.0)
+        result = await trader.execute(_plan(), notional_usd=1.0)
         assert result.sent is False
         assert result.reason == "not armed"
         assert trader.rpc.sent == []
@@ -228,7 +264,7 @@ class TestArming:
     @pytest.mark.asyncio
     async def test_armed_sends(self):
         trader = _trader(armed=True, receipt={"status": "0x1", "gasUsed": "0x5208"})
-        result = await trader.execute(_plan(), notional_usd=50.0)
+        result = await trader.execute(_plan(), notional_usd=1.0)
         assert result.sent is True
         assert result.succeeded is True
         assert len(trader.rpc.sent) == 1
@@ -238,7 +274,7 @@ class TestRefusalBeforeSending:
     @pytest.mark.asyncio
     async def test_a_reverting_simulation_is_not_sent(self):
         trader = _trader(armed=True, simulate_reverts=True)
-        result = await trader.execute(_plan(), notional_usd=50.0)
+        result = await trader.execute(_plan(), notional_usd=1.0)
         assert result.sent is False
         assert "reverts" in result.reason
         assert trader.rpc.sent == []
@@ -247,7 +283,7 @@ class TestRefusalBeforeSending:
     async def test_output_below_the_minimum_is_not_sent(self):
         """The gap moved between quoting and sending: refuse, don't hope."""
         trader = _trader(armed=True, simulated=10**15)
-        result = await trader.execute(_plan(), notional_usd=50.0)
+        result = await trader.execute(_plan(), notional_usd=1.0)
         assert result.sent is False
         assert "below the" in result.reason
 
@@ -255,14 +291,71 @@ class TestRefusalBeforeSending:
     async def test_an_insufficient_balance_is_refused(self):
         trader = _trader(armed=True, balance=1)
         with pytest.raises(UnsafePlan, match="holding"):
-            await trader.execute(_plan(), notional_usd=50.0)
+            await trader.execute(_plan(), notional_usd=1.0)
 
     @pytest.mark.asyncio
     async def test_gas_above_the_ceiling_is_refused(self):
         trader = _trader(armed=True, gas_price=10**12)
         trader.max_gas_price_wei = 10**10
         with pytest.raises(UnsafePlan, match="ceiling"):
-            await trader.execute(_plan(), notional_usd=50.0)
+            await trader.execute(_plan(), notional_usd=1.0)
+
+
+class TestConstantProductSimulationReadsTheOutput:
+    """``swapExactTokensForTokens`` returns ``uint256[]``, not a uint.
+
+    The first word of that return is the ABI offset, 32, and the old
+    simulation read it as the output: every V2 and Solidly swap was
+    "simulated" at 32 raw units and refused as below its minimum. The
+    review confirmed the shape on the real Pancake V2 router.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_v2_swap_is_simulated_at_its_real_output(self):
+        trader = _trader(
+            armed=True,
+            simulated=999 * 10**15,
+            receipt={"status": "0x1", "gasUsed": "0x5208"},
+        )
+        plan = _plan(kind="v2", fee_bps=None)
+        assert await trader.simulate(plan, router_for_swap("bsc", "pancakeswap", "v2")) == 999 * 10**15
+        result = await trader.execute(plan, notional_usd=1.0)
+        assert result.sent is True
+        assert result.succeeded is True
+
+    @pytest.mark.asyncio
+    async def test_a_solidly_swap_is_simulated_at_its_real_output(self):
+        trader = _trader(
+            armed=True,
+            simulated=998 * 10**15,
+            receipt={"status": "0x1", "gasUsed": "0x5208"},
+            chain_id=8453,
+            gas_price=10**8,  # 0.1 gwei: Base's gas, under its 1 gwei ceiling
+        )
+        plan = _plan(chain="base", dex="aerodrome", kind="solidly", stable=False, fee_bps=None)
+        assert await trader.simulate(plan, router_for_swap("base", "aerodrome", "solidly")) == 998 * 10**15
+        result = await trader.execute(plan, notional_usd=1.0)
+        assert result.sent is True
+
+    @pytest.mark.asyncio
+    async def test_a_v2_output_below_the_minimum_is_still_refused(self):
+        """Reading the right word must not loosen the minimum check."""
+        trader = _trader(armed=True, simulated=10**15)
+        result = await trader.execute(_plan(kind="v2", fee_bps=None), notional_usd=1.0)
+        assert result.sent is False
+        assert "below the" in result.reason
+
+    @pytest.mark.asyncio
+    async def test_an_array_of_the_wrong_length_is_refused_not_guessed(self):
+        trader = _trader(armed=True)
+
+        async def three_amounts(chain, transaction):
+            return "0x" + encode_abi(["uint256[]"], [[1, 2, 3]]).hex()
+
+        trader.rpc.call_from = three_amounts
+        result = await trader.execute(_plan(kind="v2", fee_bps=None), notional_usd=1.0)
+        assert result.sent is False
+        assert trader.rpc.sent == []
 
 
 class TestApprovalsAreBounded:
@@ -284,7 +377,7 @@ class TestTheReceiptIsBelieved:
     async def test_a_mined_revert_is_not_a_success(self):
         """status 0 means the gas was spent and nothing swapped."""
         trader = _trader(armed=True, receipt={"status": "0x0", "gasUsed": "0x5208"})
-        result = await trader.execute(_plan(), notional_usd=50.0)
+        result = await trader.execute(_plan(), notional_usd=1.0)
         assert result.mined is True
         assert result.succeeded is False
         assert "reverted" in result.reason
@@ -299,7 +392,7 @@ class TestTheReceiptIsBelieved:
                 "effectiveGasPrice": hex(2_000_000_000),
             },
         )
-        result = await trader.execute(_plan(), notional_usd=50.0)
+        result = await trader.execute(_plan(), notional_usd=1.0)
         assert result.gas_cost_wei == 150_000 * 2_000_000_000
 
 

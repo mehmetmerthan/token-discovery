@@ -33,6 +33,8 @@ from arbsim.live.dex_quote import (
 )
 from arbsim.live.kucoin_trade import OrderRejected, KuCoinTrader, sign_request
 
+from .live_fakes import loose_rules
+
 CREDS = KuCoinCredentials(key="apikey", secret="apisecret", passphrase="passphrase")
 
 
@@ -88,13 +90,64 @@ class TestSigning:
 
 
 class _Session:
-    """Records what would be sent; fails the test if it ever is."""
+    """Serves public market data and signed reads; fails the test on any
+    request that would change the account.
+
+    An unarmed trader still reads a market's public rules -- unsigned, the
+    same read the simulator makes -- so it can round and check an order it
+    will not send, and it reads its own balances with a signed GET, which
+    changes nothing.  No POST or DELETE may leave.
+    """
 
     def __init__(self):
         self.calls = []
+        self.signed: list[str] = []
 
-    def request(self, *args, **kwargs):  # pragma: no cover - must not run
-        raise AssertionError("an unarmed trader must not transmit")
+    def request(self, method, url, data=None, headers=None):
+        if method == "GET" and headers and "/api/v1/accounts" in url:
+            self.signed.append(f"GET {url.split('api.kucoin.com', 1)[1]}")
+
+            class _Balances:
+                status = 200
+
+                async def json(self, content_type=None):
+                    return {"code": "200000", "data": [
+                        {"currency": "USDT", "type": "trade", "available": "12.5"},
+                    ]}
+
+            class _BalancesContext:
+                async def __aenter__(self_inner):
+                    return _Balances()
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _BalancesContext()
+        if method == "GET" and "/api/v2/symbols/" in url and not headers:
+            symbol = url.rsplit("/", 1)[1]
+            rules = loose_rules(symbol)
+
+            class _Response:
+                status = 200
+
+                async def json(self, content_type=None):
+                    return {"code": "200000", "data": {
+                        "symbol": rules.symbol, "baseCurrency": rules.base_currency,
+                        "quoteCurrency": rules.quote_currency, "baseMinSize": "0.0001",
+                        "quoteMinSize": "0.01", "baseIncrement": "0.0001",
+                        "quoteIncrement": "0.000001", "priceIncrement": "0.00000001",
+                        "minFunds": "0.1", "enableTrading": True,
+                    }}
+
+            class _Context:
+                async def __aenter__(self_inner):
+                    return _Response()
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _Context()
+        raise AssertionError("an unarmed trader must not transmit")  # pragma: no cover
 
 
 class TestUnarmedNeverTransmits:
@@ -103,51 +156,47 @@ class TestUnarmedNeverTransmits:
     @pytest.mark.asyncio
     async def test_placing_an_order_unarmed_sends_nothing(self):
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        result = await trader.place_market_order("TUT-USDT", "buy", funds_usd=50.0)
+        result = await trader.place_limit_ioc("TUT-USDT", "buy", size_base=100, limit_price=0.5)
         assert result.dry is True
         assert trader.requests_sent == 0
         assert trader.dry_requests == 1
 
     @pytest.mark.asyncio
-    async def test_reading_balances_unarmed_sends_nothing(self):
-        trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        assert await trader.accounts() == {}
-        assert trader.requests_sent == 0
+    async def test_reading_balances_unarmed_is_a_real_read(self):
+        """A signed GET changes nothing, and a rehearsal that cannot read the
+        account it would trade on is not rehearsing it."""
+        session = _Session()
+        trader = KuCoinTrader(session, CREDS, armed=False)
+        assert await trader.accounts() == {"USDT": 12.5}
+        assert session.signed == ["GET /api/v1/accounts?type=trade"]
+        assert trader.requests_sent == 1
+        assert trader.dry_requests == 0
 
     @pytest.mark.asyncio
     async def test_a_rehearsal_still_validates_its_arguments(self):
         """Otherwise a dry run passes and the armed one fails."""
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
         with pytest.raises(OrderRejected, match="buy or sell"):
-            await trader.place_market_order("TUT-USDT", "hodl", funds_usd=50.0)
-        with pytest.raises(OrderRejected, match="exactly one"):
-            await trader.place_market_order("TUT-USDT", "buy")
-        with pytest.raises(OrderRejected, match="exactly one"):
-            await trader.place_market_order(
-                "TUT-USDT", "buy", funds_usd=1.0, size_base=1.0
-            )
-        with pytest.raises(OrderRejected, match="non-positive"):
-            await trader.place_market_order("TUT-USDT", "buy", funds_usd=0.0)
+            await trader.place_limit_ioc("TUT-USDT", "hodl", size_base=100, limit_price=0.5)
+        with pytest.raises(OrderRejected, match="non-positive size"):
+            await trader.place_limit_ioc("TUT-USDT", "buy", size_base=0, limit_price=0.5)
+        with pytest.raises(OrderRejected, match="non-positive limit"):
+            await trader.place_limit_ioc("TUT-USDT", "buy", size_base=100, limit_price=0)
 
 
 class TestOrderEncoding:
     @pytest.mark.asyncio
-    async def test_a_buy_is_sized_in_quote_funds(self):
+    async def test_both_sides_are_sized_in_base_units_with_a_limit(self):
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        result = await trader.place_market_order("TUT-USDT", "buy", funds_usd=50.0)
-        body = json.loads(result.request.body)
-        assert body["funds"] == "50"
-        assert "size" not in body
-
-    @pytest.mark.asyncio
-    async def test_a_sell_is_sized_in_base_units(self):
-        trader = KuCoinTrader(_Session(), CREDS, armed=False)
-        result = await trader.place_market_order(
-            "TUT-USDT", "sell", size_base=1234.5
-        )
-        body = json.loads(result.request.body)
-        assert body["size"] == "1234.5"
-        assert "funds" not in body
+        for side in ("buy", "sell"):
+            result = await trader.place_limit_ioc(
+                "TUT-USDT", side, size_base=1234.5, limit_price=0.5
+            )
+            body = json.loads(result.request.body)
+            assert body["size"] == "1234.5"
+            assert body["price"] == "0.5"
+            assert body["type"] == "limit" and body["timeInForce"] == "IOC"
+            assert "funds" not in body
 
     @pytest.mark.asyncio
     async def test_each_order_carries_a_unique_client_id(self):
@@ -155,8 +204,8 @@ class TestOrderEncoding:
         trader = KuCoinTrader(_Session(), CREDS, armed=False)
         ids = set()
         for _ in range(5):
-            result = await trader.place_market_order(
-                "TUT-USDT", "buy", funds_usd=10.0
+            result = await trader.place_limit_ioc(
+                "TUT-USDT", "buy", size_base=100, limit_price=0.5
             )
             ids.add(json.loads(result.request.body)["clientOid"])
         assert len(ids) == 5

@@ -28,6 +28,8 @@ import os
 import re
 from dataclasses import dataclass
 
+from .secret import Secret
+
 PRIVATE_KEY = "ARBSIM_EVM_PRIVATE_KEY"
 ADDRESS = "ARBSIM_EVM_ADDRESS"
 
@@ -66,12 +68,21 @@ def _require_eth_account():
     return Account
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Wallet:
-    """An address, and optionally the key that controls it."""
+    """An address, and optionally the key that controls it.
+
+    The key is held as a ``Secret``: a plain string passed in is wrapped on
+    construction, so ``dataclasses.asdict``, ``copy`` and every repr render
+    it ``<redacted>``, and slots leave no ``__dict__`` to dump.
+    """
 
     address: str
-    _private_key: str | None = None
+    _private_key: Secret | None = None
+
+    def __post_init__(self) -> None:
+        if self._private_key is not None and not isinstance(self._private_key, Secret):
+            object.__setattr__(self, "_private_key", Secret(self._private_key))
 
     def __repr__(self) -> str:
         """Never render the key, however this object is printed."""
@@ -95,15 +106,88 @@ class Wallet:
         """
         if self._private_key is None:
             raise MissingKey("this wallet holds no key and cannot sign")
-        for field in ("chainId", "nonce", "gas", "to", "value"):
-            if field not in transaction:
-                raise ValueError(f"refusing to sign without {field}")
+        check_transaction(transaction)
         Account = _require_eth_account()
-        signed = Account.from_key(self._private_key).sign_transaction(transaction)
+        failure = ""
+        try:
+            signed = Account.from_key(self._private_key.reveal()).sign_transaction(transaction)
+        except Exception as exc:  # noqa: BLE001 - re-raised below, without its frames
+            failure = self._sanitised(exc)
+        if failure:
+            # Raised outside the handler, so it carries no __context__: the
+            # signer's own frames hold the key as a plain local, and a
+            # reporter that captures locals would print it from any of them.
+            raise SigningFailed(failure)
         raw = getattr(signed, "raw_transaction", None)
         if raw is None:  # older eth-account spelled it differently
             raw = signed.rawTransaction
         return raw.hex() if isinstance(raw, (bytes, bytearray)) else str(raw)
+
+    def _sanitised(self, exc: Exception) -> str:
+        """The signer's error as text, with the key cut out should it appear."""
+        text = f"signing failed: {type(exc).__name__}: {exc}"[:500]
+        if self._private_key is not None and self._private_key.reveal()[2:].lower() in text.lower():
+            return f"signing failed: {type(exc).__name__} (message withheld: it contained the key)"
+        return text
+
+
+class SigningFailed(ValueError):
+    """The signer refused a transaction.  Carries text only, never a frame
+    of the signer's, whose locals hold the key."""
+
+
+_TRANSACTION_INTS = (
+    "chainId", "nonce", "gas", "value", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas",
+)
+_TRANSACTION_FIELDS = frozenset(_TRANSACTION_INTS + ("to", "data", "type", "accessList"))
+
+
+def check_transaction(transaction: dict) -> None:
+    """Refuse, before the signer sees it, a transaction it would choke on.
+
+    Everything ``eth_account`` rejects with an exception is rejected here
+    first -- an unknown field, a negative or non-integer quantity, a
+    malformed or wrongly checksummed address, calldata that is not hex --
+    so that the signer's own frames, which hold the key, are not where the
+    error is raised.
+    """
+    if not isinstance(transaction, dict):
+        raise ValueError("a transaction to sign must be a dict")
+    for name in ("chainId", "nonce", "gas", "to", "value"):
+        if name not in transaction:
+            raise ValueError(f"refusing to sign without {name}")
+    unknown = sorted(set(transaction) - _TRANSACTION_FIELDS)
+    if unknown:
+        raise ValueError(f"refusing to sign unknown field(s): {', '.join(unknown)}")
+    for name in _TRANSACTION_INTS:
+        if name in transaction:
+            value = transaction[name]
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer, got {value!r}")
+    if transaction["chainId"] <= 0:
+        raise ValueError("chainId must be positive: a transaction without one replays on every chain")
+    kind = transaction.get("type")
+    if kind is not None and kind not in (0, 1, 2, "0x0", "0x1", "0x2"):
+        raise ValueError(f"unsupported transaction type {kind!r}")
+    to = transaction["to"]
+    if not isinstance(to, str) or not _HEX_ADDRESS.match(to):
+        raise ValueError(f"'to' is not a 20-byte hex address: {to!r}")
+    hex_part = to[2:]
+    if hex_part != hex_part.lower() and hex_part != hex_part.upper():
+        from eth_utils import to_checksum_address
+
+        if to_checksum_address(to) != to:
+            raise ValueError(f"'to' {to} fails its checksum: a mistyped address, refused")
+    data = transaction.get("data", "0x")
+    if not isinstance(data, str) or not re.fullmatch(r"0x(?:[0-9a-fA-F]{2})*", data):
+        raise ValueError("data must be 0x-prefixed hex of whole bytes")
+
+
+def _variable(name: str, environ: dict | None) -> str:
+    """One variable, stripped.  A frame of its own: the environment -- which
+    holds the key -- is never bound to a name where a traceback could
+    capture it, and this returns before anything can raise."""
+    return ((environ if environ is not None else os.environ).get(name) or "").strip()
 
 
 def load(environ: dict | None = None) -> Wallet | None:
@@ -112,23 +196,24 @@ def load(environ: dict | None = None) -> Wallet | None:
     Absence is not an error.  Shadow mode and the simulator run on public
     data, and keeping the unarmed path genuinely key-free means a bug in
     the armed path cannot reach a key that was never loaded.
+
+    The key is a ``Secret`` from the moment it is read, and is revealed
+    only inside the calls that need it: a traceback that captures locals
+    finds ``<redacted>`` here, where it used to find the key twice.
     """
-    env = environ if environ is not None else os.environ
-    key = (env.get(PRIVATE_KEY) or "").strip()
+    key = Secret(_variable(PRIVATE_KEY, environ))
     if key:
-        if not _HEX_KEY.match(key):
+        if not _HEX_KEY.match(key.reveal()):
             raise MalformedKey(
                 f"{PRIVATE_KEY} must be 32 bytes of hex (64 characters, "
                 "optionally 0x-prefixed); the value is not being echoed"
             )
-        normalised = key if key.startswith("0x") else "0x" + key
+        if not key.reveal().startswith("0x"):
+            key = Secret("0x" + key.reveal())
         Account = _require_eth_account()
-        return Wallet(
-            address=Account.from_key(normalised).address,
-            _private_key=normalised,
-        )
+        return Wallet(address=Account.from_key(key.reveal()).address, _private_key=key)
 
-    watch = (env.get(ADDRESS) or "").strip()
+    watch = _variable(ADDRESS, environ)
     if watch:
         if not _HEX_ADDRESS.match(watch):
             raise MalformedKey(f"{ADDRESS} must be a 20-byte hex address")

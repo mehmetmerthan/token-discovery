@@ -1,0 +1,565 @@
+"""One cycle, one route, both directions considered -- and, as built, sends nothing.
+
+Every trader here is constructed with ``armed=False`` as a literal: the
+swap's, the hedge's and the rails'.  There is no flag, environment variable
+or config key that arms anything, and adding one is a decision for a session
+the operator has authorised in writing (``docs/live-runbook.md`` describes
+what it would take).  Unarmed, the script runs the whole live path end to
+end as a dry run and prints exactly what it would have sent.
+
+What one run does, in order:
+
+1. **Market, fresh.**  KuCoin's level-2 book and ticker (the market's own fee
+   class), the pool's price from the chain, and the pool's quoter asked for
+   the exact amount in *both* directions: spending the notional in the quote
+   token, and selling the notional's worth of the token on the exchange's
+   size step.
+2. **Decision.**  The simulator's own taker condition on that snapshot
+   (``arbsim.live.once.taker_condition``), then the executable check: the
+   quoted swap against the book walked only as far as the hedge's limit, at
+   the class fee and the route's gas.  Both must agree to trade.  With
+   ``--rehearse-direction`` a refused cycle is still carried through, dry,
+   so the path can be inspected when the market offers nothing; that path
+   refuses outright if any trader were ever armed.
+3. **Sizing** in each venue's integers: raw units at the token's on-chain
+   decimals, the hedge on KuCoin's increments.
+4. **Preflight**, read-only: the wallet's token and gas balances (a swap and
+   an approval at twice today's gas price), the allowance, and KuCoin's key,
+   account type, balances and clock through the trader's ``preflight``.
+5. **Confirmation**, typed at a terminal: nothing reaches the step that
+   would send unless the operator types the phrase shown.
+6. **The cycle**, through ``CycleRunner``: swap first, hedge second, booked
+   at what the venues report (``note_settled``).  Unarmed it stops at the
+   swap's broadcast; the dry run then also builds the swap behind an unsent
+   approval (with the allowance granted by state override) and the hedge
+   (``place_limit_ioc`` in its dry mode), and prints both.
+7. **Reconciliation** of both venues' balances against what the cycle says
+   happened, and one JSON line appended to ``<live-dir>/live_once.jsonl``.
+
+Without ``ARBSIM_EVM_PRIVATE_KEY`` the swap is built for the public Hardhat
+account #0 with its balances written in by state override ("simulated
+funds").  Without KuCoin credentials the exchange preflight is skipped and
+the hedge is built with a placeholder key that nothing ever transmits.
+
+    python -m scripts.live_once --token POP --pool 0xE5ce5bc4785CD2a246151364f5A190ceE3FDb142 --notional 50
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+import time
+from dataclasses import asdict, replace
+from decimal import Decimal
+from pathlib import Path
+from typing import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import aiohttp
+
+from arbsim.config import Config
+from arbsim.core.models import Strategy
+from arbsim.discovery.discover import DiscoveryPipeline
+from arbsim.exchanges.dexscreener import DexScreenerClient
+from arbsim.exchanges.evm_rpc import PUBLIC_ENDPOINTS, RpcError, decode_address
+from arbsim.exchanges.http import DiskCache, HttpClient
+from arbsim.exchanges.kucoin import KuCoinClient, fees_from_ticker
+from arbsim.live import wallet as wallet_module
+from arbsim.live.credentials import KuCoinCredentials, MissingCredentials, load_kucoin
+from arbsim.live.cycle import NATIVE_SYMBOL, CycleRunner, Direction
+from arbsim.live.dex_quote import quote_exact_in
+from arbsim.live.evm_trade import EvmTrader, LiveRpc, SwapPlan, UnsafePlan, current_fees
+from arbsim.live.kucoin_trade import (
+    KuCoinTrader,
+    OrderRejected,
+    OrderUncertain,
+    format_decimal,
+    new_client_oid,
+)
+from arbsim.live.once import (
+    append_record,
+    cex_needs,
+    confirmation_phrase,
+    confirmed,
+    cycle_prices,
+    decide,
+    evm_problems,
+    executable,
+    expected_after,
+    gas_budget_wei,
+    kucoin_currencies,
+    min_out_raw,
+    quote_raw_for_usd,
+    raw_from_units,
+    sale_size,
+    staleness,
+    taker_condition,
+    units_from_raw,
+)
+from arbsim.live.override import (
+    OverrideRpc,
+    allowance_override,
+    balance_override,
+    find_allowance_slot,
+    find_balance_slot,
+    merge,
+    native_override,
+)
+from arbsim.live.safety import SafetyRails, reconcile
+
+logger = logging.getLogger("live_once")
+
+LOG_NAME = "live_once.jsonl"
+
+REHEARSAL_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+REHEARSAL_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+"""Hardhat's published account #0, for a dry run with no key in the
+environment: it holds nothing and signs nothing anyone would broadcast."""
+
+PLACEHOLDER_CREDENTIALS = KuCoinCredentials(
+    key="dry-run-no-key", secret="dry-run-no-secret", passphrase="dry-run-no-passphrase"
+)
+"""Signs the hedge a dry run prints when no KuCoin key is set.  An unarmed
+trader transmits only GETs, and the dry run makes none with these."""
+
+SIMULATED_GAS_MONEY = 10
+
+
+def ask_at_terminal(phrase: str) -> str | None:
+    """The operator's typed answer, or ``None`` when nobody is at a terminal.
+
+    Piped input is not a person: a confirmation that a script can feed is a
+    flag with extra steps.
+    """
+    if not sys.stdin.isatty():
+        print("  refused: the confirmation must be typed at a terminal, not piped")
+        return None
+    try:
+        return input(f'\n  Type "{phrase}" to let this cycle reach the step that would send: ')
+    except EOFError:
+        return None
+
+
+def _units(value: Decimal) -> str:
+    return format_decimal(value)
+
+
+def _dollars(value: float | None) -> str:
+    return "n/a" if value is None else f"${value:,.2f}"
+
+
+async def _wallet_balances(trader: EvmTrader, rpc, chain: str, tokens: dict[str, str], native: str,
+                           decimals: dict[str, int]) -> dict[str, Decimal]:
+    held: dict[str, Decimal] = {}
+    for symbol, address in tokens.items():
+        held[f"wallet {symbol}"] = units_from_raw(await trader.balance(chain, address), decimals[symbol])
+    held[f"wallet {native}"] = units_from_raw(await rpc.native_balance(chain, trader.wallet.address), 18)
+    return held
+
+
+async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="live_once",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--token", type=str, required=True)
+    parser.add_argument("--pool", type=str, default="", help="trade this pool rather than the deepest")
+    parser.add_argument("--notional", type=float, default=50.0)
+    parser.add_argument("--slippage-bps", type=int, default=50)
+    parser.add_argument("--margin-bps", type=float, default=25.0,
+                        help="how far past the decided price the hedge may fill")
+    parser.add_argument("--live-dir", type=str, default="runs/live",
+                        help="the rails' books, audit log and KILL file, and the live log")
+    parser.add_argument("--rehearse-direction", choices=(Direction.BUY_DEX_SELL_CEX, Direction.BUY_CEX_SELL_DEX),
+                        default="", help="dry run only: carry a refused cycle through in this direction")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.ERROR, format="%(asctime)s %(message)s")
+    ask = ask or ask_at_terminal
+
+    live_dir = Path(args.live_dir)
+    rails = SafetyRails(live_dir, armed=False)
+    record: dict = {"t": round(time.time(), 3), "token": args.token.upper(), "notional_usd": args.notional,
+                    "armed": False}
+    log_path = live_dir / LOG_NAME
+
+    def finish(status: int, **fields) -> int:
+        record.update(fields)
+        record["status"] = status
+        append_record(log_path, record)
+        print(f"\n  one line appended to {log_path}")
+        return status
+
+    halted, why = rails.is_halted()
+    if halted:
+        print(f"  the rails are halted: {why}\n  resolve it first: python -m scripts.live_status --live-dir {live_dir}")
+        return finish(1, stopped="halted", halted=why)
+    if not 0 < args.notional <= rails.max_trade_usd:
+        print(f"  ${args.notional:,.2f} is outside the rails' per-trade cap of ${rails.max_trade_usd:,.2f}")
+        return finish(1, stopped="notional above the cap")
+
+    try:
+        loaded = wallet_module.load()
+    except wallet_module.MalformedKey as exc:
+        print(f"  {exc}")
+        return 1
+    if loaded is not None and not loaded.can_sign:
+        print("  ARBSIM_EVM_ADDRESS is set without ARBSIM_EVM_PRIVATE_KEY: this wallet can be "
+              "watched (live_status) but not traded. Unset it for a simulated-funds dry run.")
+        return 1
+    simulated = loaded is None
+    wallet = loaded or wallet_module.Wallet(address=REHEARSAL_ADDRESS, _private_key=REHEARSAL_KEY)
+    try:
+        credentials = load_kucoin()
+    except MissingCredentials as exc:
+        print(f"  {exc}")
+        return 1
+    record["funds"] = "simulated by state override" if simulated else "the wallet's own"
+    record["kucoin_key"] = credentials is not None
+
+    config = Config()
+    config.filters.allowed_chains = tuple(PUBLIC_ENDPOINTS)
+    cache = DiskCache(config.runtime.cache_dir, config.runtime.cache_ttl_seconds)
+
+    async with HttpClient(
+        rate_per_second=config.runtime.kucoin_rate_limit_per_second, cache=cache
+    ) as kucoin_http, HttpClient(
+        rate_per_second=config.runtime.dexscreener_rate_limit_per_second
+    ) as dex_http, LiveRpc(timeout_seconds=config.rpc.timeout_seconds) as rpc, aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=15.0)
+    ) as session:
+        kucoin = KuCoinClient(kucoin_http)
+        discovery = await DiscoveryPipeline(
+            kucoin,
+            DexScreenerClient(dex_http, config.fees.dex_fee_overrides, config.filters.concentration_factor),
+            config,
+        ).run()
+        candidates = [r for r in discovery.routes if r.token_symbol == args.token.upper()
+                      and r.strategy is Strategy.TWO_POINT]
+        if args.pool:
+            candidates = [r for r in candidates if r.pool.pair_address.lower() == args.pool.lower()]
+        if not candidates:
+            print(f"  no two-point route for {args.token.upper()}{' on that pool' if args.pool else ''} today")
+            return finish(1, stopped="no route")
+        route = max(candidates, key=lambda r: r.pool.liquidity_usd)
+        pool = route.pool
+        chain, dex, symbol = pool.chain_id, pool.dex_id, route.cex_symbol
+        base, quote = pool.base_address, pool.quote_address
+        base_symbol, quote_symbol = symbol.split("-")
+        native = NATIVE_SYMBOL.get(chain.lower(), "")
+        record.update(route=route.route_id, chain=chain, pool=pool.pair_address, symbol=symbol)
+
+        print("=" * 92)
+        print(f"LIVE ONCE -- {route.token_symbol} on {chain}/{dex} against KuCoin {symbol}")
+        print("=" * 92)
+        print(f"  pool      {pool.pair_address}")
+        print(f"  wallet    {wallet.address} ({record['funds']})")
+        print(f"  kucoin    {'key from the environment' if credentials else 'no key: preflight skipped, hedge built with a placeholder'}")
+        print("  armed     NO -- every trader is built unarmed; nothing below can be sent\n")
+
+        # -- 1. the market, fresh ---------------------------------------------
+        identity = await rpc.identity(chain, pool.pair_address)
+        tickers = await kucoin.fetch_tickers()
+        book = await kucoin.fetch_orderbook(symbol, 100)
+        reading = await rpc.read_price(chain, pool.pair_address, base, quote)
+        if identity is None or book is None or reading is None or not native:
+            print("  the pool, the book or the chain could not be read")
+            return finish(1, stopped="market unreadable")
+        route.adopt_cex_fees(fees_from_ticker(tickers.get(symbol) or {}), None)
+        snapshot = route.pool.repriced(
+            price_native=reading.price_native, reserve_base=reading.reserve_base,
+            reserve_quote=reading.reserve_quote, observed_at=reading.observed_at,
+            fee_bps=identity.fee_bps,
+        )
+        priced = replace(route, pool=snapshot)
+        condition = taker_condition(priced, snapshot.to_pool(), book, config, args.notional, now=time.time())
+        native_row = tickers.get(f"{native}-USDT") or {}
+        try:
+            native_usd = 0.5 * (float(native_row.get("buy")) + float(native_row.get("sell")))
+        except (TypeError, ValueError):
+            native_usd = 0.0
+        coefficient = (tickers.get(symbol) or {}).get("takerCoefficient")
+        print(f"  book      bid {book.best_bid:.8g} / ask {book.best_ask:.8g} (sequence {book.sequence})")
+        print(f"  pool      {condition.reference:.8g} USDT per {base_symbol}, fee {snapshot.fee * 1e4:.2f} bps")
+        print(f"  fee       taker {condition.taker_fee * 1e4:.1f} bps (class coefficient {coefficient}, KCS "
+              f"discount {'on' if config.fees.holds_kcs else 'off'})")
+        print(f"  gas       ${route.gas_usd:.4f} a swap (the simulator's table); {native} ${native_usd:,.2f}")
+
+        cex = KuCoinTrader(session, credentials or PLACEHOLDER_CREDENTIALS, armed=False, rails=rails)
+        try:
+            rules = await cex.symbol_rules(symbol)
+        except (OrderRejected, OrderUncertain) as exc:
+            print(f"  {symbol}'s rules could not be read: {exc}")
+            return finish(1, stopped="rules unreadable")
+        view = rpc
+        pricing = EvmTrader(rpc=rpc, wallet=wallet, armed=False)
+        base_decimals = await pricing.decimals(chain, base)
+        quote_decimals = await pricing.decimals(chain, quote)
+        runner_limits = CycleRunner(trader=pricing, cex=cex, cex_margin_bps=args.margin_bps)
+        sell_limit = rules.round_price(runner_limits.hedge_limit(book.best_bid, "sell"), "sell")
+        buy_limit = rules.round_price(runner_limits.hedge_limit(book.best_ask, "buy"), "buy")
+
+        # Both directions, from the pool's own quoter, at the exact amounts.
+        buy_in_raw = quote_raw_for_usd(args.notional, 1.0, quote_decimals)
+        reference = condition.reference or snapshot.price_usd
+        size = sale_size(args.notional, reference, rules)
+        sell_in_raw = raw_from_units(size, base_decimals)
+        quotes = {}
+        for direction, token_in, token_out, amount, d_in, d_out in (
+            (Direction.BUY_DEX_SELL_CEX, quote, base, buy_in_raw, quote_decimals, base_decimals),
+            (Direction.BUY_CEX_SELL_DEX, base, quote, sell_in_raw, base_decimals, quote_decimals),
+        ):
+            quotes[direction] = await quote_exact_in(
+                rpc, chain, dex, token_in, token_out, amount, d_in, d_out, 0.0,
+                kind=identity.kind, fee_bps=identity.fee_bps, stable=identity.stable, factory=identity.factory,
+            ) if amount > 0 else None
+        executables = {}
+        if quotes[Direction.BUY_DEX_SELL_CEX] is not None:
+            executables[Direction.BUY_DEX_SELL_CEX] = executable(
+                Direction.BUY_DEX_SELL_CEX,
+                dex_quote=units_from_raw(buy_in_raw, quote_decimals),
+                dex_base=units_from_raw(quotes[Direction.BUY_DEX_SELL_CEX].amount_out_raw, base_decimals),
+                rules=rules, book=book, limit=sell_limit, taker_fee=condition.taker_fee, gas_usd=route.gas_usd,
+            )
+        if quotes[Direction.BUY_CEX_SELL_DEX] is not None:
+            executables[Direction.BUY_CEX_SELL_DEX] = executable(
+                Direction.BUY_CEX_SELL_DEX,
+                dex_quote=units_from_raw(quotes[Direction.BUY_CEX_SELL_DEX].amount_out_raw, quote_decimals),
+                dex_base=size,
+                rules=rules, book=book, limit=buy_limit, taker_fee=condition.taker_fee, gas_usd=route.gas_usd,
+            )
+        decision = decide(condition, executables, config.capital.min_profit_usd)
+        decided_at = time.time()
+        print("\n  both directions at the pool's quote and the book inside the hedge limit:")
+        for direction, priced_leg in executables.items():
+            print(f"    {direction:<17} swap {_units(priced_leg.dex_quote)} {quote_symbol} <-> "
+                  f"{_units(priced_leg.dex_base)} {base_symbol}; hedge {_units(priced_leg.size)} at limit "
+                  f"{_units(priced_leg.limit)}; P&L {_dollars(priced_leg.pnl_usd)}"
+                  + (f"  [{priced_leg.problem}]" if priced_leg.problem else ""))
+        print(f"\n  taker condition: {condition.direction or 'not met'}; spread needed {condition.spread_bps:.1f} bps "
+              f"(break-even {condition.breakeven_bps:.1f}), our bid {condition.our_bid:.8g} / ask {condition.our_ask:.8g}")
+        print(f"  DECISION: {'TRADE' if decision.trade else 'NO TRADE'} -- {decision.reason}")
+        record.update(
+            market={"best_bid": book.best_bid, "best_ask": book.best_ask, "sequence": book.sequence,
+                    "reference": condition.reference, "taker_coefficient": coefficient,
+                    "native_usd": native_usd},
+            condition=asdict(condition),
+            executables={d: e.as_dict() for d, e in executables.items()},
+            decision=asdict(decision),
+        )
+
+        direction = decision.direction if decision.trade else args.rehearse_direction
+        if not direction:
+            return finish(0, stopped="no trade")
+        forced = not decision.trade
+        if forced:
+            if pricing.armed or cex.armed or rails.armed:
+                # A cycle the decision refused is carried through only as a
+                # dry run, whoever later adds arming to this file.
+                print("  refused: a direction the decision rejected is rehearsed only unarmed")
+                return finish(1, stopped="forced direction while armed")
+            print(f"\n  REHEARSAL ONLY: carrying the refused cycle through as {direction}, unarmed")
+        record["forced_direction"] = forced
+        priced_leg = executables.get(direction)
+        swap_quote = quotes.get(direction)
+        if priced_leg is None or swap_quote is None:
+            print("  no executable quote in that direction")
+            return finish(1, stopped="no quote")
+
+        # -- 3. sizing: the plan, in each venue's integers ----------------------
+        buys = direction == Direction.BUY_DEX_SELL_CEX
+        token_in, token_out = (quote, base) if buys else (base, quote)
+        amount_in_raw = buy_in_raw if buys else sell_in_raw
+        # The router is verified against the factory that made the pool; a
+        # pool whose factory cannot be read gives it nothing to be checked on.
+        try:
+            pool_factory = decode_address(await rpc.call(chain, pool.pair_address, "0xc45a0155"))
+        except (RpcError, ValueError) as exc:
+            problem = f"the pool's factory() could not be read, so its router cannot be verified: {exc}"
+            print(f"  plan refused: {problem}")
+            return finish(1, stopped="plan refused", problem=problem)
+        try:
+            plan = SwapPlan(
+                chain=chain, dex=dex, kind=identity.kind, token_in=token_in, token_out=token_out,
+                amount_in_raw=amount_in_raw, min_out_raw=min_out_raw(swap_quote.amount_out_raw, args.slippage_bps),
+                quoted_out_raw=swap_quote.amount_out_raw, recipient=wallet.address,
+                fee_bps=identity.fee_bps, stable=identity.stable, pool_factory=pool_factory or identity.factory,
+                quote_token=quote, quote_usd=1.0,
+            )
+            router = await pricing.verified_router(plan)
+        except UnsafePlan as exc:
+            print(f"  plan refused: {exc}")
+            return finish(1, stopped="plan refused", problem=str(exc))
+        hedge_side = "sell" if buys else "buy"
+        cex_price = book.best_bid if buys else book.best_ask
+
+        # -- 4. preflight, read-only ------------------------------------------
+        fees_now = await current_fees(rpc, chain)
+        price_wei = int(fees_now.get("maxFeePerGas", fees_now.get("gasPrice", 0)))
+        allowance_slot = None
+        if simulated:
+            balance_slot = await find_balance_slot(rpc, chain, token_in, wallet.address)
+            allowance_slot = await find_allowance_slot(rpc, chain, token_in, wallet.address, router)
+            if balance_slot is None or allowance_slot is None:
+                print("  the token's storage could not be found by probing; simulated funds are impossible")
+                return finish(1, stopped="no storage slots")
+            funds = merge(
+                balance_override(token_in, wallet.address, amount_in_raw, balance_slot),
+                native_override(wallet.address, gas_budget_wei(price_wei, True) * SIMULATED_GAS_MONEY),
+                allowance_override(token_in, wallet.address, router, 0, allowance_slot),
+            )
+            view = OverrideRpc(rpc, funds)
+        trader = EvmTrader(rpc=view, wallet=wallet, rails=rails, armed=False)
+        allowance = await trader.allowance(chain, token_in, router)
+        held_in = await trader.balance(chain, token_in)
+        held_native = await view.native_balance(chain, wallet.address)
+        decimals_in = quote_decimals if buys else base_decimals
+        needed_native = gas_budget_wei(price_wei, allowance < amount_in_raw)
+        problems = evm_problems(
+            token_symbol=quote_symbol if buys else base_symbol, held_raw=held_in, needed_raw=amount_in_raw,
+            token_decimals=decimals_in, native_symbol=native, held_native_wei=held_native,
+            needed_native_wei=needed_native,
+        )
+        needs = cex_needs(direction, rules, priced_leg.size, priced_leg.limit, condition.taker_fee)
+        kucoin_before: dict[str, Decimal] = {}
+        if credentials is not None:
+            report = await cex.preflight([symbol], needs)
+            problems.extend(report.problems)
+            kucoin_before = {f"kucoin {c}": report.balances.get(c, Decimal(0))
+                             for c in kucoin_currencies(base_symbol, quote_symbol)}
+        print("\n  preflight:")
+        print(f"    wallet    {_units(units_from_raw(held_in, decimals_in))} {quote_symbol if buys else base_symbol} "
+              f"(spends {_units(units_from_raw(amount_in_raw, decimals_in))}); "
+              f"{_units(units_from_raw(held_native, 18))} {native} (budget {_units(units_from_raw(needed_native, 18))})"
+              + ("  [simulated]" if simulated else ""))
+        print(f"    allowance {allowance} raw to {router} ({'enough' if allowance >= amount_in_raw else 'an approval is needed'})")
+        if credentials is not None:
+            print(f"    kucoin    {', '.join(f'{k.split()[1]} {_units(v)}' for k, v in kucoin_before.items())}; "
+                  f"the hedge needs {', '.join(f'{c} {_units(v)}' for c, v in needs.items())}")
+        else:
+            print(f"    kucoin    not checked (no key); the hedge would need {', '.join(f'{c} {_units(v)}' for c, v in needs.items())}")
+        record["preflight"] = {"problems": problems, "needs": {c: str(v) for c, v in needs.items()},
+                               "allowance_raw": str(allowance), "held_in_raw": str(held_in),
+                               "held_native_wei": str(held_native)}
+        if problems:
+            print("  PREFLIGHT FAILED:")
+            for problem in problems:
+                print(f"    - {problem}")
+            return finish(1, stopped="preflight")
+        tokens = {base_symbol: base, quote_symbol: quote}
+        decimals = {base_symbol: base_decimals, quote_symbol: quote_decimals}
+        before = await _wallet_balances(trader, view, chain, tokens, native, decimals)
+        before.update(kucoin_before)
+
+        # -- 5. what would be sent, and the operator's word -------------------
+        print("\n  the cycle:")
+        print(f"    swap   {_units(units_from_raw(amount_in_raw, decimals_in))} "
+              f"{quote_symbol if buys else base_symbol} -> at least "
+              f"{_units(units_from_raw(plan.min_out_raw, base_decimals if buys else quote_decimals))} "
+              f"{base_symbol if buys else quote_symbol} via {router}, deadline {plan.deadline}")
+        print(f"    hedge  {hedge_side} {_units(priced_leg.size)} {base_symbol} on {symbol}, IOC limit "
+              f"{_units(priced_leg.limit)} (decided at {cex_price:.8g}, margin {args.margin_bps:.0f} bps)")
+        print(f"    caps   ${rails.max_trade_usd:,.2f} a trade, ${rails.max_daily_notional_usd:,.2f} a day, "
+              f"{rails.max_open_positions} open, ${rails.max_daily_loss_usd:,.2f} daily loss")
+        print(f"    decided P&L {_dollars(priced_leg.pnl_usd)}")
+        phrase = confirmation_phrase(route.token_symbol, args.notional)
+        if not confirmed(phrase, ask(phrase)):
+            print("  not confirmed; nothing was run")
+            return finish(1, stopped="not confirmed")
+        record["confirmed"] = True
+        too_old = staleness(decided_at, time.time())
+        if too_old:
+            print(f"  {too_old}")
+            return finish(1, stopped="decision too old", problem=too_old)
+
+        # -- 6. the cycle -------------------------------------------------------
+        runner = CycleRunner(trader=trader, cex=cex, rails=rails, cex_margin_bps=args.margin_bps)
+        outcome = await runner.run(
+            plan, symbol, direction, cex_price=cex_price,
+            prices_usd=cycle_prices(tickers, native, quote_symbol), notional_usd=args.notional,
+        )
+        rehearsed = list(outcome.dex.rehearsed) if outcome.dex is not None else []
+        if not trader.armed and rehearsed and rehearsed[-1]["label"] == "approve":
+            # The swap waits behind an approval that was not sent. Build it
+            # too, with the allowance granted by state override, so the dry
+            # run shows both transactions.
+            slot = allowance_slot or await find_allowance_slot(rpc, chain, token_in, wallet.address, router)
+            if slot is not None:
+                granted = OverrideRpc(rpc, merge(getattr(view, "overrides", {}),
+                                                 allowance_override(token_in, wallet.address, router,
+                                                                    amount_in_raw, slot)))
+                behind = EvmTrader(rpc=granted, wallet=wallet, rails=rails, armed=False)
+                swap_result = await behind.execute(plan, args.notional)
+                rehearsed.extend(swap_result.rehearsed)
+                if not swap_result.rehearsed:
+                    print(f"  the swap behind the approval was not built: {swap_result.reason}")
+        hedge_preview: dict = {}
+        if not cex.armed and outcome.dex is not None and not outcome.dex.sent:
+            try:
+                order = await cex.place_limit_ioc(symbol, hedge_side, priced_leg.size, priced_leg.limit,
+                                                  client_id=new_client_oid())
+                hedge_preview = {"dry": order.dry, "method": order.request.method,
+                                 "endpoint": order.request.endpoint, "body": order.request.body}
+            except OrderRejected as exc:
+                hedge_preview = {"refused": str(exc)}
+        print(f"\n  outcome: {outcome.reason or ('complete' if outcome.complete else 'see the record')}")
+        print("  built, estimated and signed, NOT sent:")
+        if len({built["nonce"] for built in rehearsed}) < len(rehearsed):
+            print("    (both are built at the next free nonce; sent, the swap would take the one after "
+                  "the approval's)")
+        for built in rehearsed:
+            fee = int(built.get("maxFeePerGas", built.get("gasPrice", 0)))
+            print(f"    {built['label']:<8} from {built['from']} to {built['to']} nonce {built['nonce']} "
+                  f"chain {built['chainId']}")
+            print(f"             gas estimate {built['gas_estimate']:,} (limit {built['gas']:,}), max fee "
+                  f"{fee / 1e9:.4f} gwei, hash {built['tx_hash']}")
+            print(f"             data {built['data'][:74]}... ({len(built['data']) // 2 - 1:,} bytes)")
+        if hedge_preview:
+            print("  the hedge, built and NOT sent:")
+            for key, value in hedge_preview.items():
+                print(f"    {key:<8} {value}")
+
+        # -- 7. P&L, reconciliation, the record ---------------------------------
+        after = await _wallet_balances(trader, view, chain, tokens, native, decimals)
+        if credentials is not None:
+            try:
+                balances = await cex.balances()
+                after.update({f"kucoin {c}": balances.get(c, Decimal(0))
+                              for c in kucoin_currencies(base_symbol, quote_symbol)})
+            except (OrderRejected, OrderUncertain) as exc:
+                print(f"  KuCoin balances unreadable after the cycle: {exc}")
+        expected, unknown = expected_after(
+            before, outcome, amount_in_raw=amount_in_raw, buys_base=buys, base_symbol=base_symbol,
+            quote_symbol=quote_symbol, native_symbol=native, base_decimals=base_decimals,
+            quote_decimals=quote_decimals,
+        )
+        differences = [unknown] if unknown else reconcile(
+            {k: float(v) for k, v in expected.items()}, {k: float(v) for k, v in after.items()}
+        )
+        sent = bool(outcome.dex and outcome.dex.sent)
+        if differences and sent:
+            rails.halt("reconciliation after the cycle: " + "; ".join(differences))
+        print(f"\n  realised P&L: {'$%.2f' % outcome.pnl_usd if outcome.pnl_usd is not None else 'none -- nothing was sent'}"
+              + (" (booked with note_settled)" if outcome.complete else ""))
+        print(f"  reconcile:    {'; '.join(differences) if differences else 'both venues agree with the books'}")
+        if outcome.exposed:
+            print(f"  EXPOSED: {outcome.exposure_note}\n  next: python -m scripts.live_status --live-dir {live_dir}")
+        return finish(
+            1 if outcome.exposed else 0,
+            plan={"router": router, "token_in": token_in, "token_out": token_out,
+                  "amount_in_raw": str(amount_in_raw), "min_out_raw": str(plan.min_out_raw),
+                  "quoted_out_raw": str(plan.quoted_out_raw), "deadline": plan.deadline,
+                  "hedge_side": hedge_side, "hedge_size": str(priced_leg.size),
+                  "hedge_limit": str(priced_leg.limit), "cex_price": cex_price},
+            outcome=outcome.as_dict(), rehearsed=rehearsed, hedge_preview=hedge_preview,
+            balances_before={k: str(v) for k, v in before.items()},
+            balances_after={k: str(v) for k, v in after.items()},
+            reconcile=differences, pnl_usd=outcome.pnl_usd,
+        )
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

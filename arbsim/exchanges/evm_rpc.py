@@ -535,17 +535,27 @@ class EvmRpcClient:
         """
         return int(str(await self._result(chain, "eth_chainId", [])), 16)
 
-    async def nonce(self, chain: str, address: str) -> int:
+    async def nonce(self, chain: str, address: str, block_tag: str = "pending") -> int:
         """Next usable nonce, counting transactions still in the mempool.
 
         ``pending`` rather than ``latest``: a nonce that ignores our own
         unmined transaction collides with it, and the collision replaces
-        one trade with another rather than failing safely.
+        one trade with another rather than failing safely.  ``latest``
+        counts only what is mined, which is what a cancel needs to know.
         """
         return int(
-            str(await self._result(chain, "eth_getTransactionCount", [address, "pending"])),
+            str(await self._result(chain, "eth_getTransactionCount", [address, block_tag])),
             16,
         )
+
+    async def native_balance(self, chain: str, address: str, block_tag: str = "latest") -> int:
+        """The chain's own currency held by ``address``, in wei.
+
+        What pays for gas.  A wallet holding the token but none of this
+        cannot send the approval, let alone the swap, and finding that out
+        from a refused broadcast is finding it out after the decision.
+        """
+        return int(str(await self._result(chain, "eth_getBalance", [address, block_tag])), 16)
 
     async def gas_price(self, chain: str) -> int:
         """Legacy gas price in wei."""
