@@ -26,6 +26,8 @@ from arbsim.live.cycle import CycleRunner, Direction
 from arbsim.live.evm_trade import SwapPlan, SwapResult, UnsafePlan
 from arbsim.live.kucoin_trade import KuCoinTrader
 
+from .live_fakes import OpenRails
+
 CREDS = KuCoinCredentials(key="apikey", secret="apisecret", passphrase="passphrase")
 USDT = "0x55d398326f99059ff775485246999027b3197955"
 POP = "0x2222222222222222222222222222222222222222"
@@ -108,28 +110,6 @@ class Book:
         raise AssertionError(f"unexpected {method} {endpoint}")
 
 
-class FakeRails:
-    def __init__(self):
-        self.halted = ""
-        self.events: list[tuple[str, dict]] = []
-        self.settled: list[float] = []
-
-    def is_halted(self):
-        return (bool(self.halted), self.halted)
-
-    def record(self, event, payload):
-        self.events.append((event, payload))
-
-    def halt(self, reason):
-        self.halted = reason
-
-    def note_settled(self, pnl):
-        self.settled.append(pnl)
-
-    def note_pnl(self, pnl):
-        self.settled.append(pnl)
-
-
 class SettledSwap:
     def __init__(self, out_raw=1000 * 10**18):
         self.out_raw = out_raw
@@ -157,9 +137,9 @@ def _plan(direction=Direction.BUY_DEX_SELL_CEX) -> SwapPlan:
 
 
 async def _cycle(book, direction=Direction.BUY_DEX_SELL_CEX, price=0.0512, **runner_kw):
-    rails = FakeRails()
+    rails = OpenRails()
     runner = CycleRunner(
-        trader=SettledSwap(), cex=KuCoinTrader(book, CREDS, armed=True), rails=rails,
+        trader=SettledSwap(), cex=KuCoinTrader(book, CREDS, armed=True, rails=rails), rails=rails,
         **runner_kw,
     )
     outcome = await runner.run(
@@ -259,9 +239,9 @@ class TestFillsAreReadBackNotAssumed:
             def __init__(self):
                 super().__init__(out_raw=1000_600_000_000_000_000_000)
 
-        rails = FakeRails()
+        rails = OpenRails()
         runner = CycleRunner(
-            trader=OddSwap(), cex=KuCoinTrader(Book(), CREDS, armed=True), rails=rails,
+            trader=OddSwap(), cex=KuCoinTrader(Book(), CREDS, armed=True, rails=rails), rails=rails,
         )
         outcome = await runner.run(
             _plan(), "POP-USDT", Direction.BUY_DEX_SELL_CEX, cex_price=0.0512,

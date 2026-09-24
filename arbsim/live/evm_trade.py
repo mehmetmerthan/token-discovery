@@ -43,6 +43,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from ..core.keccak import selector
 from ..exchanges.evm_rpc import (
@@ -202,6 +203,15 @@ to be sandwiched.
 DEADLINE_SECONDS = 120
 """Short on purpose.  A long deadline lets a transaction sit in the
 mempool until the gap it was built for has gone, then execute anyway."""
+
+NOTIONAL_TOLERANCE = 0.05
+"""How far a caller's notional may sit from the one derived from the plan.
+
+The two are computed differently -- the caller's from its decision, ours
+from the plan's amounts and the pool's answer -- so a small difference is
+price movement.  Five percent is far wider than any gap this project has
+traded and far narrower than a decimals or price bug, which is off by
+factors of ten or more."""
 
 
 class NotArmed(RuntimeError):
@@ -496,6 +506,11 @@ class EvmTrader:
     _decimals: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if self.armed and self.rails is None:
+            raise UnsafePlan(
+                "an armed trader needs the safety rails: without them no cap, "
+                "kill switch or record stands between a bug and a broadcast"
+            )
         # From here on ``armed`` is fixed. It was a plain attribute that any
         # holder of the object could flip, including between the awaits
         # inside ``_send``; a decision made at construction should not be
@@ -633,8 +648,51 @@ class EvmTrader:
             return decode_amounts_out(raw, expected=2)[-1]
         return decode_uint(raw)
 
-    async def execute(self, plan: SwapPlan, notional_usd: float) -> SwapResult:
-        """Carry out a plan: verify, approve, simulate, sign, send, confirm."""
+    async def plan_notional_usd(self, plan: SwapPlan, simulated_out_raw: int) -> float:
+        """The swap's dollar size, from its own amounts and the pool's answer.
+
+        The quote side is priced in dollars by the plan: when the swap spends
+        the quote token its notional is the input, exactly; when it sells
+        for the quote token it is what the pool just said it would pay.
+        Neither is a figure the caller computed, which is the point -- the
+        caps used to bind on whatever number the caller passed in.
+        """
+        if not plan.quote_token or not plan.quote_usd > 0:
+            raise UnsafePlan(
+                "the plan does not say which side is the quote and what it is "
+                "worth, so the trade cannot be valued against the caps"
+            )
+        decimals = await self.decimals(plan.chain, plan.quote_token)
+        quote_raw = plan.amount_in_raw if plan.buys_base else simulated_out_raw
+        return float(Decimal(quote_raw).scaleb(-decimals)) * plan.quote_usd
+
+    @staticmethod
+    def _agrees_with_caller(derived: float, notional_usd: float | None) -> None:
+        """Refuse when the caller's notional and the plan's own disagree."""
+        if notional_usd is None:
+            return
+        scale = max(abs(derived), abs(notional_usd), 1e-9)
+        if abs(derived - notional_usd) / scale > NOTIONAL_TOLERANCE:
+            raise UnsafePlan(
+                f"the plan is worth ${derived:,.2f} at the pool's own price but "
+                f"the caller said ${notional_usd:,.2f}; one of them is wrong"
+            )
+
+    async def execute(
+        self, plan: SwapPlan, notional_usd: float | None = None
+    ) -> SwapResult:
+        """Carry out a plan: verify, approve, simulate, sign, send, confirm.
+
+        The caps bind on the notional derived from the plan itself.  A
+        caller's ``notional_usd``, when given, is a cross-check: if it
+        disagrees by more than ``NOTIONAL_TOLERANCE`` one of the two is
+        wrong, and the swap is refused rather than sent on either.
+        """
+        if not plan.quote_token or not plan.quote_usd > 0:
+            raise UnsafePlan(
+                "the plan does not say which side is the quote and what it is "
+                "worth, so the trade cannot be valued against the caps"
+            )
         router = await self.verified_router(plan)
 
         held = await self.balance(plan.chain, plan.token_in)
@@ -643,6 +701,15 @@ class EvmTrader:
                 f"holding {held} of {plan.token_in} but the plan spends "
                 f"{plan.amount_in_raw}"
             )
+
+        # The caps judge the swap before anything is spent on it. Its size
+        # is known before any approval -- the quote it spends, or the quote
+        # the plan was built on when it sells for it -- and an approval mined
+        # for a swap the caps then refuse is gas spent and an allowance left.
+        expected = await self.plan_notional_usd(plan, plan.quoted_out_raw)
+        self._agrees_with_caller(expected, notional_usd)
+        if self.rails is not None:
+            self.rails.check(max(expected, notional_usd or 0.0), kind=SWAP, rehearsal=True)
 
         approval = await self.ensure_approval(plan, router)
         # Gas an approval spent is part of this plan's cost however the swap
@@ -676,12 +743,15 @@ class EvmTrader:
                 extra_gas_wei=approval_gas,
             )
 
+        derived = await self.plan_notional_usd(plan, simulated)
+        self._agrees_with_caller(derived, notional_usd)
+
         result = await self._send(
             plan.chain,
             to=router,
             data=plan.calldata(),
             label="swap",
-            notional_usd=notional_usd,
+            notional_usd=max(derived, notional_usd or 0.0),
         )
         result.simulated_out_raw = simulated
         result.extra_gas_wei = approval_gas
@@ -703,7 +773,13 @@ class EvmTrader:
         # the one that was true when it started.
         armed = self.armed
         if self.rails is not None:
-            self.rails.check(notional_usd, approval=(label == "approve"))
+            # Unarmed, every cap but arming is still checked, so a rehearsal
+            # is refused exactly where the armed run would be.
+            self.rails.check(
+                notional_usd,
+                kind=APPROVAL if label == "approve" else SWAP,
+                rehearsal=not armed,
+            )
 
         chain_id = await self.rpc.chain_id(chain)
         nonce = await self.rpc.nonce(chain, self.wallet.address)

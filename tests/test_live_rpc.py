@@ -116,6 +116,8 @@ def _plan(**overrides) -> SwapPlan:
         recipient=TEST_ADDRESS,
         fee_bps=1.0,
         pool_factory=FACTORY,
+        quote_token=TOKEN_IN,
+        quote_usd=1.0,
     )
     base.update(overrides)
     return SwapPlan(**base)

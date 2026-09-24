@@ -15,8 +15,8 @@ revert costs gas and nothing else: no position is opened and there is
 nothing to unwind.  Running the CEX first would mean every DEX revert left
 an unwanted position, converting a free failure into an expensive one.
 Everything that could stop the hedge -- the exchange's minimums, a closed
-market, costs that cannot be priced -- is checked before the swap, while
-refusing is still free.
+market, the rails' caps, costs that cannot be priced -- is checked before
+the swap, while refusing is still free.
 
 *The hedge is bounded, and it is one order.*  It is an immediate-or-cancel
 limit at the decided price plus a bounded margin, never a market order: the
@@ -57,6 +57,7 @@ from .kucoin_trade import (
     ABSENT,
     FOUND,
     UNKNOWN,
+    USD_QUOTES,
     Fill,
     OrderLookup,
     OrderRejected,
@@ -64,7 +65,7 @@ from .kucoin_trade import (
     new_client_oid,
     to_decimal,
 )
-from .safety import LimitBreached, TradingHalted
+from .safety import HEDGE, LimitBreached, TradingHalted
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,12 @@ the measured routes is tens of basis points in total."""
 MAX_CEX_MARGIN_BPS = 100.0
 """The same ceiling the DEX leg's slippage has: past it a limit is a market
 order with extra steps."""
+
+ORDERS_BEFORE_HEDGE = 2
+"""Transactions a cycle may send before its hedge: the swap, and the
+approval it can need.  The hedge is judged against the day's order cap as
+if both had gone, so a cap the swap would fill refuses the cycle while
+refusing is free, not the hedge after the swap has settled."""
 
 DEFAULT_DUST_USD = 0.50
 """What an unhedged remainder may be worth before it is a position.
@@ -205,6 +212,26 @@ class CycleRunner:
             )
         if self.dust_usd < 0:
             raise UnsafePlan("dust cannot be negative")
+        # One set of books. The swap opens a position on its trader's rails
+        # and the cycle frees it on its own; were they two objects, the slot
+        # would never be freed on the first and the loss limit would read
+        # the second, which never saw the orders.
+        books = [
+            rails
+            for rails in (
+                self.rails,
+                getattr(self.trader, "rails", None),
+                getattr(self.cex, "rails", None),
+            )
+            if rails is not None
+        ]
+        if any(rails is not books[0] for rails in books):
+            raise UnsafePlan(
+                "the swap, the hedge and the cycle must keep one set of books: "
+                "they were given different safety rails"
+            )
+        if self.rails is None and books:
+            self.rails = books[0]
 
     def hedge_limit(self, cex_price: float | Decimal, side: str) -> Decimal:
         """The worst price the hedge accepts: the decided price, less the
@@ -370,19 +397,39 @@ class CycleRunner:
     ) -> str:
         """Why the hedge this swap implies could not be placed, or ``""``.
 
-        Sized at the least the swap can move: its minimum output when it
-        buys on chain, its exact input when it sells.  Anything that stops
-        the check -- rules that cannot be read, decimals the chain will not
-        give -- is itself a refusal, since the alternative is finding out
-        after the swap.
+        The exchange's minimums are checked at the least the swap can move:
+        its minimum output when it buys on chain, its exact input when it
+        sells.  The rails are asked about the hedge the swap is expected to
+        need -- the quoted output, or the exact input -- valued at its own
+        limit, exactly as the trader will value it, and as if the swap and
+        its approval had already been sent.  A hedge the rails would refuse
+        once the swap has settled is an unhedged position; refused here, it
+        is a cycle that never started.  Anything that stops the check --
+        rules that cannot be read, decimals the chain will not give -- is
+        itself a refusal, since the alternative is finding out after the
+        swap.
         """
         try:
             rules = await self.cex.symbol_rules(cex_symbol)
             base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
-            least = plan.min_out_raw if buys_on_dex else plan.amount_in_raw
-            size = rules.round_size(_to_units(least, base_decimals))
             price = rules.round_price(limit, "sell" if buys_on_dex else "buy")
-            return rules.refusal(size=size, price=price)
+            least = plan.min_out_raw if buys_on_dex else plan.amount_in_raw
+            problem = rules.refusal(
+                size=rules.round_size(_to_units(least, base_decimals)), price=price
+            )
+            if problem or self.rails is None:
+                return problem
+            if rules.quote_currency not in USD_QUOTES:
+                return f"the rails cannot value a hedge quoted in {rules.quote_currency}"
+            expected = plan.quoted_out_raw if buys_on_dex else plan.amount_in_raw
+            size = rules.round_size(_to_units(expected, base_decimals))
+            self.rails.check(
+                float(size * price),
+                kind=HEDGE,
+                rehearsal=True,
+                after_orders=ORDERS_BEFORE_HEDGE,
+            )
+            return ""
         except Exception as exc:  # noqa: BLE001 - nothing is spent yet; refuse
             return f"{type(exc).__name__}: {exc}"
 

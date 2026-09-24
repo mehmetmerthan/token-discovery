@@ -37,10 +37,14 @@ from dataclasses import dataclass, field
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 
 from .credentials import KuCoinCredentials
+from .safety import HEDGE, LimitBreached, TradingHalted
 
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.kucoin.com"
+
+USD_QUOTES = ("USDT", "USDC")
+"""Quote currencies an order's notional can be read in dollars directly."""
 
 RATE_LIMITED_CODES = ("429", "429000")
 """KuCoin's "too many requests": refused before anything was created."""
@@ -415,16 +419,34 @@ class KuCoinTrader:
     """Authenticated KuCoin access, refusing to send anything unless armed.
 
     ``armed`` is passed in rather than read from anywhere, so the object
-    cannot arm itself and a caller cannot arm it by accident.
+    cannot arm itself and a caller cannot arm it by accident.  An armed
+    trader must be given the safety rails: every order clears the kill
+    switch and the caps, and is on the books, before it is transmitted.
     """
 
-    def __init__(self, session, credentials: KuCoinCredentials, armed: bool = False):
+    def __init__(
+        self,
+        session,
+        credentials: KuCoinCredentials,
+        armed: bool = False,
+        *,
+        rails: object | None = None,
+    ):
+        if armed and rails is None:
+            raise OrderRejected(
+                "an armed trader needs the safety rails: without them no cap, "
+                "kill switch or record stands between a bug and an order"
+            )
         self.session = session
         self.credentials = credentials
         self._armed = bool(armed)
+        self.rails = rails
         self.requests_sent = 0
         self.dry_requests = 0
         self._rules: dict[str, SymbolRules] = {}
+        self._booked: dict[str, dict] = {}
+        """Orders on the rails' books, by clientOid: one booking per order,
+        however many times it is transmitted."""
 
     @property
     def armed(self) -> bool:
@@ -586,6 +608,7 @@ class KuCoinTrader:
             "size": format_decimal(size),
             "timeInForce": "IOC",
         }
+        self._clear_with_rails(rules, size * price, order)
 
         # Serialised once and reused: the signature must cover the exact
         # bytes transmitted, and re-encoding is how the two diverge.
@@ -606,6 +629,58 @@ class KuCoinTrader:
             raw=payload if not payload.get("dry") else {},
             request=request,
         )
+
+    def _clear_with_rails(self, rules: SymbolRules, value: Decimal, order: dict) -> None:
+        """Put the order through the rails, and on the books, before sending.
+
+        The order's notional is its own size times its own limit -- the
+        most it can trade -- not a figure handed in by the caller.  Only
+        dollar-quoted markets can be valued without a price from elsewhere,
+        so an order on any other market is refused rather than guessed at.
+        Unarmed, the same caps are checked (all but arming) and nothing is
+        booked, so a rehearsal fails where the real order would.
+
+        A clientOid is one order however often it is transmitted.  A resend
+        -- after a rate limit, or after the exchange twice said it has no
+        such order -- is booked once: counting it again filled the day's
+        order and notional caps with attempts, and a cap reached that way
+        refuses the resend of a hedge whose swap has already settled.  The
+        resend still clears the kill switch, since a halt means no more
+        orders, and its transmission is still written down first.
+        """
+        if self.rails is None:
+            return
+        if rules.quote_currency not in USD_QUOTES:
+            raise OrderRejected(
+                f"the rails cannot value an order quoted in {rules.quote_currency}"
+            )
+        notional = float(value)
+        client_oid = order["clientOid"]
+        booked = self._booked.get(client_oid)
+        if booked is not None:
+            if booked != order:
+                raise OrderRejected(
+                    f"clientOid {client_oid} already names a different order: {booked}"
+                )
+            halted, reason = self.rails.is_halted()
+            if halted:
+                raise OrderRejected(f"refused by the safety rails: {reason or 'halted'}")
+        else:
+            try:
+                self.rails.check(notional, kind=HEDGE, rehearsal=not self.armed)
+            except (LimitBreached, TradingHalted) as exc:
+                raise OrderRejected(f"refused by the safety rails: {exc}") from exc
+        if not self.armed:
+            return
+        written = self.rails.record(
+            "cex_order",
+            {**order, "notional_usd": round(notional, 6), "resend": booked is not None},
+        )
+        if written is False:
+            raise OrderRejected("refused: the audit log could not record the order")
+        if booked is None:
+            self.rails.note_order(notional, kind=HEDGE)
+            self._booked[client_oid] = dict(order)
 
     async def order_status(self, order_id: str) -> dict:
         """What actually filled, which is not what we asked for."""

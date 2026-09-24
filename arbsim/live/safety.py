@@ -56,13 +56,28 @@ hand, and only after reconciling both venues.
 
 SWAP = "swap"
 APPROVAL = "approval"
-KINDS = (SWAP, APPROVAL)
+HEDGE = "hedge"
+KINDS = (SWAP, APPROVAL, HEDGE)
 """What a transaction or order does to the books.
 
 A *swap* opens a position and spends notional.  An *approval* spends gas
 and nothing else: it counts toward the day's transactions, but it is not a
 position, and letting it take the open-position slot refused the very swap
-it was sent to enable.
+it was sent to enable.  A *hedge* is the exchange order that closes the
+position a swap opened: it is capped per order and per day on the
+exchange's own notional, but it cannot be refused for the position it is
+closing.
+"""
+
+HEDGE_CAP_TOLERANCE = 0.05
+"""How far a hedge may run over the per-trade cap.
+
+A hedge closes the position its swap opened under the cap, sized from what
+the swap delivered and priced at the decided price plus the limit margin,
+so it can land a little above the swap's own notional.  Refusing it for
+that would turn a capped trade into an unhedged one.  Five percent covers
+the margin (at most one percent) and a favourable fill; a hedge further
+over than that is a sizing bug worth stopping for.
 """
 
 
@@ -79,6 +94,8 @@ class Exposure:
     """What has been committed so far, as recorded rather than believed."""
 
     notional_today_usd: float = 0.0
+    cex_notional_today_usd: float = 0.0
+    """The exchange side's own daily notional: every hedge order sent."""
     open_positions: int = 0
     realised_pnl_usd: float = 0.0
     """Today's realised P&L. The daily loss limit reads it, so it rolls
@@ -98,6 +115,7 @@ class Exposure:
             return False
         self.day = today
         self.notional_today_usd = 0.0
+        self.cex_notional_today_usd = 0.0
         self.orders_placed = 0
         self.realised_pnl_usd = 0.0
         return True
@@ -241,6 +259,8 @@ class SafetyRails:
         *,
         approval: bool = False,
         kind: str | None = None,
+        rehearsal: bool = False,
+        after_orders: int = 0,
     ) -> None:
         """Raise unless this order may be placed. Order of checks matters.
 
@@ -248,8 +268,14 @@ class SafetyRails:
         caller's own accounting is wrong, and arming is checked before the
         caps so a dry run reports "not armed" rather than a cap that it
         would also have failed.  The loss limit and the day's transaction
-        count bind every kind; the notional caps and the open-position
-        limit bind only what opens a position.
+        count bind every kind; the notional caps bind swaps and hedges; the
+        open-position limit binds only what opens a position.
+
+        ``rehearsal`` runs every check but arming, so an unarmed dry run is
+        refused exactly where the armed run would be.  ``after_orders``
+        judges the order as if that many more had already gone out today:
+        a cycle checks its hedge before its swap, and the swap will have
+        used one of the day's orders by the time the hedge is sent.
         """
         kind = kind or (APPROVAL if approval else SWAP)
         if kind not in KINDS:
@@ -258,7 +284,7 @@ class SafetyRails:
         if halted:
             raise TradingHalted(reason or "halted")
 
-        if not self.armed:
+        if not self.armed and not rehearsal:
             raise LimitBreached("live trading is not armed")
 
         self._roll(now)
@@ -271,10 +297,10 @@ class SafetyRails:
                 f"${self.max_daily_loss_usd:,.2f} limit"
             )
             raise TradingHalted("daily loss limit")
-        if self.exposure.orders_placed >= self.max_orders_per_day:
+        placed = self.exposure.orders_placed + max(0, after_orders)
+        if placed >= self.max_orders_per_day:
             raise LimitBreached(
-                f"{self.exposure.orders_placed} orders today, "
-                f"limit {self.max_orders_per_day}"
+                f"{placed} orders today, limit {self.max_orders_per_day}"
             )
 
         if kind == APPROVAL:
@@ -285,11 +311,23 @@ class SafetyRails:
 
         if notional_usd <= 0:
             raise LimitBreached(f"non-positive notional {notional_usd}")
-        if notional_usd > self.max_trade_usd:
+        cap = self.max_trade_usd * (1.0 + HEDGE_CAP_TOLERANCE if kind == HEDGE else 1.0)
+        if notional_usd > cap:
             raise LimitBreached(
                 f"${notional_usd:,.2f} exceeds the ${self.max_trade_usd:,.2f} "
                 "per-trade cap"
             )
+        if kind == HEDGE:
+            # The exchange side has its own day: a hedge is the same money
+            # as its swap, but it is a second venue's order and a sizing bug
+            # there must be bounded there.
+            projected = self.exposure.cex_notional_today_usd + notional_usd
+            if projected > self.max_daily_notional_usd * (1.0 + HEDGE_CAP_TOLERANCE):
+                raise LimitBreached(
+                    f"${projected:,.2f} on the exchange would exceed the daily "
+                    f"notional cap of ${self.max_daily_notional_usd:,.2f}"
+                )
+            return
         if self.exposure.open_positions >= self.max_open_positions:
             raise LimitBreached(
                 f"{self.exposure.open_positions} position(s) already open, "
@@ -304,23 +342,27 @@ class SafetyRails:
 
     # -- the record ---------------------------------------------------------
 
-    def record(self, event: str, payload: dict) -> None:
-        """Append to the audit log, flushed immediately.
+    def record(self, event: str, payload: dict) -> bool:
+        """Append to the audit log, flushed to disk; True if it was written.
 
         Called *before* the action it describes. A crash between this and
         the order leaves a record of intent; the reverse leaves an
-        untracked position.
+        untracked position.  A caller about to send must not send when
+        this returns False.
         """
         line = {"t": round(time.time(), 3), "event": event, **payload}
         try:
             with self.audit_path.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(line, default=str) + "\n")
                 handle.flush()
+                os.fsync(handle.fileno())
         except (OSError, TypeError, ValueError) as exc:
             # An unwritable audit log means we cannot account for what we
             # are about to do, which is itself a reason to stop.
             logger.error("audit write failed: %s", exc)
             self._halted_reason = f"audit log unwritable: {exc}"
+            return False
+        return True
 
     def note_order(self, notional_usd: float, kind: str = SWAP) -> None:
         """Book a transaction or order at the moment it is sent.
@@ -335,6 +377,8 @@ class SafetyRails:
         if kind == SWAP:
             self.exposure.notional_today_usd += notional_usd
             self.exposure.open_positions += 1
+        elif kind == HEDGE:
+            self.exposure.cex_notional_today_usd += notional_usd
         self._save_exposure()
 
     def note_settled(self, pnl_usd: float) -> None:

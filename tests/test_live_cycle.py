@@ -116,6 +116,12 @@ class FakeRails:
     def is_halted(self):
         return (self._halted, "kill file present" if self._halted else "")
 
+    def check(self, notional_usd, now=None, **kwargs):
+        if self._halted:
+            from arbsim.live.safety import TradingHalted
+
+            raise TradingHalted("kill file present")
+
     def record(self, event, payload):
         self.events.append((event, payload))
 
