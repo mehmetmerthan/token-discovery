@@ -1042,7 +1042,11 @@ class TestDemonstratedEdgeGate:
         bot = self._bot(taker_only=True, min_edge_samples=1)
         bot.spread_samples.extend([400.0] * 500)
         signal = bot.screen(self._pool(), 1.999, 2.001, 1.0, time.time())
-        assert signal.reason == "unproven edge"
+        # A quiet screen under taker_only is "no gap", not the maker gate's
+        # "edge never demonstrated" (second engine review, 2026-09-24).
+        assert signal.reason == "no gap"
+        assert bot.stats.no_gap_cycles == 1
+        assert bot.stats.declined_unproven_edge == 0
         assert bot.quote is None
 
     def test_taker_edge_is_still_reported_under_taker_only(self):

@@ -97,6 +97,31 @@ same 20 seeds no route's booked sign disagrees with the recording, and
 the error is on the cautious side (AKE -$1.74 against the recording,
 MUBARAK +$0.02, AIOZ $0.00).  The pool is only for a route that has
 none.
+
+The second review (2026-09-24) replayed 55 fresh engines, eleven start
+hours by five seeds, instead of one start, and the first hour turned out
+to be the most cautious start.  Three holes remained.  A route's *first*
+trade had no follow-up of its own and drew from the pool or the
+unconditional fallback, $0.93-1.50 a trade kinder than the recording on
+AKE and MUBARAK, which were booked as winners in 17 and 22 of the 55
+engines where the recording lost.  The bot now sends no chain-priced
+taker cycle until the route has one follow-up of its own
+(``execution.require_own_followup``), and where the pool is still used
+it is charged as adverse only.  A route with a few follow-ups
+bootstrapped from them, which is deterministic at one sample and
+optimistic on these routes (MUBARAK's first is 98.7 bps, its later ones
+about 195); below ``MIN_SAMPLES`` the draw is now the *most adverse* of
+the route's own follow-ups.  That cannot see a reversal larger than any
+yet observed -- a route's first trade is still charged its one sample,
+$0.77-0.80 a trade kinder than the recording on MUBARAK -- but over the
+55 engines, at $0.15 and at $0.006 gas, no route is then booked a winner
+where the recording lost, and the errors are on the cautious side: AKE
+and MUBARAK -$0.07 to -$1.77 a run, and AIOZ, a flat route charged its
+widest follow-up, at or below zero in 15 of 55 engines at $0.006 gas
+where the recording gained.  And a
+favourable follow-up was scaled *up* for a latency longer than its
+interval (x1.58 on Ethereum); it is now never credited above the size it
+was observed at.
 """
 
 from __future__ import annotations
@@ -109,9 +134,11 @@ from dataclasses import dataclass, field
 MIN_SAMPLES = 8
 """Below this the unconditional record and the run's pool are too thin to
 bootstrap from, and inventing a distribution would be the assumption this
-module exists to remove.  It does not gate a route's own follow-ups: one
-of those is evidence about the event being priced, which a pool of other
-routes is not (see :meth:`ExecutionDrift.draw_bps`)."""
+module exists to remove.  A route's own follow-ups are used from the
+first one -- one of those is evidence about the event being priced, which
+a pool of other routes is not -- but below this count the draw is the
+most adverse of them rather than a bootstrap (see
+:meth:`ExecutionDrift.draw_bps`)."""
 
 MAX_SAMPLES = 512
 
@@ -170,6 +197,9 @@ class ExecutionDrift:
     """Whose samples these are in the pooled record (the route id)."""
     conditional_draws: int = 0
     """Draws taken from the route's own open-gap follow-ups."""
+    thin_draws: int = 0
+    """Of ``conditional_draws``, those charged the most adverse of fewer
+    than ``MIN_SAMPLES`` follow-ups instead of a bootstrap."""
     pooled_draws: int = 0
     """Draws taken from every route's follow-ups for want of the route's own."""
     adverse_draws: int = 0
@@ -274,17 +304,23 @@ class ExecutionDrift:
         (AKE: 135 bps at 2 s of a 162 bps move at 6 s), so a move seen at
         the follow-up interval is charged in full at any shorter latency,
         and a longer latency scales it up by the square root of time.
-        Favourable moves (the gap widening, negative) are scaled by
-        ``sqrt(latency / elapsed)`` either way: a gap that kept widening
-        over six seconds had not done all of it by the time a two-second
-        transaction landed, and crediting the whole move is the flattering
-        error the audit found.
+        Favourable moves (the gap widening, negative) are scaled down by
+        ``sqrt(latency / elapsed)`` for a shorter latency -- a gap that kept
+        widening over six seconds had not done all of it by the time a
+        two-second transaction landed, and crediting the whole move is the
+        flattering error the audit found -- and never scaled up for a
+        longer one.  The reversal saturates within two seconds, so nothing
+        observed says a widening continues past the interval it was seen
+        over; the square root credited a 15 s Ethereum trade 1.58 times the
+        widening its 6 s follow-up showed.
         """
         if elapsed <= 0:
             return closing_bps
         factor = math.sqrt(self.latency_seconds / elapsed)
         if closing_bps > 0:
             factor = max(1.0, factor)
+        else:
+            factor = min(1.0, factor)
         return closing_bps * factor
 
     def typical_closing_bps(self) -> float:
@@ -314,14 +350,23 @@ class ExecutionDrift:
         In order of preference:
 
         1. the route's own open-gap follow-ups, as soon as it has one --
-           one observed move toward closing, rescaled to the latency window
+           an observed move toward closing, rescaled to the latency window
            and negated, since a gap that narrows in flight pays the DEX leg
            less.  Waiting for ``MIN_SAMPLES`` meant AKE and MUBARAK, which
            reverse by about 90 bps but collect only 2-7 follow-ups in twelve
-           hours, were priced from routes that do not reverse;
+           hours, were priced from routes that do not reverse.  Below
+           ``MIN_SAMPLES`` the draw is the *most adverse* of them, not a
+           bootstrap: a bootstrap from one or two points is deterministic,
+           so seeds cannot show its error, and on the final recording the
+           first follow-ups understate the later reversals (MUBARAK's first
+           98.7 bps, the later ones about 195);
         2. for a route with no follow-ups of its own, every route's
            follow-ups in the run, once those reach ``MIN_SAMPLES`` -- a
-           route chosen uniformly, then one of its samples;
+           route chosen uniformly, then one of its samples -- charged as
+           adverse only: POP, AIOZ and TOKEN close at about 0 bps, and a
+           favourable pooled draw credited MUBARAK 11.5 bps of POP's
+           widening.  The bot sends no chain-priced cycle that would draw
+           here unless ``execution.require_own_followup`` is off;
         3. one of the route's unconditional moves, charged as *adverse*.
            A taker fires only into an open gap, and open gaps on these
            pools close far more often than they widen (AKE and MUBARAK
@@ -335,8 +380,13 @@ class ExecutionDrift:
             return 0.0
         if self.conditional_count:
             self.conditional_draws += 1
-            move, elapsed = self._rng.choice(list(self._conditional))
-            return -self._to_latency(move, elapsed)
+            moves = [
+                self._to_latency(move, elapsed) for move, elapsed in self._conditional
+            ]
+            if len(moves) < MIN_SAMPLES:
+                self.thin_draws += 1
+                return -max(moves)
+            return -self._rng.choice(moves)
         if self.pooled_ready:
             self.pooled_draws += 1
             by_owner: dict[str, list[tuple[float, float]]] = {}
@@ -345,7 +395,7 @@ class ExecutionDrift:
                 by_owner.setdefault(owner, []).append((entry[0], entry[1]))
             route = self._rng.choice(sorted(by_owner))
             move, elapsed = self._rng.choice(by_owner[route])
-            return -self._to_latency(move, elapsed)
+            return -max(0.0, self._to_latency(move, elapsed))
         if not self.ready:
             return 0.0
         self.adverse_draws += 1

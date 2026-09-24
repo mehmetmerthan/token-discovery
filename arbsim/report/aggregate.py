@@ -99,6 +99,10 @@ class RouteSummary:
     declined_unproven_edge: int = 0
     declined_uneconomic_size: int = 0
     declined_unprofitable_taker: int = 0
+    declined_no_own_followup: int = 0
+    """Taker cycles held back until the route had a drift follow-up of its own."""
+    no_gap_cycles: int = 0
+    """Taker-only cycles with nothing to take (not the maker gate)."""
     chain_confirmed_cycles: int = 0
     rejected_turnover: int = 0
     rejected_implausible_outcome: int = 0
@@ -135,6 +139,9 @@ class RouteSummary:
     """Times the relocated levels were found again, every move counted:
     one order followed along a re-quoted grid is one level and many moves."""
     conditional_drift_draws: int = 0
+    thin_drift_draws: int = 0
+    """Of the conditional draws, those charged the most adverse of fewer
+    than MIN_SAMPLES own follow-ups rather than a bootstrap."""
     pooled_drift_draws: int = 0
     """Draws from every route's follow-ups, for want of the route's own."""
     adverse_drift_draws: int = 0
@@ -184,6 +191,20 @@ class RouteSummary:
         """How far the typical good gap clears the cost of capturing it."""
         return self.edge_p90_bps - self.breakeven_bps
 
+    @property
+    def net_headroom_bps(self) -> float:
+        """Headroom less the route's own typical in-flight reversal.
+
+        Screen edges are measured before the transaction flies; the engine
+        charges its own trades the move toward closing that follows an open
+        gap, and so must any structural figure built from those edges. AKE
+        showed 19.3 bps of headroom and a typical close of about 100 bps:
+        ranked on headroom alone it came first on $75.42/hr 'sustainable'
+        while every trade it made lost. A route whose follow-ups widen gets
+        no credit for it, as in the draw.
+        """
+        return self.headroom_bps - max(0.0, self.typical_closing_bps)
+
     def sustainable_usd_per_hour(self, config: Config, duration_hours: float) -> float:
         """Hourly profit the venues could actually support, not just offer.
 
@@ -199,9 +220,10 @@ class RouteSummary:
         helps if the gap is not there.
 
         This is the number that answers "is this token worth trading", as
-        opposed to "did this token show a gap".
+        opposed to "did this token show a gap".  The margin is the headroom
+        net of the route's typical in-flight reversal (``net_headroom_bps``).
         """
-        headroom = max(0.0, self.headroom_bps)
+        headroom = max(0.0, self.net_headroom_bps)
         if headroom <= 0 or duration_hours <= 0 or self.ticks == 0:
             return 0.0
 
@@ -245,6 +267,7 @@ class RouteSummary:
             "edge_p90_bps": round(self.edge_p90_bps, 2),
             "edge_max_bps": round(self.edge_max_bps, 2),
             "headroom_bps": round(self.headroom_bps, 2),
+            "net_headroom_bps": round(self.net_headroom_bps, 2),
             "opportunity_rate": round(self.opportunity_rate, 4),
             "capacity_usd": round(self.capacity_usd, 2),
             "cex_depth_bid_usd": _rounded(self.cex_depth_bid_usd),
@@ -267,6 +290,8 @@ class RouteSummary:
             "declined_unproven_edge": self.declined_unproven_edge,
             "declined_uneconomic_size": self.declined_uneconomic_size,
             "declined_unprofitable_taker": self.declined_unprofitable_taker,
+            "declined_no_own_followup": self.declined_no_own_followup,
+            "no_gap_cycles": self.no_gap_cycles,
             "chain_confirmed_cycles": self.chain_confirmed_cycles,
             "is_tradeable": self.is_tradeable,
             "rejected_turnover": self.rejected_turnover,
@@ -298,6 +323,7 @@ class RouteSummary:
             "book_levels_relocated": self.book_levels_relocated,
             "book_level_moves": self.book_level_moves,
             "conditional_drift_draws": self.conditional_drift_draws,
+            "thin_drift_draws": self.thin_drift_draws,
             "pooled_drift_draws": self.pooled_drift_draws,
             "adverse_drift_draws": self.adverse_drift_draws,
             "conditional_drift_samples": self.conditional_drift_samples,
@@ -436,6 +462,11 @@ class TokenSummary:
         return max((route.headroom_bps for route in self.routes), default=0.0)
 
     @property
+    def net_headroom_bps(self) -> float:
+        """Best route's headroom after its typical in-flight reversal."""
+        return max((route.net_headroom_bps for route in self.routes), default=0.0)
+
+    @property
     def opportunity_rate(self) -> float:
         return max((route.opportunity_rate for route in self.routes), default=0.0)
 
@@ -460,7 +491,7 @@ class TokenSummary:
         best = self.best_route
         if best is None or self.duration_hours <= 0:
             return 0.0
-        headroom = max(0.0, self.headroom_bps)
+        headroom = max(0.0, self.net_headroom_bps)
         if headroom <= 0 or best.ticks == 0:
             return 0.0
         opportunities = best.opportunity_rate * best.ticks
@@ -507,12 +538,13 @@ class TokenSummary:
     def is_viable(self) -> bool:
         """Whether the structural case for this token holds at all.
 
-        Requires a positive margin over costs, a gap that appeared more than
-        once, enough depth to clear the minimum trade size, a gap that does
-        close, and a pool we can actually confirm before trading it.
+        Requires a positive margin over costs and over the route's typical
+        in-flight reversal, a gap that appeared more than once, enough depth
+        to clear the minimum trade size, a gap that does close, and a pool
+        we can actually confirm before trading it.
         """
         return (
-            self.headroom_bps > 0
+            self.net_headroom_bps > 0
             and self.opportunity_rate > 0
             and self.capacity_usd > 0
             and not self.gap_never_closes
@@ -571,7 +603,9 @@ class TokenSummary:
             return 0.0
         if not self.is_viable and self.profit_usd <= 0:
             return 0.0
-        realised = max(0.0, self.realised_usd_per_hour)
+        # A measured loss counts as one. Clamping it to zero ranked AKE
+        # (-$5.50, every trade lost) first on its structural term alone.
+        realised = self.realised_usd_per_hour
         # The structural term must be the participation-limited one. Using
         # the unconstrained projection put ETHFI top of a thirty-minute run
         # at a score of 895 on zero trades, claiming $1,377/hr from a pool
@@ -612,6 +646,7 @@ class TokenSummary:
             "edge_p90_bps": round(self.edge_p90_bps, 2),
             "edge_max_bps": round(self.edge_max_bps, 2),
             "headroom_bps": round(self.headroom_bps, 2),
+            "net_headroom_bps": round(self.net_headroom_bps, 2),
             "opportunity_rate": round(self.opportunity_rate, 4),
             "capacity_usd": round(self.capacity_usd, 2),
             "best_route": best.as_dict() if best else None,
@@ -807,6 +842,8 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.declined_unproven_edge = bot.stats.declined_unproven_edge
     summary.declined_uneconomic_size = bot.stats.declined_uneconomic_size
     summary.declined_unprofitable_taker = bot.stats.declined_unprofitable_taker
+    summary.declined_no_own_followup = bot.stats.declined_no_own_followup
+    summary.no_gap_cycles = bot.stats.no_gap_cycles
     summary.chain_confirmed_cycles = bot.stats.chain_confirmed_cycles
     summary.rejected_turnover = bot.stats.rejected_turnover
     summary.rejected_implausible_outcome = bot.stats.rejected_implausible_outcome
@@ -837,6 +874,7 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.book_levels_relocated = bot.book_memory.relocated
     summary.book_level_moves = bot.book_memory.relocation_hops
     summary.conditional_drift_draws = bot.drift.conditional_draws
+    summary.thin_drift_draws = bot.drift.thin_draws
     summary.pooled_drift_draws = bot.drift.pooled_draws
     summary.adverse_drift_draws = bot.drift.adverse_draws
     summary.conditional_drift_samples = bot.drift.conditional_count

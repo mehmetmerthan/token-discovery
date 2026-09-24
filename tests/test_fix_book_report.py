@@ -114,9 +114,9 @@ class TestNetOfTransfers:
 
         text = render_summary(summary)
         header = text.split("DISCOVERY FUNNEL")[0]
-        assert f"trade profit (gross)  ${gross:,.4f}" in header
-        assert f"inventory transfers  -${travel:,.4f}" in header
-        assert f"simulated net profit  ${gross - travel:,.4f}" in header
+        assert f"trade profit (gross)  ${gross:,.2f}" in header
+        assert f"inventory transfers   -${travel:,.2f}" in header
+        assert f"simulated net profit  ${gross - travel:,.2f}" in header
 
     def test_report_json_carries_gross_transfers_and_net(self, tmp_path):
         bots = {}
@@ -170,7 +170,8 @@ class TestNetOfTransfers:
         table = text.split("TOKENS THAT ACTUALLY TRADED")[1].split("REALISM")[0]
         header, _, row = table.strip().splitlines()[1:4]
         assert "GROSS$" in header and "TRAVEL$" in header and "NET$" in header
-        assert "3.000" in row and "2.000" in row and "1.000" in row
+        assert "3.00" in row and "2.00" in row and "1.00" in row
+        assert "3.000" not in row
 
 
 # --- 2. ROI on every route's capital -----------------------------------------

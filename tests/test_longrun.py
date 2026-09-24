@@ -150,7 +150,7 @@ def _report(index: int, trades: int = 0, profit: float = 0.0) -> TickReport:
         books_fetched=24,
         chain_confirmed=6,
         trades=trades,
-        profit_usd=profit,
+        trade_profit_usd=profit,
     )
 
 
@@ -208,7 +208,8 @@ class TestCheckpointerWrites:
             trades = checkpointer.trades_path.read_text(encoding="utf-8")
         finally:
             checkpointer.close()
-        assert json.loads(ticks)["profit_usd"] == pytest.approx(0.31)
+        assert json.loads(ticks)["trade_profit_usd"] == pytest.approx(0.31)
+        assert "profit_usd" not in json.loads(ticks)
         assert json.loads(trades)["token"] == "AERO"
 
     def test_a_second_run_appends_rather_than_truncating(self, tmp_path):

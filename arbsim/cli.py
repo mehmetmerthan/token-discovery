@@ -21,7 +21,7 @@ from .exchanges.evm_rpc import EvmRpcClient
 from .exchanges.http import DiskCache, HttpClient
 from .exchanges.kucoin import KuCoinClient
 from .report.aggregate import summarise
-from .report.render import render_summary, write_outputs
+from .report.render import render_summary, usd, write_outputs
 from .sim.checkpoint import Checkpointer, RunDirectoryInUse
 from .sim.engine import SimulationEngine, SimulationResult, TickReport
 
@@ -444,8 +444,10 @@ async def run_all(config: Config) -> int:
                 f"screened {report.routes_screened:>4}  "
                 f"priced {report.routes_evaluated:>3}  "
                 f"confirmed {report.chain_confirmed:>3}  "
-                f"trades {report.trades:>3}  "
-                f"pnl ${report.profit_usd:>10.4f}  "
+                f"trades {report.trades:>3} "
+                f"{usd(report.trade_profit_usd):>9}  "
+                f"transfers {usd(-report.transfer_cost_usd):>8}  "
+                f"net so far {usd(report.running_net_usd):>10}  "
                 f"{remaining / 60:>5.1f} min left",
                 flush=True,
             )

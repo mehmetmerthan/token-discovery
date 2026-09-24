@@ -129,7 +129,13 @@ class Checkpointer:
             "routes_evaluated": report.routes_evaluated,
             "chain_confirmed": report.chain_confirmed,
             "trades": report.trades,
-            "profit_usd": round(report.profit_usd, 6),
+            # Gross and net named apart: ``profit_usd`` is net everywhere
+            # else in a run's output, and this line used to carry gross
+            # under it.
+            "trade_profit_usd": round(report.trade_profit_usd, 6),
+            "transfer_cost_usd": round(report.transfer_cost_usd, 6),
+            "net_profit_usd": round(report.net_profit_usd, 6),
+            "running_net_usd": round(report.running_net_usd, 6),
         }
         if extra:
             payload.update(extra)

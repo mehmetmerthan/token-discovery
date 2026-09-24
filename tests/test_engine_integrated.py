@@ -127,7 +127,7 @@ class TestEveryCounterIsPrinted:
         assert "OWN-N" in text
         assert "trades priced with our own swap in pool        7" in text
         assert "(cycles priced so, sent or not: 11)" in text
-        assert "(route had none of its own)" in text
+        assert "(route had none of its own; adverse only)" in text
 
     def test_the_coin_flip_line_is_gone(self):
         """It counted draws of a model that no longer exists: always 0."""

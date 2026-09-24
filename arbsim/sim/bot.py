@@ -220,6 +220,14 @@ class BotStats:
     """Cycles whose realised spread was too large to be real, so not booked."""
     declined_unprofitable_taker: int = 0
     """Taker cycles that priced out negative and were therefore not sent."""
+    declined_no_own_followup: int = 0
+    """Chain-priced taker cycles that would have been sent but were held
+    back because the route had no open-gap follow-up of its own to price
+    their drift from (``execution.require_own_followup``)."""
+    no_gap_cycles: int = 0
+    """Taker-only screens and evaluations with nothing to take: the gap was
+    below the screening threshold or nothing crossed at a price that pays.
+    Counted apart from ``declined_unproven_edge``, which is the maker gate."""
     declined_book_unchanged: int = 0
     """Cycles refused because the book was the one our last fill came from."""
     declined_book_consumed: int = 0
@@ -842,9 +850,13 @@ class RouteBot:
                 return RouteSignal(self.route.route_id, False, "requoted", edge)
             return RouteSignal(self.route.route_id, False, "resting", edge)
 
-        if self.config.strategy.taker_only or not self._edge_has_been_demonstrated(
-            pool, reference
-        ):
+        if self.config.strategy.taker_only:
+            # Nothing to take and no quote to rest: a quiet screen, not a
+            # refused edge. Counting it as "edge never demonstrated" put
+            # 35,216 of 35,970 screens on that line in the replay report.
+            self.stats.no_gap_cycles += 1
+            return RouteSignal(self.route.route_id, False, "no gap", edge)
+        if not self._edge_has_been_demonstrated(pool, reference):
             self.stats.declined_unproven_edge += 1
             return RouteSignal(self.route.route_id, False, "unproven edge", edge)
 
@@ -1047,9 +1059,11 @@ class RouteBot:
         # $257 trade into a $100k-a-side pool). It leaves only through
         # ``_reconcile_own_impact`` or by decaying.
 
-        if self.config.strategy.taker_only or not self._edge_has_been_demonstrated(
-            view.pool, reference
-        ):
+        if self.config.strategy.taker_only:
+            self.stats.no_gap_cycles += 1
+            self.quote = None
+            return records
+        if not self._edge_has_been_demonstrated(view.pool, reference):
             self.stats.declined_unproven_edge += 1
             self.quote = None
             return records
@@ -1460,6 +1474,21 @@ class RouteBot:
         # engine could not previously represent -- the pool moving while
         # the transaction is in flight, which is how a decided win becomes
         # a loss. The decision stands; only the outcome is displaced.
+        #
+        # A displacement needs evidence about this route's own gaps. Its
+        # first trade had none and borrowed other routes' follow-ups, which
+        # close at about 0 bps where AKE and MUBARAK reverse by 60-270: the
+        # 55-engine replay booked them as winners in 17 and 22 engines
+        # where the recording lost. The route has already opened a sample
+        # on this gap (``_note_trade_condition``), so it waits one cycle.
+        if (
+            self.config.execution.model_drift
+            and self.config.execution.require_own_followup
+            and self.price_source == "chain"
+            and self.drift.conditional_count == 0
+        ):
+            self.stats.declined_no_own_followup += 1
+            return None
         self._apply_execution_drift(trip, direction)
         self.stats.taker_executions += 1
         record = self._settle(

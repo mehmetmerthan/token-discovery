@@ -212,6 +212,11 @@ execution:
   # Per-chain seconds from submitting to landing; the built-in table is
   # used for chains not listed here.
   latency_seconds: {}
+  # Send no chain-priced taker cycle until the route has one open-gap
+  # follow-up of its own to price its drift from. A first trade priced from
+  # other routes' follow-ups booked AKE and MUBARAK as winners in 17 and 22
+  # of 55 replayed engines where the recording lost.
+  require_own_followup: true
   # Remove our own earlier fills from each fresh order-book snapshot. Half
   # of AKE's and COQ's profit in the 16.8-hour run was follow-up fills one
   # or two cycles after the previous one, against a book the simulator
