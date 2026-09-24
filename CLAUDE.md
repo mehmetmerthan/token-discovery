@@ -12,15 +12,55 @@ replicates the paper's worked example (8 check groups; must stay green).
   real money. Live execution code exists (`arbsim/live/`) but is **unarmed**
   and must stay that way until the user explicitly authorises a live test
   and supplies keys themselves. Never set `armed=True`, never add an
-  `--arm` path, never fund anything. `armed` is now fixed at construction
-  on both traders and cannot be flipped afterwards.
+  `--arm` path, never fund anything. `armed` is fixed at construction
+  on both traders and the rails (slots, sealed attributes), and
+  `tests/test_live_scripts.py` fails if any call passes `armed=` anything
+  but the literal `False` or assigns it afterwards. `live_once`,
+  `live_status` and `kucoin_preflight` are unarmed by construction.
 - Keys come from the environment only (`ARBSIM_EVM_PRIVATE_KEY`,
   `KUCOIN_API_*`). Never read them from config, never log them, never ask
   the user to paste one into the chat.
 - `scripts/rehearse_live.py` runs the whole live path against the real
   chain and stops before broadcasting; it has no arming flag by design.
 
-## Where things stand (2026-09-21, after the independent audit)
+## Where things stand (2026-09-24, after the verification): read this first
+
+`docs/verification-2026-09-24.md`; agents' reports and replay code in
+`docs/evidence-2026-09-24/`. **Correct now; not profitable; ready only
+for a $10–50 plumbing test after the operator's own steps.**
+
+- Overturned that day: `runs/real1` was $69.68 *gross*, $29.92 net (the
+  report never subtracted transfers); the drift model booked AKE and
+  MUBARAK as winners (+$5.06 booked on trades that delivered −$4.14); the
+  exchange depth cap zeroed POP's size; the live path would not have
+  completed a cycle and could triple a hedge; UB and HANA are patrolled
+  inside one block like AKE and MUBARAK; the re-scan's "$24 a day" for POP
+  was a 7.7-hour figure; BSC gas is $0.0057, not $0.15; UB's pass rested on
+  a 356 s-stale book; the "final" 12-hour recording ran at night
+  (19:33–07:33 UTC), not 09:00–21:00.
+- POP is the only route that clears every cost: about $56/day on $4,000
+  ($1,000 per bucket), holding ~$2,000 of POP that nothing can hedge (no
+  perp on nine venues, Aster or Hyperliquid; no lender; no other exchange
+  lists it). POP's median daily move over 14 days was 9.8% (~$196 on
+  $2,000); it fell 75% from 08-31 to 09-10. Inventory-free cycles fail
+  (deposit route dead from a 15 s delay; withdrawal fee 7–10× a trade's
+  edge).
+- Speed: 9–12 bot contracts restore AKE, MUBARAK, UB and HANA at
+  transaction index 1 of the first block after a KuCoin move (the builder
+  bundle slot). A paid RPC does not help; competing needs co-location with
+  KuCoin, bundles and a lower fee tier. Do not build the block-speed
+  executor.
+- More venues: `scripts/scan_venues.py` over KuCoin, MEXC, Gate, Bitget,
+  HTX, BingX, Bybit, OKX × bsc/base/ethereum/arbitrum/solana. Night half:
+  $49.25 in 8.5 h across 102 fully-costed routes, ~$0.10–0.15 a trade.
+  Daytime half and a second-day POP recording finish 2026-09-24 ~21:30 UTC
+  (`out/venues_day1.jsonl`, `out/taker_reality_pop_day2.jsonl`).
+- Before any live test: operator runs `scripts/kucoin_preflight.py` with a
+  trade-only key (stop if HF account: the order path would need a port to
+  `/api/v1/hf/orders` and a review); decide the KCS fee setup; explicit
+  authorisation. `docs/live-runbook.md` has the rest.
+
+## Where things stood (2026-09-21, after the independent audit)
 
 The audit is in `docs/audit-2026-09-21.md`. Read it. Its headline: every
 run before commit `b96ffda` booked money the venues would not have paid,
@@ -54,17 +94,12 @@ were forgotten after two minutes and eaten again. The numbers in
 `runs/full24` and `runs/long1` are pre-audit and wrong; keep all of them
 as evidence, quote none of them as results.
 
-**Still open in the engine (found 2026-09-23, `docs/rescan-2026-09-23.md`):**
-`arbsim/sim/bookmemory.py` forgets a consumed level when its price leaves
-the snapshot, so an order that its owner moves (a bot walking a small ask
-down the book, a market maker re-quoting a grid) is eaten again at every
-new price. The block and 1-second analysers now bracket this with a
-"moved order counted once" replay (`RELOCATION_WINDOW_S` in
-`scripts/analyse_blocks.py`); the engine does not, so `runs/real1`'s POP
-result ($25.53 on 69 trades, 98 forgotten levels) is an upper bound. If
-the engine is run for a decision again, port the rule first (recognise a
-level of exactly the size just consumed, at another price, inside a
-window, and treat it as taken).
+**Fixed 2026-09-24 (was open since the re-scan):** `BookMemory` follows a
+moved order by its size for `book_memory_relocation_seconds` (300 s),
+one-to-one, including an order that flickers back to its own price, and
+keeps subtracting from a level that grows; one memory per market, shared
+by every route (`686d0d7`, `eef6e61`). `runs/real1`'s POP result ($25.53
+gross, $9.62 net, on the old build) remains an upper bound.
 
 ## What has been verified against reality (not just unit-tested)
 
@@ -92,6 +127,16 @@ window, and treat it as taken).
   30 s (mean, n=902, `out/persist2.jsonl`).
 - All five V3 swap-router addresses: `factory()` matches real pools. Pool
   fees are read from chain (the table was wrong for 49 of 128).
+- 2026-09-24: KuCoin's KCS 20% discount applies to class 1, 2 and 3 pairs
+  at VIP0 (support article 30380295503769); 236 of 840 USDT markets are
+  class 3. BSC gas 0.05 gwei, swap ~116k–164k gas, $0.0057 a swap.
+  KuCoin POP/USDT on BEP20: preConfirms 15, confirms 60, withdrawal 700
+  POP (min 1,400), USDT $1. BSC blocks 0.45 s; public nodes see a head
+  ~155 ms after it is sealed. Who restores each pool, from 8,000 blocks of
+  Swap logs: `docs/evidence-2026-09-24/reports/04-speed-who-takes-gaps.json`.
+- 2026-09-24, the live path against real BSC state with state overrides
+  (nothing sent): V3 SmartRouter multicall(deadline) and V2 router, both
+  directions, approval then swap, 23/23 checks (`scripts/rehearse_live.py`).
 
 ## Verdict (2026-09-23): no, not as a business
 
@@ -135,7 +180,12 @@ pools are restored within a block by searchers whatever moved first. No
 route meets the gate for a next-block executor once own impact is
 charged; the plan's "POP alone, $40–80 a day" is withdrawn.
 
-## The open question (2026-09-23): is a block-speed system worth building?
+## The open question (2026-09-23): is a block-speed system worth building? Answered 2026-09-24: no
+
+Answered by the on-chain speed study (see the top section): the reachable
+routes are taken at transaction index 1 of the first block by 9–12 bots;
+the gate below was also failed once stale-book trades and own impact were
+charged. Kept for the record:
 
 The verdict above is for *this* system: six-second REST polling, a swap
 landing two seconds after the decision. The measurements say the spread
@@ -159,7 +209,7 @@ standing gaps were found on one of 94 KuCoin tokens at 24 bps class-C
 fees; exchanges with many thin altcoin books and lower fees (MEXC, Gate,
 Bitget) multiply that set without changing the engine's core.
 
-## Where the evidence points
+## Where the evidence pointed (2026-09-22; superseded by the top section)
 
 After the audit and the 1-second measurement, the expected outcome is
 **no** at this capital, polling speed and fee tier: the routes that carried
@@ -189,7 +239,10 @@ python -m scripts.measure_taker_reality --duration 43200 --output out/taker_real
 python -m scripts.analyse_taker_reality out/taker_reality_final.jsonl
 ```
 Default tokens: POP, MUBARAK, AIOZ, WOD, TOKEN, AKE. About 350 MB on disk;
-KuCoin request budget about 55% used.
+KuCoin request budget about 55% used. **It actually ran 2026-09-22 19:33
+to 09-23 07:33 UTC (night), and WOD is absent from the file.** POP's pass
+was never confirmed on a second day until `out/taker_reality_pop_day2.jsonl`
+(started 2026-09-24 09:52 UTC, daytime).
 
 **Decision rule, per route, from the replay "every 6 s, as the engine":**
 PASS only if delivered profit is positive on at least 10 replayed trades,
@@ -215,12 +268,18 @@ different system.
 
 Taker fills at the visible level-2 book with no queue; KuCoin VIP0 with
 the KCS discount (fee = base rate × class coefficient × 0.8, from the
-ticker, not from an account); gas from a static table (`CHAIN_GAS_USD`);
+ticker, not from an account); gas read from the chain every 600 s
+(`gas:` in config.yaml; `CHAIN_GAS_USD` is the dated fallback);
 V3 depth = synthetic balanced reserves, capped at the router-measured
-ceiling; drift = the route's own conditional follow-ups, square-root
-scaled from the 6 s cadence to the chain latency table; no sandwich
-(impact ≤ 0.5%); book memory 120 s (the report counts levels gone /
-refilled / expired so the window can be judged); rotation delays
+ceiling; drift = the route's own conditional follow-ups triggered by the
+chain-confirmed trade condition, the worst of them while fewer than 8, no
+chain-priced taker trade before a route has one, favourable moves scaled
+down by sqrt(latency/elapsed) and adverse moves kept whole; own pool
+impact decaying with a 2,000 s half-life (the slowest measured recovery
+of other traders' moves); no sandwich (impact ≤ 0.5%); book memory: a
+taken level stays reduced while it stands, a moved order is recognised by
+its size for 300 s, one memory per market (the report counts levels
+gone / refilled / held / moved); rotation delays
 (withdrawal 600–900 s, deposit 120–900 s per chain, assumed) and a
 600 s wait before paying for a transfer, since one $250 trade empties a
 $250 bucket and the first smoke run paid a $2.06 fee to refill what a
@@ -264,19 +323,35 @@ total is over N × $1,000, not $1,000.
 - **Compare runs at the same `--interval`.**
 - A counter that is computed but not printed is invisible; check the
   report shows it. Every guard added in the audit has a report line.
+- **A headline must say what it sums.** "Simulated net profit" summed
+  trades and never subtracted transfers; three documents built on it.
+  Print gross, costs and net side by side.
+- **Before building for speed, look at who wins on chain.** Swap logs show
+  the sender, the transaction index and the gas paid; one evening of them
+  settled a question a week of engineering would have.
+- **An order retried after an uncertain answer is a second order.** Never
+  resend; halt and look it up where settled orders are listed.
+- **Validate a replay on start times other than the first hour.** The drift
+  fix looked right until 55 fresh engines at other start hours booked the
+  reversal routes as winners again.
 - On Windows, heredocs mangle `\n` inside Python sources: edit files with
   the Edit tool, not shell-generated Python.
 
 ## Running things
 
 ```
-python -m pytest                      # 1,128 tests, ~1.5 min
+python -m pytest                      # 1,720 tests, ~1.3 min
 python -m arbsim selftest             # paper replication
 python -m arbsim run --duration 43200 --interval 6 --evm-only \
     --checkpoint-interval 3600 --output runs/NAME
 python -m arbsim run ... --no-rotation     # comparison: buckets never refill
 python -m scripts.measure_taker_reality --tokens AKE,COQ --duration 3600
-python -m scripts.rehearse_live --token HANA --notional 50
+python -m scripts.scan_venues --duration 43200 --interval 60 --output out/NAME.jsonl
+python -m scripts.analyse_venues out/NAME.jsonl
+python -m scripts.rehearse_live --token POP --pool 0xE5ce5bc4785CD2a246151364f5A190ceE3FDb142 --notional 50
+python -m scripts.live_once          # one cycle, unarmed dry run, typed confirmation
+python -m scripts.live_status        # status, unwind planner, --resolve
+python -m scripts.kucoin_preflight --symbols POP-USDT --need USDT=100   # operator's key only
 ```
 
 Outputs: `runs/NAME/report.txt` (readable; has REALISM ADJUSTMENTS and the
@@ -289,8 +364,12 @@ only makes the simulator more optimistic.
 `runs/` and `out/` are not in git. Keep `runs/full24` (+ `.log`),
 `runs/long1`, `runs/invsmoke`, `runs/audit-smoke`, `runs/real1`,
 `out/dc_universe.jsonl`, `out/dc_confirmed.jsonl`, `out/persist2.jsonl`,
-`out/taker_reality_1.jsonl`: they are the evidence the audit and the
-measurement documents cite.
+`out/taker_reality_1.jsonl`, `out/taker_reality_final.jsonl`,
+`out/blocks_final.jsonl`, `out/venues_day1.jsonl` (+ `.log`),
+`out/taker_reality_pop_day2.jsonl`: they are the evidence the audit, the
+measurement documents and the 2026-09-24 verification cite. The agents'
+reports and the from-scratch replay code are in git under
+`docs/evidence-2026-09-24/`.
 
 ## Working with the user
 

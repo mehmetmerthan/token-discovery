@@ -1,0 +1,142 @@
+{
+ "files_created": [
+  "C:/Projects/Finance/token-discovery/scripts/scan_venues.py",
+  "C:/Projects/Finance/token-discovery/scripts/analyse_venues.py",
+  "C:/Projects/Finance/token-discovery/tests/test_scan_venues.py",
+  "C:/Projects/Finance/token-discovery/out/venues_smoke.jsonl",
+  "C:/Projects/Finance/token-discovery/out/venues_smoke.log",
+  "C:/Projects/Finance/token-discovery/out/venues_smoke_analysis.json",
+  "C:/Projects/Finance/token-discovery/out/venues_smoke_oldcode.jsonl (superseded run; kept because sample 3 shows DexScreener serving POPCAT 10% off)",
+  "C:/Projects/Finance/token-discovery/out/venues_smoke_run2.jsonl + .log (superseded; shows LUCIC ranked clean before the GoPlus 4029 fix)",
+  "C:/Projects/Finance/token-discovery/out/venues_smoke_run3.jsonl + .log (superseded; sample 10 shows the stale-WETH-price artifact, 90 false opens)"
+ ],
+ "how_to_run": "From the repo root (C:/Projects/Finance/token-discovery). Scan: `venv/Scripts/python.exe -m scripts.scan_venues --duration 600 --interval 60 --output out/venues_smoke.jsonl`. Startup takes about 66 s to download listings from 8 venues and look up about 4,000 DEX tokens, then one sample per 60 s (each takes 30-60 s). Analyse: `venv/Scripts/python.exe -m scripts.analyse_venues out/venues_smoke.jsonl [--top 40] [--json out/x.json] [--include-flagged]`. Useful scanner options: --venues (default kucoin,mexc,gate,bitget,htx,bingx,bybit,okx), --chains (default bsc,base,ethereum,arbitrum,solana), --min-volume 20000, --min-liquidity 50000, --sizes 100,300,1000, --margin-bps 10, --require-known-transfers (drops MEXC/BingX/Bybit/OKX, which publish no transfer status), --fee-discount (applies platform-token discounts; off by default), --refresh-minutes 30 (re-reads listings, transfer status, gas and taxes). Caps: --max-books-per-venue 60, --max-chain-confirms 60, --max-jupiter 8, --max-tax-lookups 12. For a decision-grade run, use 12 daytime hours: `--duration 43200 --interval 60`. Nothing is signed or broadcast. The quotes are eth_call views and keyless HTTP.",
+ "tests_run": "tests/test_scan_venues.py: 41 tests, all passing. They cover EVM/Solana address normalisation; exclusion of stables, majors and leveraged tokens; bridgeable counters; protocol-fixed vs assumed DEX fees; pair orientation with the token as base or as quote; best-pool choice; raw gap both ways; DexLeg inverse, tax and scale; a flat market losing in both directions (the missing-leg guard); a hand-checked net; the CEX walk capped at displayed depth on both sides; depth within the gap; OKX 4-field levels; per-venue parsers (KuCoin fee class from the ticker, Gate percent fee with inverted flags and withdraw_delayed, Bitget areaSymbol filter, HTX baseChain, MEXC chainless address, book shapes, crossed books rejected); build_routes (contract, chain_by_dex, inferred accepted within 5% and rejected at 25%; closed transfers, low volume, >35% mismatch, --require-known-transfers); GoPlus EVM/Solana parsing, honeypot blocking, the 4029 rate limit treated as a failed lookup, and a getter without a simulated figure failing closed; live valuation of the native counter; extrapolated sizes never chosen as best; the analyser's episodes (only a closed sample ends one), pending counted as unknown, taxed_seen_elsewhere, and ceiling = min(episodes scaled to a day, 10% of volume x median bps). Full suite: 1,169 passed (the previous 1,128 plus 41 new). `python -m arbsim selftest`: all 8 check groups pass. ruff F/E9 is clean on the three new files; 3 existing findings sit in pre-existing scripts I did not touch. No existing file was edited and nothing was committed.",
+ "smoke_run": "Final 10-minute run (out/venues_smoke.jsonl) with the final code, 2026-09-24 01:10-01:20 UTC, 10 samples at 60 s, 0 sample failures, 0 book errors. Universe: 2,045 routes on about 600 pools. By venue: kucoin 276, mexc 480, gate 345, bitget 196, htx 185, bingx 251, bybit 179, okx 133, from 4,011 DexScreener token lookups. Largest rejections: gate low_volume 812, mexc no_pool 557, low_liquidity 352, bingx inferred_no_match 319. Gas was read from RPC: bsc $0.0077, base $0.0232, ethereum $0.0507, arbitrum $0.0308 per swap; Solana $0.01 assumed. The run wrote 1,947 route rows, 376 of them open. Open rows by DEX price source: chain_quote 214, jupiter 51, chain_spot 23, feed 88; the feed-only rows are structurally unconfirmable Uniswap V4 pool ids and are flagged. 245 rows looked open on the feed but could not be confirmed and were counted as unknown. 180 screen-passing rows had no book fetched (cap), almost all in the first 3 samples. GoPlus answered 91 times and rate-limited twice (handled by a 90 s cooldown).\n\nHEADLINE (negative, stated first): no route shows a confirmed, repeated, clean edge large enough to matter.\n- Clean routes (contract identity, transfers published and on, tax simulated) open on most samples earn cents per episode on $100-300: TORN/HTX $6.18, MYRO/KuCoin $0.56, XAUM/KuCoin $0.41, KCS/KuCoin $0.12. Every one has a caveat: TORN is HTX-only (HTX 174 bps below other venues); MYRO's $0.69 withdrawal fee exceeds its $0.56 per episode.\n- The $150-160-per-$1,000 routes (MEXC CELL, MEXC ZKJ) and the other >500 bps gaps all rest on unverifiable MEXC identity and transfer status, or on one venue disagreeing with every other. That is the COQ pattern, not an opportunity.\n- The day$ ceilings printed by the analyser are 10-minute extrapolations. They are for choosing what to measure next, not expected profit.\n\nBugs the smoke runs themselves exposed, all fixed and tested before the final run:\n1. DexScreener's pairs endpoint served POPCAT 10% off the market for one sample. That put a $100 phantom at the top of the ranking. Fixed: an unconfirmed but confirmable row is now pending, not open, and confirmation slots go to the widest margins first.\n2. GoPlus signals its rate limit as HTTP 200 with code 4029. This was cached as a clean token, and LUCIC (4.5% tax each way) came out as the best clean route. Fixed: a failed lookup is never cached, and a route needs a simulated tax to count as clean.\n3. Pools paired with WETH were valued with DexScreener's lagging ETH price. An ETH move made 90 of 128 opens in one sample false. Fixed: native counters are valued from the same sample's CEX mids.\n4. GIGGLE (5% tax) and ROBO (thin in-range V3 depth) are now removed by the tax check and the QuoterV2 scale.",
+ "candidate_routes": [
+  {
+   "venue": "htx",
+   "token": "TORN",
+   "chain": "ethereum",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 212,
+   "net_bps_at_300": 204.4,
+   "gross_gap_bps": 362.1,
+   "cex_depth_usd_within_gap": 474,
+   "transfers_enabled": true,
+   "pool": "0x97a5a0B2D7Ed3accb7FD6404A1f5CA29320905AF (Uniswap V3, 1% tier read on chain, WETH, $330k TVL)",
+   "notes": "Open 10 of 10 samples, 1 episode, $6.18 per episode at $300. Confirmed on chain and by QuoterV2 (scale 0.999); GoPlus tax 0. BUT HTX's mid is 174 bps below every other venue listing the same contract (it was 700 bps in earlier runs). The gap belongs to HTX, not the market. That is typical of deposits/withdrawals that are published as 'allowed' but blocked in practice (Tornado Cash token). Withdrawal fee $2.14. Only $474 of book sits inside the gap. Verify HTX TORN withdrawals manually before believing it."
+  },
+  {
+   "venue": "kucoin",
+   "token": "MYRO",
+   "chain": "solana",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 52.8,
+   "net_bps_at_300": -8,
+   "gross_gap_bps": 210.9,
+   "cex_depth_usd_within_gap": 221,
+   "transfers_enabled": true,
+   "pool": "CV2m2hK9wfugve2dySNLSWQuyM9R2tRwXeUTuUWzh8Dr (pumpswap, SOL, $152k TVL)",
+   "notes": "Open 10 of 10 samples, confirmed by a Jupiter quote at size. Only the $100 size is positive: $0.56 per episode, which is less than KuCoin's $0.69 MYRO withdrawal fee. KuCoin is 93 bps below other venues. Gate MYRO is also open but at 11 bps. Not viable."
+  },
+  {
+   "venue": "kucoin",
+   "token": "XAUM",
+   "chain": "ethereum",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 47.8,
+   "gross_gap_bps": 98.4,
+   "cex_depth_usd_within_gap": 909,
+   "transfers_enabled": true,
+   "pool": "0x1B8045234dE7671a02204d12c9B61a40cEf4EA83 (Uniswap V3 0.05%, USDT, $114k TVL)",
+   "notes": "Gold token (Matrixdock). Open 8 of 10 samples in 2 episodes, chain-quoted; $0.41 per episode at $100. The $300 figure is omitted because the quote was taken at $100 and larger sizes were only extrapolated. Class-3 KuCoin fee (30 bps). No other venue lists the contract. Withdrawal fee $4.28, about 10 episodes' profit. Small but real-looking; worth one 12-hour recording at most."
+  },
+  {
+   "venue": "kucoin",
+   "token": "KCS",
+   "chain": "ethereum",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 3.1,
+   "net_bps_at_300": 6.3,
+   "gross_gap_bps": 57.2,
+   "cex_depth_usd_within_gap": 28219,
+   "transfers_enabled": true,
+   "pool": "0xB26a868fFA4Cbba926970D7ae9c6a36D088eE38C (Uniswap V3 0.3%, WETH, $4.9M TVL)",
+   "notes": "Open 9 of 10 samples, 7.8 bps at $1,000. Deep on both sides, but the edge is a few bps: $0.12 per episode at $300, against a $3.58 withdrawal fee. Within the noise of the model."
+  },
+  {
+   "venue": "gate",
+   "token": "HIGH",
+   "chain": "ethereum",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 24.5,
+   "gross_gap_bps": 131,
+   "cex_depth_usd_within_gap": 586,
+   "transfers_enabled": true,
+   "pool": "0x3854612b93B140726167cCA5418B01E832515d42 (Uniswap V2, WETH, $90k TVL)",
+   "notes": "Open 6 of 10 samples in 2 episodes, chain-quoted at $100 only (larger sizes extrapolated, so omitted). $0.33 per episode. Gate is 99 bps below other venues. Tiny."
+  },
+  {
+   "venue": "mexc",
+   "token": "CELL",
+   "chain": "ethereum",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 1983.5,
+   "net_bps_at_300": 1896.1,
+   "gross_gap_bps": 2143.9,
+   "cex_depth_usd_within_gap": 4453,
+   "pool": "0x9C4CC862F51B1Ba90485De3502AA058CA4331F32 (Uniswap V2, WETH, $88k TVL)",
+   "notes": "NOT A RESULT; transfers unknown (MEXC does not publish them without a key). The numbers ($158.68 per $1,000, confirmed by getAmountsOut, GoPlus tax 0) are real for the ETH pool. But MEXC publishes an address without a chain, and the chain was taken from where the pool is. MEXC's price agrees with CELL on another venue (+58 bps by symbol), which suggests MEXC trades the BSC token and the ETH pool is a separate illiquid market 20% higher. Flagged identity=contract_chain_by_dex, transfers=unknown."
+  },
+  {
+   "venue": "mexc",
+   "token": "ZKJ",
+   "chain": "bsc",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 1710.1,
+   "net_bps_at_300": 1645.3,
+   "gross_gap_bps": 1886.9,
+   "cex_depth_usd_within_gap": 5748,
+   "pool": "0x5968FEACbA91D55010975E0CFe8ACfc32664ad33 (PancakeSwap V3 0.01%, USDT, $119k TVL)",
+   "notes": "NOT A RESULT; transfers unknown. MEXC-only listing, 17-19% below the pool for 10 of 10 samples, chain-quoted (scale 0.99). A gap this size persisting on one venue is the signature of suspended transfers."
+  },
+  {
+   "venue": "okx",
+   "token": "LSK",
+   "chain": "ethereum",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 223.6,
+   "net_bps_at_300": 221.1,
+   "gross_gap_bps": 350.9,
+   "cex_depth_usd_within_gap": 27949,
+   "pool": "0x6af632b8...d0d1d2 (Uniswap V4 pool id, ETH, $587k TVL)",
+   "notes": "NOT A RESULT; transfers unknown. Identity inferred by symbol (OKX publishes no contract), OKX is 390-405 bps below every other venue (likely the legacy LSK coin or a closed deposit route), and the V4 pool cannot be quoted, so the price is feed-only with an assumed 100 bps fee."
+  },
+  {
+   "venue": "bitget",
+   "token": "GOMINING (GMT)",
+   "chain": "ethereum",
+   "direction": "buy_cex_sell_dex",
+   "net_bps_at_100": 213.8,
+   "net_bps_at_300": 168.2,
+   "gross_gap_bps": 350.6,
+   "cex_depth_usd_within_gap": 37534,
+   "transfers_enabled": true,
+   "pool": "0x00542bd7...5842792 (Uniswap V4 pool id, USDT, $130k TVL)",
+   "notes": "NOT AN OPPORTUNITY, checked by hand. It shows +200 bps on KuCoin, Gate, HTX and Bitget alike, but the V4 pool cannot be quoted on chain (the scanner used an assumed 100 bps fee and flagged dex_unconfirmed). GoPlus lists this pool's fee as 0.029986, i.e. about a 3% hook fee on GoPlus's scale (V2 reads 0.0030), which is larger than the gap."
+  }
+ ],
+ "known_limitations": [
+  "It is a 10-minute smoke run at night (01:10-01:20 UTC), outside the active windows the project measured (09:00-12:00 and 18:00-19:00 UTC). Every day$ ceiling is an extrapolation from a few episodes. The hypothesis that lower-fee venues have more POP-type standing gaps is neither confirmed nor rejected yet; that needs a 12-hour daytime recording and the project's per-route PASS rule.",
+  "MEXC (the lowest fee, 5 bps, and the most thin books) publishes no chain, deposit/withdraw status or withdrawal fee without an API key. Its routes are identity=contract_chain_by_dex, transfers=unknown, and every large MEXC gap found looks like a closed-transfer or wrong-chain artifact. A read-only MEXC key (env var, no trade or withdraw permission) is the single most useful next step. BingX, Bybit and OKX publish no contracts at all (identity inferred by symbol within 5%) and no transfer status.",
+  "Uniswap V4 pools (DexScreener gives a 32-byte pool id, not a contract) cannot be priced on chain: there is no PoolKey for the V4 Quoter. Their rows use the feed price and an assumed 100 bps fee, flagged dex_unconfirmed. GOMINING shows a V4 hook fee can be about 3%, so treat every V4 route as unverified.",
+  "V3 depth away from the quoted size is a constant-product model on half the TVL, scaled by one QuoterV2/router/Jupiter quote per (pool, direction) per sample. Sizes above the quoted one are marked extrapolated and never chosen as best, but sizes below it use the same scale. V2 routes with no known router (e.g. Uniswap V2 on Base) and Algebra/other V3 forks get chain spot price only (no_exec_quote).",
+  "Taxes: GoPlus is free-tier (about 24 calls a minute) and rate-limits with HTTP 200 code 4029. On-chain getter probes miss taxes hidden behind non-standard getters (LUCIC). Routes without a GoPlus answer are tax_weak or tax_unchecked and are kept out of the clean table. A Token-2022 fee may be charged twice on Solana, since Jupiter may already include it (conservative).",
+  "Solana confirmation uses keyless api.jup.ag at 0.5 req/s, so at most 8 quotes a sample. Solana gas is an assumed $0.01 and excludes Jito tips, which the research puts at 50-70% of profit for contested arbitrage. Decimals still come from scripts/jupiter.py's lite-api token search (being retired), with a chain fallback.",
+  "DexScreener /tokens/v1 returns only the top pool per token, so a more liquid second pool is not considered unless the top pool is unbridgeable (up to 120 deeper lookups at startup). Pools paired with anything but USDT, a dollar stable or a wrapped native are rejected rather than priced.",
+  "Fees are taker VIP0 before platform-token discounts. HTX (20 bps), BingX, Bybit and OKX (10 bps) come from the published schedule, not per symbol. Bitget's per-symbol field shows 20 bps on 53 legacy majors, which contradicts its published 10 bps. A native-counter hop is charged 5 bps plus gas; USDC vs USDT is charged 1 bp.",
+  "The episode rule counts a standing gap once, and a gap that closes and reopens between 60-second samples counts again. This is not the moved-order-by-size rule from the 2026-09-23 re-scan. Transfer costs are not charged per trade; the withdrawal fee in USD is reported per row where the venue publishes it. Inventory price risk is excluded. The screen does nothing about latency: the project's own measurements show these gaps are usually taken within about 2 s, which a 60-second screen cannot see.",
+  "Execution capacity is limited by CEX depth inside the gap, which is typically a few hundred to a few thousand dollars on the thin routes. Book depth is the displayed level-2 book (100-400 levels, depending on venue)."
+ ]
+}

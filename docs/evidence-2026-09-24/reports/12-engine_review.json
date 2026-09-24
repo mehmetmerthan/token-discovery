@@ -1,0 +1,105 @@
+{
+ "findings": [
+  {
+   "title": "Drift still books the fast-reversal routes as winners: a route draws only from the route-uniform pool until it has 8 samples of its own, and AKE/MUBARAK never reach 8 in 12 hours",
+   "file": "arbsim/sim/drift.py",
+   "line": 320,
+   "severity": "high",
+   "evidence": "Harness: scratchpad/review_engine/review_replay.py. It imports integrate/engine_replay.py (REPO = this worktree) and drives the engine's own RouteBot through out/taker_reality_final.jsonl at 30 s feed lag, with 20 drift seeds per scenario (seeds.json, seeds_gas.json). 'Recorded' below means decided profit plus the recorded pool move 2 s later.\n\nAs shipped, recorded gas (booked minus recorded, mean over seeds):\n- AKE +$2.64. Booked -$0.97 and above zero in 9 of 20 seeds; recorded -$3.61 and below zero in all 20.\n- AIOZ -$1.02. Booked a loss in 15 of 20 seeds; the recording shows +$0.48 in every seed.\n- MUBARAK +$0.33.\n- POP -$0.12.\n- Total +$1.82; booked exceeds recorded in 16 of 20 seeds.\n\nAs shipped, measured BSC gas $0.006 (the new table value; the smoke run read $0.0058):\n- AKE +$3.92. Booked +$0.22 (above zero in 10/20) against -$3.70 recorded.\n- MUBARAK +$1.47. Booked +$0.36 (above zero in 16/20) against -$1.11, which is a loss in every seed.\n- AIOZ -$0.84. POP -$0.80.\n- Total $10.85 booked against $7.10 recorded (+53%); optimistic in 18 of 20 seeds.\n\nThe fix reports' 'wrong in the pessimistic direction overall' and 'within about $1' rest on seed 0. That seed is one of the 4 (recorded gas) or 2 (measured gas) pessimistic seeds.\n\nMechanism:\n- Chain-conditioned samples over 12 h: AKE 3-7, MUBARAK 2-6, against MIN_SAMPLES = 8. AKE made 0 own draws in all 20 seeds.\n- The pool is picked route-uniformly over AIOZ, AKE, MUBARAK, POP and TOKEN, and three of those close at about 0 bps.\n- probe_drift.py: AKE with 7 own samples at 96 bps is charged 35.6 bps on average, and 58.5% of its draws charge 0. The 8th sample jumps the charge to 96 bps.\n\nAlternatives on the same harness:\n- Own sample with probability n/(n+1): per-route bias at most $0.80. Sign errors at measured gas: AIOZ 1, AKE 0, MUBARAK 2 of 20.\n- Own samples as soon as there is one: 0 sign errors at measured gas. AKE -$1.74 (conservative), MUBARAK +$0.02, AIOZ $0.00.\n\nTest gap: test_one_busy_route_cannot_drown_the_pool claims to protect AKE but asserts only for a third route. With owner=AKE and 4 own samples, AKE draws its own reversal half the time.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "In ExecutionDrift.draw_bps, when 0 < own samples < MIN_SAMPLES, draw the route's own sample with probability n/(n+1) (tested: at most $0.80 bias per route), or always use own samples (conservative). Use the pool only for a route with no samples. Print each route's own-sample count in report.txt. Quote engine replays as a distribution over drift seeds, not seed 0. Rewrite the pool test to assert the charge on the route that owns the reversal samples."
+  },
+  {
+   "title": "Report regression from the merge: CAP$, SUST$/HR and score for untraded routes use the deeper book side, because _walked_side falls back to gap_direction, which screen() no longer sets",
+   "file": "arbsim/report/aggregate.py",
+   "line": 986,
+   "severity": "medium",
+   "evidence": "probe_walked_side.py: a route screens a sell-side gap five times (exchange bid 2.03 over a 2.00 pool). The bids it would walk hold $20.30; the asks hold $20,600. It never trades.\n- On HEAD: gap_direction = 0, _walked_side = None, _route_capacity = $300.00.\n- The same probe on 686d0d7 (the report branch alone): gap_direction = 1, side 'ask', capacity $20.30.\n\nThe drift branch moved gap_direction into _note_trade_condition, and evaluate() and observe_chain() reset it to 0, so the documented fallback ('the direction of the last gap it screened') is dead in a real run. test_route_capacity_is_the_side_walked covers only the path through trades. capacity_usd feeds CAP$, sustainable_usd_per_hour (opportunity x capacity) and TokenSummary.score(), which sets the ranking.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Keep a separate screen direction (for example bot.screen_direction, set in screen() from sell_cex_edge against buy_cex_edge) and read it in _walked_side. Leave gap_direction to the drift model. Add a test that screens without trading and checks the capacity side."
+  },
+  {
+   "title": "The 300 s own-impact half-life is the fastest decay the measurements allow, and the docstring says it errs the other way",
+   "file": "arbsim/config.py",
+   "line": 736,
+   "severity": "medium",
+   "evidence": "The docstring's reasoning:\n- It cites 51-90% retention of other traders' pool moves at 300 s and concludes 'the impact fades no slower than the market's own moves'.\n- A 300 s half-life keeps 50% at 300 s, which is less than every measured route.\n\nThe measurements (wf1/rederive.json, another agent's measurement; I did not re-derive it):\n- POP keeps 51-75% at 300 s, a half-life of roughly 310-720 s.\n- HANA and UB keep 70-90%, roughly 580-1,970 s.\n\nOur swap therefore fades faster than any measured pool, and the next trade is priced on a pool carrying less of it. That is the booking direction.\n\nThe rescan's own-impact table (docs/rescan-2026-09-23.md) shows the half-life decides the sign on the routes where impact matters: HANA +$6.67 at H=120 s against -$28.99 at H=600 s, UB +$9.68 against -$0.47.\n\nOne global assumed value is used where per-route measurements exist. The engine replay has no HANA or UB data, so this was not run.",
+   "confirmed_by_running_code": false,
+   "suggested_fix": "Default to the slow end of what was measured (600 s or more, or no decay), or read per-route half-lives from the recordings. Correct the docstring's direction claim."
+  },
+  {
+   "title": "Book memory does not recognise a consumed order that leaves the snapshot and comes back at the same price and size; the analysers' signature rule does",
+   "file": "arbsim/sim/bookmemory.py",
+   "line": 252,
+   "severity": "low",
+   "evidence": "probe_memory.py, case 1: take 125 @ 2.059, then one snapshot without that level, then 125 @ 2.059 again. Result: gone 1, relocated 0, and $257.38 is crossing again, so the order is eaten again. The reason is that _relocate skips a candidate at the entry's own price ('if math.isclose(level.price, origin...): continue').\n\nscripts/analyse_blocks.replay's signature rule excludes that level: no usable level above 2.0.\n\nCase 2: an order that moves to a price occupied in the previous snapshot by an order that has since left is also not recognised ($257.25 crossing).\n\nOn the final recording at 6 s the same-price return happened 6 times in 12 h and affected no trade: the booked figures are identical with the rule added.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Allow the origin price as a relocation candidate, so a vanished entry whose price returns with its size is rebound in place. Add a test for the flicker case."
+  },
+  {
+   "title": "The book-level counters count relocation hops, not levels, so one consumed order on a moving same-size grid reads as hundreds of gone levels",
+   "file": "arbsim/sim/bookmemory.py",
+   "line": 188,
+   "severity": "low",
+   "evidence": "probe_chase.py: one 100-token level is taken, then a grid of same-size bids is re-quoted for 600 s.\n- Counters: gone 100, relocated 100, with 1 remembered entry still subtracting 100 tokens.\n- The report line (render.py:293) reads 'levels we took: gone / refilled / held 100 / 0 / 0 (moved: 100 gone levels back at another price...)'.\n\nThe same inflation appears in real output: the replay shows MUBARAK 192 gone and 190 moved from 2 trades; the live smoke run shows POP 5/5 from 2 trades.\n\nThe engine also follows a moved order indefinitely, because each hop resets the window. analyse_blocks instead expires the signature 300 s after consumption. That difference only refuses liquidity, and not much of it: POP makes 12 trades with relocation on and 13 with it off.\n\ntest_an_order_walked_down_the_book_is_followed hard-codes relocated == 8 for a single order.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Count distinct consumed entries that ever left or moved (a flag per entry), and print hops as a separate figure. Relabel the line. Consider bounding the chase from fill time, as the analyser does."
+  },
+  {
+   "title": "'trades priced with our own swap in pool' also counts cycles that were priced with our impact and then never sent",
+   "file": "arbsim/sim/bot.py",
+   "line": 1405,
+   "severity": "low",
+   "evidence": "_note_own_impact increments stats.impacted_trades before the floor and profitability decision.\n- Integrator's live smoke run: POP made 2 trades and only the second has an 'own impact' leg in trades.jsonl, yet the report prints 2. The extra count is the cycle declined under the floor (below_floor 1).\n- Replay at measured gas: POP made 26 trades, 7 with an own-impact leg, and the counter reads 11.\n\nNow that own impact survives non-trading cycles, the overcount grows.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Count in _settle from the booked trip's legs, or rename the line to 'cycles priced with our own swap in pool' and add a count of booked trades."
+  },
+  {
+   "title": "The 'follow-up reads of an open gap N (the drift model's samples)' line misstates the sample count, and no per-route sample count is printed",
+   "file": "arbsim/report/render.py",
+   "line": 129,
+   "severity": "low",
+   "evidence": "Smoke run: the line reads 2, while POP's drift had 11 conditional samples. 9 of them were closed by the next evaluation, not by a follow-up read.\n\nWhether a route's drift is its own or borrowed depends on it reaching 8 own samples (finding 1). report.txt never shows that count; it appears only as conditional_drift_samples in report.json.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Print the total conditional samples and each route's own count (for example next to COND/POOL/ADV), and drop the parenthetical."
+  },
+  {
+   "title": "A failed gas re-read throws away a fresh chain reading and falls back to the static table",
+   "file": "arbsim/sim/engine.py",
+   "line": 371,
+   "severity": "low",
+   "evidence": "probe_gas.py: an Ethereum read at 2 gwei with ETH at $4,000 gives $1.20 per swap (source 'chain'). One failed re-read 601 s later sets the route to $0.05 (source 'table') for the next 600 s. That is 24 times below the value just measured, and it is the optimistic direction whenever the chain runs above the table.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "On failure, keep the last good reading, labelled stale with its age. Fall back to the table only when no reading exists or it is several refreshes old."
+  },
+  {
+   "title": "With real KuCoin books (sequence > 0), a second route on the same market is refused outright in any tick where another route filled; the reduced-book path the docstrings describe runs only in tests with sequence 0",
+   "file": "arbsim/sim/bookmemory.py",
+   "line": 151,
+   "severity": "low",
+   "evidence": "probe_shared_seq.py: two routes, with 125 @ 2.059 and 2,000 @ 2.055 above a 2.00 pool.\n- Sequence 0: route A books $2,500 and route B books $1,805.90 on the reduced book.\n- Sequence 12345: route A books $2,500 and route B books nothing (declined_book_unchanged 1).\n\nengine.py:131 and bookmemory.py:47-49 say the next route prices the book less what the first took. test_in_one_engine_tick_the_second_route_sees_the_first_routes_fills uses sequence-0 books, so it never exercises what production does. The effect only refuses money, and the fix report mentions it, but the docstrings and the test misdescribe production.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Apply the sequence refusal per route (only for a route that itself filled at this sequence), so later routes price the reduced book. Give the engine test a sequenced book."
+  },
+  {
+   "title": "OUTCOME_TOLERANCE_BPS loosens the believability guard by 5 bps on both sides, but every case its docstring cites passes on the basis conversion alone",
+   "file": "arbsim/sim/bot.py",
+   "line": 63,
+   "severity": "low",
+   "evidence": "_screen_gap_in_trade_basis with no tolerance:\n- 256.2 converts to 262.94, so implied 262.8 is accepted.\n- 360.0 converts to 373.44, so implied 373.2 is accepted.\n- 250.0 converts to 256.41, so implied 256.4 is accepted.\n\nThe tolerance also widens the sell side, which never had a basis problem. It is an unmeasured slack on a guard that exists to refuse unevidenced wins.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Remove the tolerance, or measure it from recorded trades and apply it only where a residual is shown."
+  },
+  {
+   "title": "CLAUDE.md and the docs still read runs/real1's $69.68 as net profit and quote a $109.44 gross that never existed",
+   "file": "CLAUDE.md",
+   "line": 205,
+   "severity": "low",
+   "evidence": "Recomputed from runs/real1: trades $69.68 gross, transfers $39.76, net $29.92. report.json total_profit_usd is $69.68.\n\nThe branch leaves CLAUDE.md:43 and :205 ('the day's gross was $109.44'), docs/run-real1-2026-09-22.md:4 and :33, and docs/verdict-2026-09-23.md:16 unchanged. The audit's fix 1 asked for these to be corrected, and neither fix report lists it as not done.",
+   "confirmed_by_running_code": true,
+   "suggested_fix": "Change the real1 figures to gross $69.68, transfers $39.76, net $29.92 in CLAUDE.md and the three docs, and restate the 'ceiling' as $69.68 gross."
+  }
+ ],
+ "original_findings_status": "Worktree C:/Projects/Finance/token-discovery/.claude/worktrees/engine-int (arbsim resolves there). Full suite: 1,211 passed. python -m arbsim selftest passes all 8 check groups. Of the auditor's 17 reproduction tests (they assert the faulty behaviour), 11 now fail, so those faults are gone. The 6 that still pass are the 4 hand-derived leg checks, H's sell-side control, and E2, which builds standalone bots whose memory is private by design.\n\nPer audit finding:\n- Report net of transfers: fixed in code. The run header, token and route tables, CSVs and report.json now carry gross, transfers and net. Not fixed in the docs: CLAUDE.md and docs still say $69.68 net / $109.44 gross, where the real figures are $69.68 gross, $39.76 transfers, $29.92 net.\n- Drift model (the audit's critical finding): partly fixed.\n  - Fixed: the trigger is now the chain-confirmed trade condition; the coin flip is gone; favourable moves are scaled by the square root of latency over elapsed time.\n  - Not fixed: a route borrows the route-uniform pool until it has 8 samples of its own, and AKE and MUBARAK never get there in 12 hours.\n  - Over 20 drift seeds the engine still books more than the recording: +$1.82 at recorded gas (16 of 20 seeds), +$3.75 or 53% at measured gas (18 of 20). MUBARAK is booked as a winner in 16 of 20 seeds and AKE in 10 of 20; the recording shows both lose in every seed.\n- Exchange depth cap: fixed, now measured per side from the touch. With the final recording and model drift, POP makes 12 trades with $11.05 decided, against $11.08 with no exchange cap at all, so the cap no longer binds wrongly. The audit's 29 analyser trades are not reached for other reasons.\n- Moved order re-eaten: fixed for moves to another price. Not recognised: the same order returning at the same price (the analyser handles this). The counters now count moves rather than levels.\n- Own impact erased by non-trading cycles: fixed. The new 300 s half-life is the optimistic end of what was measured.\n- Sent trades erased under the floor: fixed. The auditor's B test now fails.\n- Growth after the memory window: fixed.\n- Two routes on one market: fixed with one shared memory per market. In production a second route on the market is refused for that tick rather than priced on the reduced book.\n- Believability basis: fixed. It adds an unneeded 5 bps tolerance.\n- ROI per route count: fixed.\n- Not addressed, and not claimed: inventory mark-to-market, KuCoin withdrawFeeRate, USDC conversion pricing.\n\nScripts and outputs are in C:/Users/Mert/AppData/Local/Temp/claude/c--Projects-Finance-token-discovery/b363769a-20d8-4c0a-98a3-e3e2526004a6/scratchpad/review_engine/: review_replay.py, seed_summary.py, seeds*.json, probe_*.py and audit_tests/.",
+ "verdict": "Not ready to quote per-route engine figures for a decision. Most audited mechanics are now correct: net-of-transfers reporting, depth measured from the touch, sent trades booked with their footprint, own impact kept, one shared memory per market, growth handled, and the believability basis. The tests and the selftest pass.\n\nThe headline defect is only partly fixed. I replayed the final 12-hour recording through the engine's own RouteBot over 20 drift seeds. The drift model still books more than the recording: +$1.82 at recorded gas, and at the measured BSC gas it books $10.85 against a recorded $7.10 (+53%). The reversal routes come out as winners: MUBARAK in 16 of 20 seeds and AKE in 10 of 20, while the recording shows both lose in every seed.\n\nThe cause is that a route with fewer than 8 samples of its own draws from a route-uniform pool dominated by routes whose gaps do not reverse. The fix reports' claim that the model is 'pessimistic overall' comes from seed 0, one of the few pessimistic seeds. Drawing a route's own samples with probability n/(n+1) cut the per-route bias to $0.80 or less on the same harness.\n\nThe merge also introduced a report regression. The capacity figures (CAP$ and SUST$/HR) and the ranking for routes that never trade now use the deeper side of the book: $300 where the side the route would walk holds $20.30.\n\nThe rest are low-severity:\n- Report counters that misstate their lines.\n- A same-price order that returns to the book is re-eaten.\n- A 300 s own-impact half-life at the optimistic end of the measurements.\n- A gas fallback that discards a fresh chain reading.\n- Real1 figures left wrong in CLAUDE.md and the docs.\n\nNone of this overturns the existing 'no' on the strategy; it concerns whether the engine's per-route numbers can be trusted."
+}

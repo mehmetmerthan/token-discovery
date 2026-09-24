@@ -1,5 +1,12 @@
 # The system that could capture it: a next-block executor for exchange-led dislocations
 
+> **Superseded, 2026-09-24** (`docs/verification-2026-09-24.md`): do not
+> build this. Swap logs show 9–12 bot contracts restoring UB, HANA, AKE and
+> MUBARAK at transaction index 1 of the first block after a KuCoin move
+> (builder bundles, floor gas); UB and HANA do not lag as this plan
+> assumed. POP, the one unpatrolled pool, is limited by KuCoin's book, not
+> by speed.
+
 Written 2026-09-23 while the block-resolution recording ran, so that the
 decision on the full file is a build decision. Numbers below are from the
 first 4.5 hours of `out/blocks_final.jsonl`; the final section is filled in
