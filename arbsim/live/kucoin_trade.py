@@ -54,6 +54,34 @@ USD_QUOTES = ("USDT", "USDC")
 RATE_LIMITED_CODES = ("429", "429000")
 """KuCoin's "too many requests": refused before anything was created."""
 
+REFUSED_BEFORE_ACCEPTANCE = frozenset({
+    # the request itself: headers, clock, key, passphrase, signature, IP, permission
+    "400001", "400002", "400003", "400004", "400005", "400006", "400007",
+    "404000",  # no such endpoint
+    "415000",  # unsupported media type
+    "400100",  # parameter error
+    "400200",  # forbidden to place an order
+    "400500",  # country or region not supported
+    "400600",  # symbol not available
+    "400700",  # transaction restricted
+    "411100",  # user frozen
+    "200001",  # order creation suspended for this pair
+    "200003",  # too many open orders
+    "200004",  # balance insufficient
+    "200009",  # identity verification required
+    "230003",  # balance insufficient
+    "900001",  # symbol does not exist
+})
+"""KuCoin error codes on an order's POST that prove no order was created.
+
+An allowlist, not a denylist: every other code on a write is uncertain --
+looked up, never resent -- because a code this list does not name cannot be
+shown to mean refusal.  KuCoin's spot table has 500000 "Internal Server
+Error", which can come in an HTTP 200, 230005 "system busy, try again", and
+102426 "duplicate user-defined unique order ID", which says an order with
+that clientOid exists.  A rate limit (``RATE_LIMITED_CODES``) is the one
+other refusal, and the only one worth resending."""
+
 _CLIENT_OID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 """KuCoin's clientOid alphabet and length.  Checked because the id is also
 a URL path segment in the lookup, where a slash would address another
@@ -470,6 +498,36 @@ def sign_request(
     )
 
 
+def read_answer(method: str, where: str, status: int, payload: object) -> dict:
+    """KuCoin's answer to a signed request: the payload, or what it means.
+
+    ``OrderRejected`` only where the answer proves nothing was created: a
+    rate limit, or -- for a write -- a code in ``REFUSED_BEFORE_ACCEPTANCE``.
+    ``OrderUncertain`` for everything a write cannot rule out: an HTTP 5xx,
+    a body that is not an object, and any other code.  A read creates
+    nothing, so any code on a GET is a plain refusal of the read.
+    """
+    code = str(payload.get("code")) if isinstance(payload, dict) else ""
+    if status == 429 or code in RATE_LIMITED_CODES:
+        raise OrderRejected(f"{where} -> rate limited", code=code or "429")
+    if status >= 500:
+        # A gateway error can arrive after the order was accepted.
+        raise OrderUncertain(f"{where}: HTTP {status}, body {payload!r}")
+    if not isinstance(payload, dict):
+        raise OrderUncertain(f"{where}: unreadable response {payload!r}")
+    if code != "200000":
+        message = f"{where} -> {code}: {payload.get('msg')}"
+        if method != "GET" and code not in REFUSED_BEFORE_ACCEPTANCE:
+            # A write answered with a code that does not prove refusal --
+            # 500000 in an HTTP 200, 230005 "system busy", 102426 "duplicate
+            # clientOid" (an order with it exists), anything unlisted -- may
+            # have created the order. Read as "no order", it made the status
+            # tool print a second full sale.
+            raise OrderUncertain(f"{message} (not a code that proves refusal)")
+        raise OrderRejected(message, code=code)
+    return payload
+
+
 class KuCoinTrader:
     """Authenticated KuCoin access, refusing to send anything unless armed.
 
@@ -581,18 +639,7 @@ class KuCoinTrader:
             # The request may have reached the exchange: a timeout on the
             # read says nothing about whether the order was created.
             raise OrderUncertain(f"{where}: no answer ({type(exc).__name__}: {exc})") from exc
-
-        code = str(payload.get("code")) if isinstance(payload, dict) else ""
-        if status == 429 or code in RATE_LIMITED_CODES:
-            raise OrderRejected(f"{where} -> rate limited", code=code or "429")
-        if status >= 500:
-            # A gateway error can arrive after the order was accepted.
-            raise OrderUncertain(f"{where}: HTTP {status}, body {payload!r}")
-        if not isinstance(payload, dict):
-            raise OrderUncertain(f"{where}: unreadable response {payload!r}")
-        if code != "200000":
-            raise OrderRejected(f"{where} -> {code}: {payload.get('msg')}", code=code)
-        return payload
+        return read_answer(request.method, where, status, payload)
 
     async def _get_public(self, endpoint: str) -> dict:
         """An unsigned read of public market data.
@@ -854,8 +901,17 @@ class KuCoinTrader:
             request, {"data": {"orderId": f"dry-{client_oid[:12]}"}}
         )
         data = payload.get("data") or {}
+        order_id = str(data.get("orderId") or "") if isinstance(data, dict) else ""
+        if not order_id and not payload.get("dry"):
+            # Accepted, and no id to read its fill by: the order exists as
+            # far as anyone can tell, so it is looked up by its clientOid,
+            # never read as "not placed" and sold again.
+            raise OrderUncertain(
+                f"POST /api/v1/orders answered 200000 without an orderId for clientOid "
+                f"{client_oid}: {payload!r}"
+            )
         return OrderResult(
-            order_id=str(data.get("orderId", "")),
+            order_id=order_id,
             symbol=rules.symbol,
             side=side,
             size=size,

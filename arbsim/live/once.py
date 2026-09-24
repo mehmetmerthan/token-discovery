@@ -47,7 +47,7 @@ from ..sim.quoting import (
     reference_price_usd,
     venue_fees,
 )
-from .cycle import Direction
+from .cycle import HEDGE_HEADROOM, Direction
 from .kucoin_trade import SymbolRules, format_decimal, to_decimal
 
 APPROVAL_GAS_BUDGET = 80_000
@@ -63,7 +63,7 @@ GAS_PRICE_HEADROOM = 2
 wallet that just clears it is not refused by a spike between the check
 and the send."""
 
-HEDGE_BALANCE_HEADROOM = Decimal("0.01")
+HEDGE_BALANCE_HEADROOM = HEDGE_HEADROOM
 """What a hedge may sell above the quoted delivery.  A swap can deliver
 more than its quote when the pool moves our way before the block; the
 exchange must hold that too, or the hedge fails after the swap settles."""
@@ -570,6 +570,133 @@ def expected_after(
             move(f"kucoin {quote_symbol}", -funds)
         move(f"kucoin {fee_currency}", -fee)
     return expected, ""
+
+
+QUOTE_TOLERANCE = Decimal("0.01")
+"""How far the exchange's dollar balance may be from the books: a cent."""
+
+KCS_TOLERANCE = Decimal("0.0001")
+"""How far the exchange's KCS balance may be from the books, in KCS: about
+a tenth of a cent, above KuCoin's own rounding of a fee."""
+
+KCS_CONVERSION_TOLERANCE = Decimal("0.05")
+"""How far a fee paid in KCS may be from 80% of the reported fee at our KCS
+price: KuCoin converts at its own price of the moment, not our ticker's."""
+
+
+def cycle_tolerances(
+    *,
+    base_symbol: str,
+    quote_symbol: str,
+    native_symbol: str,
+    base_decimals: int,
+    quote_decimals: int,
+    base_increment: Decimal,
+    gas_allowance_wei: int,
+) -> dict[str, Decimal]:
+    """How far each balance may be from the books after one cycle, absolutely.
+
+    Sized to the cycle, not the balance: 2% of each balance passed a
+    doubled fee, $1.50 missing, and on a $4,000 account a whole missing
+    hedge.  The wallet's tokens move by exact integers, so one raw unit;
+    its gas coin by the receipts' gas plus an allowance for what a receipt
+    does not show (an L2's data fee); the exchange's base by one size
+    step, its quote by a cent, KCS by a tenth of a cent.
+    """
+    return {
+        f"wallet {base_symbol}": Decimal(1).scaleb(-base_decimals),
+        f"wallet {quote_symbol}": Decimal(1).scaleb(-quote_decimals),
+        f"wallet {native_symbol}": units_from_raw(gas_allowance_wei, 18),
+        f"kucoin {base_symbol}": to_decimal(base_increment),
+        f"kucoin {quote_symbol}": QUOTE_TOLERANCE,
+        "kucoin KCS": KCS_TOLERANCE,
+    }
+
+
+def kcs_fee_reading(
+    expected: dict[str, Decimal],
+    outcome: object,
+    *,
+    base_symbol: str,
+    quote_symbol: str,
+    cex_price: float,
+    prices_usd: dict[str, float],
+    kcs_discount: float,
+) -> tuple[dict[str, Decimal], dict[str, Decimal]] | None:
+    """The balances if KuCoin took the fee in KCS, as its help page says it does.
+
+    With "Pay Fees with KCS" on, KuCoin records each fill's fee in the
+    market's currency, deducts the discounted fee in KCS and rebates the
+    original: "the 1.00 USDT fee, the 0.80 USDT deduction in KCS, and the
+    1.00 USDT rebate" (kucoin.com/support/30380295503769).  So the fill's
+    ``fee`` may be the undiscounted fee in USDT while USDT does not fall by
+    it and KCS falls instead.  Not yet seen on a real fill, so it is an
+    alternative reading of the same cycle, with the tolerance on KCS
+    widened for KuCoin's conversion price; ``None`` when it does not apply.
+    """
+    fill = getattr(outcome, "fill", None) or {}
+    if not fill or "kucoin KCS" not in expected:
+        return None
+    fee = to_decimal(str(fill.get("fee") or "0"))
+    currency = str(fill.get("feeCurrency") or quote_symbol).upper()
+    kcs_usd = prices_usd.get("KCS") or 0.0
+    if fee <= 0 or currency == "KCS" or not kcs_usd > 0:
+        return None
+    if currency == quote_symbol.upper():
+        fee_usd = fee * to_decimal(prices_usd.get(quote_symbol) or 1.0)
+    elif currency == base_symbol.upper():
+        fee_usd = fee * to_decimal(cex_price) * to_decimal(prices_usd.get(quote_symbol) or 1.0)
+    else:
+        return None
+    key = f"kucoin {currency}"
+    if key not in expected:
+        return None
+    paid_kcs = fee_usd * (1 - to_decimal(kcs_discount)) / to_decimal(kcs_usd)
+    reading = dict(expected)
+    reading[key] = reading[key] + fee
+    reading["kucoin KCS"] = reading["kucoin KCS"] - paid_kcs
+    widened = {"kucoin KCS": KCS_TOLERANCE + paid_kcs * KCS_CONVERSION_TOLERANCE}
+    return reading, widened
+
+
+def reconcile_cycle(
+    expected: dict[str, Decimal],
+    actual: dict[str, Decimal],
+    tolerances: dict[str, Decimal],
+    alternatives: list[tuple[str, dict[str, Decimal], dict[str, Decimal]]] = (),
+) -> tuple[list[str], str]:
+    """Each balance against the books, absolutely; (differences, reading).
+
+    ``expected`` is the books as the venues reported the cycle; each of
+    ``alternatives`` is another way the same cycle can legitimately show
+    (name, balances, widened tolerances) -- a fee paid in KCS.  Empty
+    differences and the name of the reading that matched, or the
+    differences against the books as reported.  A balance expected and not
+    read is a difference: an unread venue is not an agreeing one.
+    """
+    readings = [("as reported", expected, {})] + list(alternatives)
+    first: list[str] = []
+    for name, wanted, widened in readings:
+        limits = {**tolerances, **widened}
+        problems = []
+        for asset in sorted(set(wanted) | set(actual)):
+            if asset not in actual:
+                problems.append(f"{asset}: expected {format_decimal(wanted[asset])}, not read")
+                continue
+            want = wanted.get(asset, Decimal(0))
+            have = actual[asset]
+            allowed = limits.get(asset, Decimal(0))
+            if abs(have - want) > allowed:
+                problems.append(
+                    f"{asset}: expected {format_decimal(want)}, venue reports "
+                    f"{format_decimal(have)} (off by {format_decimal(have - want)}, "
+                    f"allowed {format_decimal(allowed)})"
+                )
+        if not problems:
+            return [], name
+        if not first:
+            first = problems
+    return first, ""
 
 
 # -- the record -----------------------------------------------------------------

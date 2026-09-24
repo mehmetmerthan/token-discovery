@@ -226,14 +226,17 @@ class TestTheReceipt:
         trader = _trader(FakeRpc(simulated=1000 * 10**18, receipt=OK_RECEIPT), rails)
         trader.deadline_margin = 30.0
         asked = {}
-        original = trader.wait_for
+        original = EvmTrader.wait_for
 
-        async def recording(chain, tx_hash, timeout=0.0, interval=0.0):
+        async def recording(self, chain, tx_hash, timeout=0.0, interval=0.0):
             asked["timeout"] = timeout
-            return await original(chain, tx_hash, timeout=0.05, interval=0.01)
+            return await original(self, chain, tx_hash, timeout=0.05, interval=0.01)
 
-        trader.wait_for = recording
-        await trader.execute(_plan(deadline=int(time.time()) + 600))
+        # The trader has slots now (no instance __dict__ to write around its
+        # seals), so the wait is recorded on the class, for this test only.
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(EvmTrader, "wait_for", recording)
+            await trader.execute(_plan(deadline=int(time.time()) + 600))
         assert asked["timeout"] >= 600 + 30 - 5
 
 

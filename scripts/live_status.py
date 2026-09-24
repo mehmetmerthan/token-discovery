@@ -52,7 +52,9 @@ from arbsim.live.status import (
     read_books,
     read_jsonl,
     resolve,
+    settled_from_receipt,
     unresolved_transactions,
+    unsettled_swaps,
     unwind_plan,
 )
 
@@ -75,16 +77,28 @@ def parse_tokens(pairs: list[str]) -> dict[str, str]:
     return tokens
 
 
-def context(exposure: dict | None, log: list[dict]) -> dict:
+def latest_cycle_start(audit: list[dict]) -> dict | None:
+    """The last ``cycle_start`` record: what live_once wrote before its cycle ran."""
+    for record in reversed(audit):
+        if record.get("event") == "cycle_start":
+            return record
+    return None
+
+
+def context(exposure: dict | None, log: list[dict], start: dict | None = None) -> dict:
     """Chain, symbol and token addresses from the latest exposure, else the
-    latest live_once record that planned a cycle."""
+    latest cycle's start record in the audit log, else the latest live_once
+    record that planned a cycle.  The start record is on disk before the
+    cycle runs, so it names the market even when live_once never finished."""
     found: dict = {}
-    if exposure is not None:
-        symbol = exposure.get("cex_symbol") or ""
-        found = {"chain": exposure.get("chain"), "symbol": symbol}
+    for source in (exposure, start):
+        if source is None:
+            continue
+        symbol = source.get("cex_symbol") or source.get("symbol") or ""
+        found = {"chain": source.get("chain"), "symbol": symbol}
         if "-" in symbol:
             base, quote = symbol.split("-", 1)
-            found["tokens"] = {base: exposure.get("base_token"), quote: exposure.get("quote_token")}
+            found["tokens"] = {base: source.get("base_token"), quote: source.get("quote_token")}
         return found
     for record in reversed(log):
         plan = record.get("plan")
@@ -129,7 +143,9 @@ async def main(argv: list[str] | None = None) -> int:
     log = read_jsonl(live_dir / "live_once.jsonl")
     exposure = latest_exposure(audit)
     unresolved = unresolved_transactions(audit)
-    found = context(exposure, log)
+    unsettled = unsettled_swaps(audit)
+    start = latest_cycle_start(audit)
+    found = context(exposure, log, start)
     chain = (args.chain or found.get("chain") or "bsc").lower()
     symbol = (args.symbol or found.get("symbol") or "").upper()
     tokens = {k: v for k, v in (found.get("tokens") or {}).items() if v}
@@ -159,7 +175,13 @@ async def main(argv: list[str] | None = None) -> int:
               f"${float(e.get('realised_pnl_usd') or 0):,.2f}, open positions {e.get('open_positions')}")
         if e.get("open_positions"):
             open_items.append("open position on the books")
-    print(f"    audit log: {len(audit)} records, {len(unresolved)} unresolved transaction(s)")
+    print(f"    audit log: {len(audit)} records, {len(unresolved)} unresolved transaction(s), "
+          f"{len(unsettled)} settled swap(s) no cycle accounts for")
+    if start is not None:
+        before = start.get("balances_before") or {}
+        print(f"    balances before the latest cycle ({start.get('direction')}, {start.get('symbol')}, "
+              f"swap deadline {start.get('deadline')}): "
+              + (", ".join(f"{k} {v}" for k, v in before.items()) or "not recorded"))
 
     try:
         loaded = wallet_module.load()
@@ -201,6 +223,7 @@ async def main(argv: list[str] | None = None) -> int:
                 open_items.append("wallet unreadable")
                 print(f"    unreadable: {exc}")
 
+        receipts: dict[str, dict] = {}
         if unresolved:
             print("\n  unresolved transactions (written down as sent, never as mined)")
             for tx in unresolved:
@@ -216,9 +239,21 @@ async def main(argv: list[str] | None = None) -> int:
                     state = f"MINED in block {int(str(receipt.get('blockNumber', '0x0')), 16)}, " + (
                         "succeeded" if ok else "reverted")
                 elif mined is not None and pending is not None:
-                    state += "; " + nonce_state(tx.get("nonce"), mined, pending)
+                    state += "; " + nonce_state(tx.get("nonce"), mined, pending, deadline=tx.get("deadline"))
                 print(f"    {tx.get('event', '?'):<8} {tx['tx']} nonce {tx.get('nonce')}: last stage "
                       f"{tx.get('stage')}; on chain: {state}")
+                if receipt is not None:
+                    receipts[str(tx["tx"]).lower()] = receipt
+
+        if unsettled:
+            print("\n  settled swaps no cycle record accounts for (the process stopped after the swap)")
+            for swap in unsettled:
+                open_items.append("settled swap not accounted for")
+                print(f"    swap {swap.get('tx')} nonce {swap.get('nonce')} MINED in block {swap.get('block')}, "
+                      "succeeded; nothing recorded hedging or booking it. Treat it as an open, "
+                      "unhedged position: read the wallet balance and the KuCoin orders and balances "
+                      "against the balances before the cycle (above), hedge what the swap moved by "
+                      f"hand, then --resolve {swap.get('tx')} --note \"what was done\"")
 
         kucoin_open: list[dict] = []
         print("\n  kucoin")
@@ -284,8 +319,21 @@ async def main(argv: list[str] | None = None) -> int:
                 fees = await current_fees(rpc, chain)
             except RpcError:
                 pass
+            planned = exposure
+            if exposure.get("dex_unknown") and base_decimals is not None:
+                # The receipt answers the one question the plan waited on:
+                # mined and succeeded, nothing hedged it, so hedge what it moved.
+                restated = settled_from_receipt(
+                    exposure, receipts.get(str(exposure.get("dex_tx") or "").lower()), address,
+                    base_decimals,
+                )
+                if restated is not None:
+                    print(f"    the swap is MINED and succeeded: it moved {restated['hedge_size']} "
+                          f"{symbol.split('-')[0] if symbol else 'of the token'} (from its receipt's "
+                          "Transfer events), and nothing hedged it")
+                    planned = restated
             steps = unwind_plan(
-                exposure, rules=rules, best_bid=best_bid, best_ask=best_ask, margin_bps=args.margin_bps,
+                planned, rules=rules, best_bid=best_bid, best_ask=best_ask, margin_bps=args.margin_bps,
                 current_fees=fees, wallet_base=wallet_base, base_decimals=base_decimals,
             )
             for number, step in enumerate(steps, start=1):

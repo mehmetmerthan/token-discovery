@@ -85,15 +85,18 @@ from arbsim.live.once import (
     confirmation_phrase,
     confirmed,
     cycle_prices,
+    cycle_tolerances,
     decide,
     evm_problems,
     executable,
     expected_after,
     gas_budget_wei,
+    kcs_fee_reading,
     kucoin_currencies,
     min_out_raw,
     quote_raw_for_usd,
     raw_from_units,
+    reconcile_cycle,
     sale_size,
     staleness,
     taker_condition,
@@ -108,7 +111,8 @@ from arbsim.live.override import (
     merge,
     native_override,
 )
-from arbsim.live.safety import SafetyRails, reconcile
+from arbsim.live.safety import LiveDirectoryBusy, LiveLock, SafetyRails
+from arbsim.live.status import audit_blockers, read_jsonl
 
 logger = logging.getLogger("live_once")
 
@@ -181,6 +185,23 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     ask = ask or ask_at_terminal
 
     live_dir = Path(args.live_dir)
+    # One process per live directory, held before the books are read and
+    # until this one is done: two runs on one directory each passed the
+    # one-open-position cap and wrote their books over each other's.
+    lock = LiveLock(live_dir)
+    try:
+        lock.acquire()
+    except LiveDirectoryBusy as exc:
+        print(f"  refused: {exc}")
+        return 1
+    try:
+        return await _one_cycle(args, ask, live_dir)
+    finally:
+        lock.release()
+
+
+async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None], live_dir: Path) -> int:
+    """Everything after the lock: the whole cycle described at the top."""
     rails = SafetyRails(live_dir, armed=False)
     record: dict = {"t": round(time.time(), 3), "token": args.token.upper(), "notional_usd": args.notional,
                     "armed": False}
@@ -197,6 +218,15 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     if halted:
         print(f"  the rails are halted: {why}\n  resolve it first: python -m scripts.live_status --live-dir {live_dir}")
         return finish(1, stopped="halted", halted=why)
+    # The KILL file and open_positions are both edited by hand when a halt
+    # is cleared; the audit log is not, so it is asked too.
+    blockers = audit_blockers(read_jsonl(rails.audit_path))
+    if blockers:
+        print("  the audit log shows something still open; resolve it first:")
+        for blocker in blockers:
+            print(f"    - {blocker}")
+        print(f"  python -m scripts.live_status --live-dir {live_dir}")
+        return finish(1, stopped="audit log open", blockers=blockers)
     if not 0 < args.notional <= rails.max_trade_usd:
         print(f"  ${args.notional:,.2f} is outside the rails' per-trade cap of ${rails.max_trade_usd:,.2f}")
         return finish(1, stopped="notional above the cap")
@@ -476,10 +506,25 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
             return finish(1, stopped="decision too old", problem=too_old)
 
         # -- 6. the cycle -------------------------------------------------------
+        # What a human needs if this process dies mid-cycle, on disk first:
+        # the balances to compare against, the market, and the swap's
+        # deadline. live_once.jsonl is written only at the end.
+        prices = cycle_prices(tickers, native, quote_symbol)
+        started = rails.record("cycle_start", {
+            "chain": chain, "symbol": symbol, "direction": direction, "base_token": base,
+            "quote_token": quote, "router": router, "amount_in_raw": str(amount_in_raw),
+            "quoted_out_raw": str(plan.quoted_out_raw), "deadline": plan.deadline,
+            "hedge_side": hedge_side, "hedge_size": str(priced_leg.size),
+            "hedge_limit": str(priced_leg.limit), "funds": record["funds"],
+            "balances_before": {k: str(v) for k, v in before.items()},
+        })
+        if started is False:
+            print("  the audit log could not record the cycle's start; nothing was run")
+            return finish(1, stopped="audit log unwritable")
         runner = CycleRunner(trader=trader, cex=cex, rails=rails, cex_margin_bps=args.margin_bps)
         outcome = await runner.run(
             plan, symbol, direction, cex_price=cex_price,
-            prices_usd=cycle_prices(tickers, native, quote_symbol), notional_usd=args.notional,
+            prices_usd=prices, notional_usd=args.notional,
         )
         rehearsed = list(outcome.dex.rehearsed) if outcome.dex is not None else []
         if not trader.armed and rehearsed and rehearsed[-1]["label"] == "approve":
@@ -536,15 +581,36 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
             quote_symbol=quote_symbol, native_symbol=native, base_decimals=base_decimals,
             quote_decimals=quote_decimals,
         )
-        differences = [unknown] if unknown else reconcile(
-            {k: float(v) for k, v in expected.items()}, {k: float(v) for k, v in after.items()}
+        # Absolute tolerances sized to this cycle -- a raw unit on chain, a
+        # size step, a cent -- not 2% of each balance, which passed a whole
+        # missing hedge on a large account.
+        tolerances = cycle_tolerances(
+            base_symbol=base_symbol, quote_symbol=quote_symbol, native_symbol=native,
+            base_decimals=base_decimals, quote_decimals=quote_decimals,
+            base_increment=rules.base_increment,
+            gas_allowance_wei=gas_budget_wei(price_wei, allowance < amount_in_raw),
+        )
+        alternatives = []
+        if not unknown:
+            reading = kcs_fee_reading(
+                expected, outcome, base_symbol=base_symbol, quote_symbol=quote_symbol,
+                cex_price=cex_price, prices_usd=prices, kcs_discount=config.fees.kcs_discount,
+            )
+            if reading is not None:
+                alternatives.append(("the fee paid in KCS at the discount", *reading))
+        differences, matched = ([unknown], "") if unknown else reconcile_cycle(
+            expected, after, tolerances, alternatives
         )
         sent = bool(outcome.dex and outcome.dex.sent)
         if differences and sent:
             rails.halt("reconciliation after the cycle: " + "; ".join(differences))
         print(f"\n  realised P&L: {'$%.2f' % outcome.pnl_usd if outcome.pnl_usd is not None else 'none -- nothing was sent'}"
               + (" (booked with note_settled)" if outcome.complete else ""))
-        print(f"  reconcile:    {'; '.join(differences) if differences else 'both venues agree with the books'}")
+        print(f"  reconcile:    {'; '.join(differences) if differences else 'both venues agree with the books'}"
+              + (f" ({matched})" if matched and not differences else ""))
+        if matched == "the fee paid in KCS at the discount":
+            print("                KuCoin took the fee in KCS: the P&L booked the undiscounted fee, "
+                  "which overstates the cost by the discount")
         if outcome.exposed:
             print(f"  EXPOSED: {outcome.exposure_note}\n  next: python -m scripts.live_status --live-dir {live_dir}")
         return finish(
@@ -557,7 +623,7 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
             outcome=outcome.as_dict(), rehearsed=rehearsed, hedge_preview=hedge_preview,
             balances_before={k: str(v) for k, v in before.items()},
             balances_after={k: str(v) for k, v in after.items()},
-            reconcile=differences, pnl_usd=outcome.pnl_usd,
+            reconcile=differences, reconciled_as=matched, pnl_usd=outcome.pnl_usd,
         )
 
 

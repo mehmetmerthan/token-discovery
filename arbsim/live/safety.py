@@ -85,8 +85,74 @@ over than that is a sizing bug worth stopping for.
 """
 
 
+LOCK_FILE = "live.lock"
+"""Held by the one process that may trade from a live directory."""
+
+
 class TradingHalted(RuntimeError):
     """Trading stopped and must not resume without human action."""
+
+
+class LiveDirectoryBusy(RuntimeError):
+    """Another process holds the live directory, or left its lock behind."""
+
+
+class LiveLock:
+    """One trading process per live directory, for that process's whole life.
+
+    The rails' books are one file rewritten whole.  Two processes on one
+    directory -- ``live_once`` in two terminals, one per direction -- each
+    passed ``max_open_positions=1`` and each booked its swap over the other's,
+    so the books showed one open position with two swaps out.  The lock is a
+    file created with ``O_CREAT | O_EXCL``, which only one process can win,
+    and removed when the holder exits.  A lock left behind by a process that
+    died is reported, never broken: whether that process sent anything is
+    exactly what a human has to check first.
+    """
+
+    def __init__(self, directory: Path | str) -> None:
+        self.path = Path(directory) / LOCK_FILE
+        self._held = False
+
+    @property
+    def held(self) -> bool:
+        return self._held
+
+    def acquire(self) -> "LiveLock":
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                holder = self.path.read_text(encoding="utf-8").strip() or "no details"
+            except OSError:
+                holder = "unreadable"
+            raise LiveDirectoryBusy(
+                f"{self.path} is held ({holder}): another live process is using this "
+                "directory, or one stopped without removing it. If none is running, "
+                "check both venues with live_status first, then delete the file by hand"
+            ) from None
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(
+                json.dumps({"pid": os.getpid(), "since": time.strftime("%Y-%m-%d %H:%M:%S")})
+            )
+        self._held = True
+        return self
+
+    def release(self) -> None:
+        if not self._held:
+            return
+        self._held = False
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def __enter__(self) -> "LiveLock":
+        return self.acquire()
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.release()
 
 
 class LimitBreached(RuntimeError):
@@ -157,7 +223,7 @@ class Exposure:
         return cls(**values)
 
 
-@dataclass
+@dataclass(slots=True)
 class SafetyRails:
     """Every limit an order must clear, and the record it is checked against.
 
@@ -165,6 +231,14 @@ class SafetyRails:
     the entire decision path and will be refused at the final step, which
     is what makes a dry run a faithful rehearsal rather than a different
     code path.
+
+    Slots, so ``vars(rails)`` has no ``__dict__`` to write ``armed`` through.
+
+    The books on disk are the books: they are read again before every check
+    and every booking, so a second process on the same directory cannot
+    work from a copy it read at start and then overwrite the first one's
+    orders.  That narrows the race; ``LiveLock`` closes it, and a process
+    that trades holds it for its whole life.
     """
 
     directory: Path
@@ -176,6 +250,9 @@ class SafetyRails:
     max_orders_per_day: int = 100
     exposure: Exposure = field(default_factory=Exposure)
     _halted_reason: str = ""
+    audit_path: Path = field(init=False, repr=False, compare=False, default=None)
+    exposure_path: Path = field(init=False, repr=False, compare=False, default=None)
+    _sealed: bool = field(default=False, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.directory = Path(self.directory)
@@ -200,9 +277,11 @@ class SafetyRails:
     # -- the books ----------------------------------------------------------
 
     def _load_exposure(self) -> None:
-        """Resume from the saved books, or refuse to trade on unknown ones.
+        """Read the saved books, or refuse to trade on unknown ones.
 
-        No file means a first start. A file that cannot be read means we do
+        Called at start and again before every check and booking, so what
+        is checked is what is on disk, not a copy another process has since
+        moved past.  No file means a first start. A file that cannot be read means we do
         not know what is open or what today has cost, and starting from
         zero would be believing the most convenient answer, so it halts.
         """
@@ -306,6 +385,7 @@ class SafetyRails:
             if not self.armed and not rehearsal:
                 raise LimitBreached("live trading is not armed")
             return
+        self._load_exposure()
         halted, reason = self.is_halted()
         if halted:
             raise TradingHalted(reason or "halted")
@@ -401,6 +481,7 @@ class SafetyRails:
         """
         if kind not in KINDS:
             raise ValueError(f"unknown kind {kind!r}")
+        self._load_exposure()
         self._roll()
         self.exposure.orders_placed += 1
         if kind == SWAP:
@@ -417,6 +498,7 @@ class SafetyRails:
         is known to have reverted, with what the venues report rather than
         what was decided.  It is the only thing that frees a position.
         """
+        self._load_exposure()
         self._roll()
         self.exposure.realised_pnl_usd += pnl_usd
         self.exposure.open_positions = max(0, self.exposure.open_positions - 1)
@@ -425,6 +507,7 @@ class SafetyRails:
     def note_pnl(self, pnl_usd: float) -> None:
         """Book a cost that belongs to no position, such as a mined approval
         whose swap was then refused."""
+        self._load_exposure()
         self._roll()
         self.exposure.realised_pnl_usd += pnl_usd
         self._save_exposure()
@@ -441,6 +524,11 @@ def reconcile(
     tolerance absorbs dust and rounding; anything larger means our model of
     our own position is wrong, and trading on a wrong model is how a small
     bug becomes a large one.
+
+    Relative to each balance, so it is no check of one cycle: 2% of a
+    $4,000 account passes a whole missing $50 hedge.  A cycle is reconciled
+    with ``once.reconcile_cycle``, whose tolerances are absolute and sized to
+    the cycle.
     """
     problems: list[str] = []
     for asset in sorted(set(expected) | set(actual)):

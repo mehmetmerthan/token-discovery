@@ -31,7 +31,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 LIVE_SCRIPTS = ("live_once.py", "live_status.py", "rehearse_live.py", "kucoin_preflight.py")
 ARMABLE = ("EvmTrader", "KuCoinTrader", "SafetyRails")
 SEALED_ATTRIBUTES = ("armed", "_armed", "rails", "rpc", "_sealed")
-BYPASSES = ("setattr", "delattr", "__setattr__", "__delattr__", "__dict__")
+BYPASSES = ("setattr", "delattr", "__setattr__", "__delattr__", "__dict__", "vars", "__setitem__")
 
 
 def _tree(name: str) -> ast.Module:
@@ -90,6 +90,27 @@ class TestNothingHereCanArm:
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
         attributes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
         assert not (names | attributes) & set(BYPASSES), f"{name} uses {(names | attributes) & set(BYPASSES)}"
+        strings = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        assert "__dict__" not in strings, f"{name} names '__dict__' in a string"
+
+    @pytest.mark.parametrize("name", LIVE_SCRIPTS)
+    def test_nothing_assigns_through_a_call(self, name):
+        """``f(x)[k] = v`` writes into whatever ``f`` returned: ``vars()``,
+        ``getattr(x, '__dict__')``, or anything else that hands back an
+        object's namespace."""
+        for node in ast.walk(_tree(name)):
+            targets: list[ast.AST] = []
+            if isinstance(node, ast.Assign):
+                targets = list(node.targets)
+            elif isinstance(node, (ast.AugAssign, ast.AnnAssign)):
+                targets = [node.target]
+            elif isinstance(node, ast.Delete):
+                targets = list(node.targets)
+            for target in targets:
+                for part in ast.walk(target):
+                    assert not (isinstance(part, ast.Subscript) and isinstance(part.value, ast.Call)), (
+                        f"{name}:{node.lineno} assigns into the result of a call"
+                    )
 
     @pytest.mark.parametrize("snippet", [
         "trader = replace(trader, armed=flag)",
@@ -100,6 +121,13 @@ class TestNothingHereCanArm:
         "setattr(rails, 'armed', True)",
         "cex.__dict__['_armed'] = True",
         "del trader.rails",
+        # the second review: vars() wrote straight past both runtime seals
+        "vars(trader)['armed'] = flag",
+        "vars(rails)['armed'] = flag",
+        "vars(trader)['rpc'] = view",
+        "vars(trader).__setitem__('armed', flag)",
+        "getattr(trader, '__dict__')['armed'] = flag",
+        "namespace(trader)['armed'] = flag",
     ])
     def test_the_review_edits_would_be_caught(self, snippet, monkeypatch):
         """Each edit the review showed passing the old tripwire, appended to
@@ -113,6 +141,7 @@ class TestNothingHereCanArm:
             self.test_any_call_naming_armed_passes_the_literal_false,
             self.test_nothing_assigns_arming_the_rails_or_the_rpc_after_construction,
             self.test_nothing_reaches_around_the_seals,
+            self.test_nothing_assigns_through_a_call,
         )
         failed = 0
         for check in checks:
@@ -250,3 +279,23 @@ class TestTheSealsHoldAtRuntime:
         assert rails.armed is False
         rails.max_trade_usd = 40.0  # the caps are not arming, and tests move them
         assert rails.max_trade_usd == 40.0
+
+    def test_the_evm_trader_has_no_dict_to_write_around_the_seal(self):
+        """``vars(trader)['rpc'] = view`` replaced the RPC past the seal."""
+        from .test_evm_trade import _trader
+
+        trader = _trader(armed=False)
+        assert not hasattr(trader, "__dict__")
+        with pytest.raises(TypeError):
+            vars(trader)
+        with pytest.raises(AttributeError):
+            object.__getattribute__(trader, "__dict__")
+
+    def test_the_rails_have_no_dict_to_write_around_the_seal(self, tmp_path):
+        from arbsim.live.safety import SafetyRails
+
+        rails = SafetyRails(tmp_path, armed=False)
+        assert not hasattr(rails, "__dict__")
+        with pytest.raises(TypeError):
+            vars(rails)
+        assert rails.armed is False

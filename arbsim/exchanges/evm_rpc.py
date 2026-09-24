@@ -383,6 +383,12 @@ class EvmRpcClient:
             except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
                 errors.append(f"{url}: {type(exc).__name__}")
                 continue
+            except ValueError as exc:
+                # A 2xx whose body is not JSON -- a proxy's or a gateway's
+                # HTML page -- is that endpoint failing, not an answer. It
+                # used to raise out of every caller as a JSON decode error.
+                errors.append(f"{url}: body is not JSON ({type(exc).__name__})")
+                continue
 
             if _is_rate_limited(body):
                 errors.append(f"{url}: rate limited")

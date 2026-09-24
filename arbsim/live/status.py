@@ -44,7 +44,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .cycle import DEFAULT_CEX_MARGIN_BPS
-from .evm_trade import replacement_fees
+from .evm_trade import replacement_fees, transfers_to
 from .kucoin_trade import SymbolRules, format_decimal, to_decimal
 from .safety import EXPOSURE_FILE, KILL_FILE
 
@@ -163,6 +163,69 @@ def latest_exposure(audit: list[dict]) -> dict | None:
     return exposures[-1] if exposures else None
 
 
+CYCLE_EVENTS = ("cycle", "exposed", "unbooked", "delivery")
+"""Records a cycle writes about a settled swap once it has dealt with it:
+booked, held, unbookable, or booked and flagged."""
+
+
+def unsettled_swaps(audit: list[dict]) -> list[dict]:
+    """Swaps mined and succeeded that no cycle record accounts for.
+
+    A process stopped after the swap's ``mined`` record and before the
+    cycle wrote anything -- killed outright, or interrupted where nothing
+    caught it -- leaves a position the log otherwise shows as finished: the
+    transaction resolved, no exposure.  ``live_status`` said "nothing to
+    flatten" with $50 of POP unhedged.  Each is returned with its intent's
+    fields merged in; one a human has resolved is left out.
+    """
+    handled = resolved_refs(audit)
+    accounted = {
+        str(record.get("dex_tx")).lower()
+        for record in audit
+        if record.get("event") in CYCLE_EVENTS and record.get("dex_tx")
+    }
+    merged: dict[str, dict] = {}
+    for record in audit:
+        if record.get("event") != "swap" or not record.get("tx") or not record.get("stage"):
+            continue
+        entry = merged.setdefault(str(record["tx"]).lower(), {})
+        for key, value in record.items():
+            if key not in entry or key in ("stage", "succeeded", "block", "gas_used", "t"):
+                entry[key] = value
+    return [
+        entry
+        for tx, entry in merged.items()
+        if entry.get("stage") == "mined"
+        and entry.get("succeeded") is True
+        and tx not in accounted
+        and tx not in handled
+    ]
+
+
+def audit_blockers(audit: list[dict]) -> list[str]:
+    """What in the audit log is still open, one line each; empty when nothing is.
+
+    ``live_once`` refuses to start while this is not empty.  It used to look
+    only at the KILL file and ``open_positions`` -- both edited by hand when
+    a halt is cleared -- so skipping the ``--resolve`` step let the next
+    cycle run on top of a position nobody had closed.
+    """
+    blockers = [
+        f"exposed cycle {record.get('dex_tx') or record.get('cex_client_oid') or '?'} is not resolved"
+        for record in open_exposures(audit)
+    ]
+    blockers += [
+        f"{record.get('event', 'transaction')} {record.get('tx')} (nonce {record.get('nonce')}) "
+        f"was sent and its last stage is {record.get('stage')}"
+        for record in unresolved_transactions(audit)
+    ]
+    blockers += [
+        f"swap {record.get('tx')} was mined and succeeded, and no cycle record accounts for it"
+        for record in unsettled_swaps(audit)
+    ]
+    return blockers
+
+
 class NothingToResolve(ValueError):
     """The reference names nothing open in the audit log, or says nothing."""
 
@@ -187,6 +250,7 @@ def resolve(audit_path: Path, ref: str, note: str, now: float | None = None) -> 
     wanted = ref.lower()
     matched = [record for record in open_exposures(audit) if wanted in _refs(record)]
     matched += [record for record in unresolved_transactions(audit) if wanted in _refs(record)]
+    matched += [record for record in unsettled_swaps(audit) if wanted in _refs(record)]
     if not matched:
         raise NothingToResolve(f"{ref} names no open exposure or unresolved transaction")
     refs = sorted({wanted}.union(*(_refs(record) for record in matched)))
@@ -209,14 +273,32 @@ def nonce_gap(latest: int, pending: int) -> int:
     return max(0, pending - latest)
 
 
-def nonce_state(nonce: int | None, latest: int, pending: int) -> str:
+DEADLINE_GRACE_S = 60
+"""Seconds past a swap's deadline before its absence from the mempool is
+read as final: clocks differ, and a block stamped just inside the deadline
+can arrive a little after it."""
+
+
+def nonce_state(
+    nonce: int | None,
+    latest: int,
+    pending: int,
+    *,
+    deadline: int | None = None,
+    now: float | None = None,
+) -> str:
     """What the wallet's nonces say about an unmined transaction at ``nonce``.
 
     Below the next mined nonce, something else was mined there, so this one
     never can be.  Between mined and pending, a node holds a transaction at
     that nonce -- this one or its replacement -- and a cancel can take the
-    nonce.  At or above pending, no node the endpoint knows holds it: it was
-    dropped or never arrived, and the nonce is free.
+    nonce.  At or above pending, the endpoint asked holds nothing there --
+    which is not the same as nothing happening.  A swap declared unknown
+    seconds after its send (a Ctrl-C in the receipt wait) may simply not
+    have reached this endpoint yet, and can still be mined until its
+    deadline.  So "the nonce is free" is said only once the deadline, which
+    the intent record carries, is past; before it, the answer is to wait.
+    Without a recorded deadline nothing is concluded.
     """
     if nonce is None:
         return "nonce not recorded"
@@ -224,7 +306,25 @@ def nonce_state(nonce: int | None, latest: int, pending: int) -> str:
         return f"nonce {nonce} is already used on chain: this transaction can never be mined"
     if nonce < pending:
         return f"nonce {nonce} is held in the mempool: still pending, or replaceable by a cancel"
-    return f"nonce {nonce} is not in the mempool: dropped or never arrived; the nonce is free"
+    absent = f"nonce {nonce} is not in this endpoint's mempool"
+    if deadline is None:
+        return (
+            f"{absent}, and no deadline is recorded for the transaction: that proves "
+            "nothing, since it can still arrive and be mined. Take the nonce with a "
+            "cancel before treating it as never sent"
+        )
+    now = time.time() if now is None else now
+    left = deadline + DEADLINE_GRACE_S - now
+    if left > 0:
+        return (
+            f"{absent} yet, but the swap can still be mined until its deadline "
+            f"({max(0, round(deadline - now))} s from now): WAIT {round(left)} s and read "
+            "again. Do not treat it as dropped"
+        )
+    return (
+        f"{absent} and the swap's deadline passed {round(now - deadline)} s ago: mined "
+        "now it would revert, so it can move no tokens. The nonce is free"
+    )
 
 
 @dataclass
@@ -234,6 +334,57 @@ class UnwindStep:
     venue: str
     action: str
     order: dict = field(default_factory=dict)
+
+
+def settled_from_receipt(
+    record: dict,
+    receipt: dict | None,
+    wallet: str,
+    base_decimals: int,
+) -> dict | None:
+    """An unknown swap's exposure, restated once its receipt shows it succeeded.
+
+    The cycle hedged nothing, so what is held is exactly what the swap
+    moved: after a buy on chain, the token that arrived in the wallet; after
+    a sale, the token that left it.  Both are read from the receipt's
+    Transfer events, the swap's own record of the amounts.  The result is an
+    exposure the unwind planner prices as a full, unhedged position -- the
+    immediate-or-cancel order the runbook tells the operator to place.
+    ``None`` when the receipt is missing, did not succeed, or carries no
+    readable Transfer of the token.
+    """
+    if not record.get("dex_unknown") or not receipt:
+        return None
+    if str(receipt.get("status")).lower() not in ("0x1", "1", "true"):
+        return None
+    base = record.get("base_token") or ""
+    quote = record.get("quote_token") or ""
+    if not base or not wallet:
+        return None
+    try:
+        net_base = transfers_to(receipt, base, wallet)
+        net_quote = transfers_to(receipt, quote, wallet) if quote else None
+    except (TypeError, ValueError):
+        return None
+    if net_base is None or net_base == 0:
+        return None
+    buys = record.get("direction") == "buy_dex_sell_cex"
+    moved = net_base if buys else -net_base
+    if moved <= 0:
+        return None
+    delivered = net_base if buys else net_quote
+    restated = dict(record)
+    restated.update(
+        dex_unknown=False,
+        dex_succeeded=True,
+        dex_delivered_out=str(delivered) if delivered is not None else None,
+        hedge_size=str(Decimal(moved).scaleb(-base_decimals)),
+        fill={},
+        cex_order_id="",
+        cex_client_oid="",
+        hedge_unknown=False,
+    )
+    return restated
 
 
 def _hedge_filled(record: dict) -> Decimal:
@@ -270,11 +421,14 @@ def unwind_plan(
         steps.append(
             UnwindStep(
                 chain,
-                f"resolve swap {record.get('dex_tx')} first: read its receipt. Mined: hedge or "
-                "reverse what it moved by hand, book it in exposure.json, then run this tool "
-                f"with --resolve {record.get('dex_tx')} --note \"what was done\". Still pending "
-                f"past its deadline: cancel it at nonce {nonce} (below). Do not hedge until it "
-                "is known.",
+                f"resolve swap {record.get('dex_tx')} first: read its receipt. Mined and "
+                "succeeded: nothing hedged it, so hedge exactly what its receipt's Transfer "
+                "events moved (this tool prints that order once it can read the receipt), "
+                "book it in exposure.json, then run this tool with --resolve "
+                f"{record.get('dex_tx')} --note \"what was done\". Mined and reverted: only "
+                "gas was spent. Not mined: wait until its deadline has passed (the nonce "
+                f"line says when); still pending then, cancel it at nonce {nonce} (below). "
+                "Do not hedge until it is known.",
                 order,
             )
         )
@@ -300,7 +454,11 @@ def unwind_plan(
                 "done orders before anything else: it may have filled. The clientOid lookup sees "
                 "only active orders, and 'order not exist' there is also what a settled IOC "
                 "order answers, so it proves nothing. Never place the hedge again on that "
-                "answer. With a key set, this tool reads both.",
+                "answer. With a key set, this tool reads both. Found in neither: compare "
+                "the KuCoin base and quote balances with those recorded before the cycle "
+                "(this tool prints both). A hedge that filled moved them by its size and "
+                f"its funds ({record.get('hedge_size') or '?'} {symbol.split('-')[0] if symbol else 'base'} "
+                f"at up to {record.get('hedge_limit') or '?'}); unmoved, it did not fill.",
                 {
                     "method": "GET",
                     "endpoint": f"/api/v1/orders?status=done&symbol={symbol}&currentPage=1&pageSize=50",
@@ -324,15 +482,22 @@ def unwind_plan(
         )
         return steps
     if hedge_size <= 0:
-        steps.append(
-            UnwindStep(
-                chain,
+        delivered = record.get("dex_delivered_out")
+        if delivered is not None and to_decimal(str(delivered or "0")) <= 0:
+            action = (
                 "nothing to flatten on the exchange: the swap delivered nothing measurable. "
                 "The quote it spent is a loss; find out why the token delivered nothing "
-                "before any further cycle",
-                {},
+                "before any further cycle"
             )
-        )
+            order: dict = {}
+        else:
+            action = (
+                "the cycle stopped before it knew what the swap moved, and nothing hedged "
+                "it: read the wallet's balance of the token, compare it with the balances "
+                "recorded before the cycle, and hedge the difference by hand"
+            )
+            order = {"read": "balanceOf", "token": record.get("base_token")}
+        steps.append(UnwindStep(chain, action, order))
         return steps
     residual = hedge_size - filled
     if residual <= 0:
