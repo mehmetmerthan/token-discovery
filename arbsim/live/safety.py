@@ -202,7 +202,7 @@ class SafetyRails:
             self._halted_reason = f"exposure record unreadable: {exc}"
             logger.error("TRADING HALTED: %s", self._halted_reason)
 
-    def _save_exposure(self) -> None:
+    def _save_exposure(self) -> bool:
         """Write the books atomically: a crash mid-write leaves the old file.
 
         An unwritable record halts, for the same reason an unwritable audit
@@ -215,6 +215,8 @@ class SafetyRails:
         except OSError as exc:
             logger.error("exposure write failed: %s", exc)
             self._halted_reason = f"exposure record unwritable: {exc}"
+            return False
+        return True
 
     def _roll(self, now: float | None = None) -> None:
         if self.exposure.roll_if_new_day(now or time.time()):
@@ -375,11 +377,14 @@ class SafetyRails:
             return False
         return True
 
-    def note_order(self, notional_usd: float, kind: str = SWAP) -> None:
-        """Book a transaction or order at the moment it is sent.
+    def note_order(self, notional_usd: float, kind: str = SWAP) -> bool:
+        """Book a transaction or order at the moment it is sent; True if the
+        books reached the disk.
 
         Called before the broadcast, so a send whose outcome is never
-        learned is still on the books.  Only a swap opens a position.
+        learned is still on the books.  Only a swap opens a position.  A
+        caller about to send must not send when this returns False: a
+        restart would come back without this order on the books.
         """
         if kind not in KINDS:
             raise ValueError(f"unknown kind {kind!r}")
@@ -390,7 +395,7 @@ class SafetyRails:
             self.exposure.open_positions += 1
         elif kind == HEDGE:
             self.exposure.cex_notional_today_usd += notional_usd
-        self._save_exposure()
+        return self._save_exposure()
 
     def note_settled(self, pnl_usd: float) -> None:
         """Close one position at its realised P&L.

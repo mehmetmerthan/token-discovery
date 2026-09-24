@@ -64,7 +64,7 @@ from ..exchanges.evm_rpc import (
     decode_uint,
 )
 from .dex_quote import ROUTERS, SOLIDLY_ROUTERS, decode_amounts_out
-from .safety import APPROVAL, CANCEL, SWAP
+from .safety import APPROVAL, CANCEL, SWAP, LimitBreached, TradingHalted
 from .wallet import Wallet
 
 logger = logging.getLogger(__name__)
@@ -909,7 +909,7 @@ class EvmTrader:
             return
         result.delivered_out_raw = None
         result.delivery_source = f"not measured: {problem}; the receipt carries no logs"
-        logger.error("swap %s delivery not measured: %s", result.tx_hash, result.delivery_source)
+        logger.error("swap %s delivery %s", result.tx_hash, result.delivery_source)
 
     async def decimals(self, chain: str, token: str) -> int:
         """A token's decimals, asked of the token and remembered.
@@ -1085,7 +1085,28 @@ class EvmTrader:
                 reason=f"approval did not succeed: {approval.reason}",
                 extra_gas_wei=approval_gas,
             )
+        try:
+            return await self._simulate_and_send(plan, router, data, notional_usd, approval_gas)
+        except (UnsafePlan, LimitBreached, TradingHalted, RpcError) as exc:
+            if approval is None:
+                raise
+            # The approval is mined and its gas is spent; the swap it was for
+            # was refused before it was sent.  Reported rather than raised, so
+            # the gas reaches the books instead of leaving with the exception.
+            return SwapResult(
+                reason=f"swap refused after its approval {approval.tx_hash} was mined: {exc}",
+                extra_gas_wei=approval_gas,
+            )
 
+    async def _simulate_and_send(
+        self,
+        plan: SwapPlan,
+        router: str,
+        data: str,
+        notional_usd: float | None,
+        approval_gas: int,
+    ) -> SwapResult:
+        """The swap itself, from its simulation to what it delivered."""
         try:
             simulated = await self.simulate(plan, router)
         except RpcReverted as exc:
@@ -1245,7 +1266,11 @@ class EvmTrader:
             )
         # An approval is a transaction but not a position: booking it as one
         # took the only open slot and refused the swap it enabled.
-        self.rails.note_order(notional_usd, kind=kind)
+        if self.rails.note_order(notional_usd, kind=kind) is False:
+            self.rails.record(label, {"stage": "not sent", "tx": tx_hash, "nonce": nonce})
+            return SwapResult(
+                reason=f"{label} not sent: the books could not be written first"
+            )
 
         timeout = self.receipt_timeout
         if wait_until is not None:

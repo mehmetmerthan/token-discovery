@@ -857,7 +857,8 @@ class KuCoinTrader:
         if written is False:
             raise OrderRejected("refused: the audit log could not record the order")
         if booked is None:
-            self.rails.note_order(notional, kind=HEDGE)
+            if self.rails.note_order(notional, kind=HEDGE) is False:
+                raise OrderRejected("refused: the books could not be written before the order")
             self._booked[client_oid] = dict(order)
 
     async def order_status(self, order_id: str) -> dict:

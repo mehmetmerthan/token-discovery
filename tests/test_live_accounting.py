@@ -22,6 +22,7 @@ from arbsim.live.kucoin_trade import Fill
 from arbsim.live.safety import EXPOSURE_FILE, KILL_FILE, Exposure, SafetyRails, TradingHalted
 from arbsim.live.wallet import Wallet
 
+from .live_fakes import OpenRails as _OpenBooks
 from .live_fakes import serve_loose_rules
 from .test_evm_trade import FACTORY, TEST_ADDRESS, TEST_KEY, TOKEN_IN, TOKEN_OUT, FakeRpc
 
@@ -278,6 +279,82 @@ class TestANewDay:
         assert (tmp_path / KILL_FILE).exists()
         with pytest.raises(TradingHalted):
             rails.check(1.0, now=time.time() + 86_400)
+
+
+class TestNothingLeavesTheBooksUnwritten:
+    """Found reviewing this work: an approval's gas left with an exception
+    when the swap after it was refused, and an order could be sent whose
+    booking never reached the disk."""
+
+    @pytest.mark.asyncio
+    async def test_a_swap_refused_after_its_approval_still_books_the_approvals_gas(self, tmp_path):
+        """The pool now pays $60 for what the caller valued at $50: refused
+        after the approval was mined, whose 0.0001 BNB ($0.06) is spent."""
+        rails = _rails(tmp_path)
+        trader = EvmTrader(
+            rpc=FakeRpc(allowance=0, simulated=60 * 10**18, receipt=OK_RECEIPT),
+            wallet=Wallet(address=TEST_ADDRESS, _private_key=TEST_KEY),
+            armed=True,
+            rails=rails,
+        )
+        plan = _plan(token_in=TOKEN_OUT, token_out=TOKEN_IN, quote_token=TOKEN_IN,
+                     amount_in_raw=1000 * 10**18, min_out_raw=4975 * 10**16,
+                     quoted_out_raw=50 * 10**18)
+        runner = CycleRunner(trader=trader, cex=FakeFillCex("51"), rails=rails)
+        outcome = await runner.run(
+            plan, "POP-USDT", Direction.BUY_CEX_SELL_DEX,
+            cex_price=0.051, prices_usd=PRICES, notional_usd=50.0,
+        )
+        assert len(trader.rpc.sent) == 1  # the approval only
+        assert "after its approval" in outcome.reason
+        assert outcome.dex.extra_gas_wei == 100_000 * 10**9
+        assert rails.exposure.realised_pnl_usd == pytest.approx(-0.06)
+        assert rails.exposure.open_positions == 0
+
+    def test_the_rails_say_when_the_books_did_not_reach_the_disk(self, tmp_path):
+        rails = _rails(tmp_path)
+        assert rails.note_order(10.0) is True
+        rails.exposure_path.unlink()
+        rails.exposure_path.mkdir()  # a directory where the record should be
+        assert rails.note_order(10.0) is False
+        assert rails.is_halted()[0] is True
+
+    @pytest.mark.asyncio
+    async def test_no_transaction_is_sent_that_the_books_do_not_hold(self, tmp_path):
+        class UnwritableBooks(_OpenBooks):
+            def note_order(self, notional_usd, kind="swap"):
+                super().note_order(notional_usd, kind)
+                return False
+
+        rails = UnwritableBooks()
+        rpc = FakeRpc(simulated=1000 * 10**18, receipt=OK_RECEIPT)
+        trader = EvmTrader(
+            rpc=rpc, wallet=Wallet(address=TEST_ADDRESS, _private_key=TEST_KEY),
+            armed=True, rails=rails,
+        )
+        result = await trader.execute(_plan())
+        assert rpc.sent == []
+        assert result.sent is False and "books" in result.reason
+
+    @pytest.mark.asyncio
+    async def test_no_order_is_sent_that_the_books_do_not_hold(self):
+        from arbsim.live.credentials import KuCoinCredentials
+        from arbsim.live.kucoin_trade import KuCoinTrader, OrderRejected
+
+        from .test_live_rails_both_legs import Exchange
+
+        class UnwritableBooks(_OpenBooks):
+            def note_order(self, notional_usd, kind="swap"):
+                return False
+
+        exchange = Exchange()
+        trader = KuCoinTrader(
+            exchange, KuCoinCredentials(key="k", secret="s", passphrase="p"),
+            armed=True, rails=UnwritableBooks(),
+        )
+        with pytest.raises(OrderRejected, match="books"):
+            await trader.place_limit_ioc("POP-USDT", "sell", 1000, 0.05, client_id="h1")
+        assert exchange.posts == []
 
 
 def test_exposure_round_trips_through_a_dict():
