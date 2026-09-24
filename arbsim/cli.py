@@ -518,6 +518,21 @@ def _confirmation_stats(config: Config, engine, rpc) -> dict:
         "rpc_requests": rpc.request_count,
         "rpc_failures": rpc.failure_count,
         "failed_cycles": engine.failed_ticks,
+        "followup_confirmations": engine.followup_confirmations,
+        "transfer_status_changes": engine.transfer_status_changes,
+        "gas_read_failures": engine.gas_read_failures,
+        "gas_readings": {
+            chain: {
+                "gas_usd": round(reading["gas_usd"], 6),
+                "source": reading["source"],
+                "gas_price_gwei": (
+                    None if reading.get("gas_price_gwei") is None
+                    else round(reading["gas_price_gwei"], 6)
+                ),
+                "native_usd": reading.get("native_usd"),
+            }
+            for chain, reading in sorted(engine.gas_readings.items())
+        },
     }
 
 

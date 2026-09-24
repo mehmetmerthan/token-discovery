@@ -96,11 +96,20 @@ def _chain_confirmation(summary: RunSummary) -> str:
     stats = summary.confirmation or {}
     if not stats:
         return ""
+    # The exchange can suspend a deposit or withdrawal mid-run (COQ did
+    # during runs/real1); the engine re-reads the status, and says how
+    # often it changed, whether or not the chain is read.
+    transfer_line = (
+        f"\n  exchange transfer status changes     "
+        f"{stats.get('transfer_status_changes', 0):>8,}"
+        "   (assets enabled or suspended while running)"
+    )
     if not stats.get("enabled", False):
         return (
             "\nCHAIN CONFIRMATION: DISABLED"
             "\n  Every price below came from the data feed, which runs about"
             "\n  30s behind the chain. Treat the edges as upper bounds."
+            + transfer_line
         )
 
     unsupported = stats.get("routes_on_unsupported_chains", 0)
@@ -117,7 +126,12 @@ def _chain_confirmation(summary: RunSummary) -> str:
         f"  rpc requests / failures              "
         f"{stats.get('rpc_requests', 0):>8,} / {stats.get('rpc_failures', 0):,}",
         f"  whole cycles failed and skipped      {stats.get('failed_cycles', 0):>8,}",
+        f"  follow-up reads of an open gap       "
+        f"{stats.get('followup_confirmations', 0):>8,}"
+        "   (the drift model's samples)",
+        transfer_line.lstrip("\n"),
     ]
+    lines.extend(_gas_lines(stats, summary))
     if unsupported:
         lines.append(
             f"  routes on chains with no reader      {unsupported:>8,}"
@@ -142,6 +156,43 @@ def _chain_confirmation(summary: RunSummary) -> str:
     return "\n".join(lines)
 
 
+def _gas_lines(stats: dict, summary: RunSummary) -> list[str]:
+    """Where each chain's gas figure came from, and what it was.
+
+    Gas sets the break-even and the smallest economic trade, and the static
+    table was 5-26 times a swap's measured cost on 2026-09-23, so a report
+    has to say whether it priced gas from the chain or from the table.
+    """
+    readings = stats.get("gas_readings") or {}
+    failures = stats.get("gas_read_failures", 0)
+    sources: dict[str, int] = {}
+    for token in summary.tokens:
+        for route in token.routes:
+            sources[route.gas_source] = sources.get(route.gas_source, 0) + 1
+    lines = [
+        f"  gas reads failed, table used instead {failures:>8,}",
+        "  routes by gas source                 "
+        + ", ".join(
+            f"{source} {sources.get(source, 0):,}"
+            for source in ("chain", "table", "config")
+        ),
+    ]
+    if readings:
+        lines.append("  gas per swap, by chain (last reading):")
+    for chain, reading in readings.items():
+        detail = ""
+        if reading.get("gas_price_gwei") is not None and reading.get("native_usd"):
+            detail = (
+                f"   ({reading['gas_price_gwei']:.4f} gwei,"
+                f" native ${reading['native_usd']:,.2f})"
+            )
+        lines.append(
+            f"    {chain:<12} ${reading.get('gas_usd', 0.0):>8.4f}"
+            f"  from {reading.get('source', '?')}{detail}"
+        )
+    return lines
+
+
 def _data_quality(summary: RunSummary) -> str:
     """Report cycles discarded as bad data rather than dropping them silently.
 
@@ -157,10 +208,9 @@ def _data_quality(summary: RunSummary) -> str:
         "shallow": 0, "trimmed_depth": 0,
         "drifted": 0, "undrifted": 0, "no_inventory": 0,
         "drift_capped": 0, "book_unchanged": 0, "book_consumed": 0,
-        "impacted": 0,
-        "levels_gone": 0, "levels_refilled": 0, "levels_expired": 0,
-        "levels_relocated": 0,
-        "conditional_draws": 0, "symmetric_draws": 0, "followups": 0,
+        "impacted": 0, "impact_reconciled": 0, "impact_expired": 0,
+        "conditional_draws": 0, "pooled_draws": 0, "adverse_draws": 0,
+        "followups": 0,
         "rotations": 0, "rotations_refused": 0, "rotations_unearned": 0,
         "transfers_suspended": 0,
         "below_floor": 0, "sent_below_floor": 0, "aborted": 0,
@@ -189,18 +239,17 @@ def _data_quality(summary: RunSummary) -> str:
             totals["book_unchanged"] += route.declined_book_unchanged
             totals["book_consumed"] += route.declined_book_consumed
             totals["impacted"] += route.impacted_trades
+            totals["impact_reconciled"] += route.own_impact_reconciled
+            totals["impact_expired"] += route.own_impact_expired
             totals["conditional_draws"] += route.conditional_drift_draws
-            totals["symmetric_draws"] += route.symmetric_drift_draws
+            totals["pooled_draws"] += route.pooled_drift_draws
+            totals["adverse_draws"] += route.adverse_drift_draws
             totals["followups"] += route.followup_observations
             totals["rotations"] += route.rotations
             totals["rotations_refused"] += route.rotations_refused
             totals["rotations_unearned"] += route.rotations_unearned
             totals["transfers_suspended"] += route.declined_transfers_suspended
             travel_cost_usd += route.travel_cost_usd
-            totals["levels_gone"] += route.book_levels_gone
-            totals["levels_refilled"] += route.book_levels_refilled
-            totals["levels_expired"] += route.book_levels_expired_unchanged
-            totals["levels_relocated"] += route.book_levels_relocated
             totals["below_floor"] += route.declined_below_floor
             totals["sent_below_floor"] += route.sent_below_floor
             totals["aborted"] += route.aborted_cycles
@@ -208,7 +257,10 @@ def _data_quality(summary: RunSummary) -> str:
             drift_gain += route.drift_gain_usd
             drift_capped_usd += route.drift_gain_capped_usd
             book_trim_usd += route.book_trim_usd
-    if not any(totals.values()):
+    # The engine shares one book memory per market, so the per-route
+    # figures repeat the market's: read each market once.
+    levels = summary.book_level_totals()
+    if not any(totals.values()) and not any(levels.values()):
         return ""
 
     return (
@@ -238,14 +290,18 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  book unchanged since our last fill      {totals['book_unchanged']:>8,}"
         f"\n  only crossing depth was one we had taken {totals['book_consumed']:>7,}"
         f"\n  crossing depth our own fills had taken  ${book_trim_usd:>11,.2f}"
-        f"\n  levels we took: gone / refilled / held  {totals['levels_gone']:>8,}"
-        f" / {totals['levels_refilled']:,} / {totals['levels_expired']:,}"
-        f"   (moved: {totals['levels_relocated']:,} gone levels back at another"
-        " price, same size, still taken)"
+        f"\n  levels we took: gone / refilled / held  {levels['gone']:>8,}"
+        f" / {levels['refilled']:,} / {levels['held']:,}"
+        f"   (moved: {levels['relocated']:,} gone levels back at another"
+        " price, same size, still taken; each market once)"
         f"\n  trades priced with our own swap in pool {totals['impacted']:>8,}"
+        f"\n  our swap dropped: price moved past it   {totals['impact_reconciled']:>8,}"
+        f"   (aged out after decaying: {totals['impact_expired']:,})"
         f"\n  drift drawn from the gap's own follow-up {totals['conditional_draws']:>7,}"
-        f"   (coin flip: {totals['symmetric_draws']:,};"
-        f" follow-up reads: {totals['followups']:,})"
+        f"   (follow-up reads: {totals['followups']:,})"
+        f"\n  drift drawn from other routes' follow-ups {totals['pooled_draws']:>6,}"
+        "   (route had too few of its own)"
+        f"\n  drift charged adverse, no follow-ups yet {totals['adverse_draws']:>7,}"
         f"\n  inventory transfers made / refused      {totals['rotations']:>8,}"
         f" / {totals['rotations_refused']:,}   (travel cost ${travel_cost_usd:,.2f},"
         " taken from profit)"
@@ -389,12 +445,14 @@ def _realism_table(tokens: list[TokenSummary]) -> str:
     drift the observed-gap cap took back; TRAVEL$ withdrawal fees and
     transfer gas paid out of profit, and NET$ what is left after them;
     CONSUMED the cycles the old model would have traded on liquidity we
-    had already taken; COND/FLIP how many drift draws came from the gap's
-    own follow-up against how many were still a coin flip.
+    had already taken; COND/POOL/ADV where each drift draw came from: the
+    route's own open-gap follow-ups, every route's (for want of its own),
+    or an unconditional move charged whole against the trade (for want of
+    any). The coin flip the last one replaced is gone.
     """
     headers = [
         "TOKEN", "TRADES", "GROSS$", "FLAT-FEE$", "IMPACT$", "DRIFT$",
-        "CAPPED$", "TRAVEL$", "NET$", "CONSUMED", "COND/FLIP",
+        "CAPPED$", "TRAVEL$", "NET$", "CONSUMED", "COND/POOL/ADV",
     ]
     rows = []
     for token in tokens:
@@ -410,7 +468,8 @@ def _realism_table(tokens: list[TokenSummary]) -> str:
                 f"{token.travel_cost_usd:,.2f}",
                 f"{token.profit_usd:,.2f}",
                 str(token.declined_book_consumed),
-                f"{token.conditional_drift_draws}/{token.symmetric_drift_draws}",
+                f"{token.conditional_drift_draws}/{token.pooled_drift_draws}"
+                f"/{token.adverse_drift_draws}",
             ]
         )
     return render_table(rows, headers)
@@ -440,6 +499,7 @@ def _cost_table(tokens: list[TokenSummary], config) -> str:
         "DEXFEE",
         "CEXFEE",
         "GAS$",
+        "GASFROM",
         "DEXSLIP",
         "B/EVEN",
         "DEPTH",
@@ -463,6 +523,7 @@ def _cost_table(tokens: list[TokenSummary], config) -> str:
                 + ("*" if route.pool.fee_source == "declared" else ""),
                 cex_fee_label(route),
                 f"{route.gas_usd:.3f}",
+                best.gas_source,
                 f"{_dex_slippage_bps(best):.1f}bp",
                 f"{best.breakeven_bps:.1f}bp",
                 route.pool.reserve_source,
@@ -682,6 +743,7 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
         "cex_taker_fee_bps",
         "cex_fee_source",
         "gas_usd",
+        "gas_source",
         "max_notional_usd",
         "trades",
         "gross_profit_usd",
@@ -718,6 +780,7 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
                         "cex_taker_fee_bps": round(route.cex_taker_fee * 10_000, 2),
                         "cex_fee_source": route.cex_fee_source,
                         "gas_usd": route.gas_usd,
+                        "gas_source": route_summary.gas_source,
                         "max_notional_usd": (
                             "" if route.max_notional_usd is None
                             else round(route.max_notional_usd, 2)

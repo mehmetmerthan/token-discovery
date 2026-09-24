@@ -39,10 +39,16 @@ Every remembered level is classified as it goes: gone, refilled, held
 unchanged past the window, or relocated.  Those counts are what let a run
 say whether the books it trades against churn, sit, or move.
 
-Memory is per bot.  Two routes on the same token can still take the same
-level in the same cycle, which is consistent with the per-route capital
-framing in :mod:`arbsim.sim.portfolio`: each route answers "what would a
-system dedicated to this token have earned".
+Memory is per market, and the engine shares it: one ``BookMemory`` per
+exchange symbol, handed to every route that trades on it, as a token book
+or as a bridge.  Per-bot memories let two routes on one market each take
+the same resting order in the same cycle (TWT-USDT in runs/real1: a
+triangular and a two-point trade selling into the same bids in one
+second).  Routes are evaluated one after another and a route records its
+fills as it settles, so the next route on the market prices the book less
+what the first one took.  The counters above are therefore the market's,
+not a route's; the report counts each market once.  A ``RouteBot`` built
+on its own, outside the engine, still gets a private memory.
 """
 
 from __future__ import annotations

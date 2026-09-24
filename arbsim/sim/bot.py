@@ -50,7 +50,7 @@ from .quoting import (
     Quote,
     breakeven_spread_bps,
     build_quote,
-    cex_depth_cap_usd,
+    cex_depth_caps_usd,
     choose_spread_bps,
     deviation_bps,
     dex_depth_cap_usd,
@@ -324,9 +324,18 @@ class RouteBot:
         the engine runs on it."""
         memory = self._book_memories.get(symbol)
         if memory is None:
-            memory = BookMemory(ttl_seconds=self.config.execution.book_memory_seconds)
+            memory = BookMemory(
+                ttl_seconds=self.config.execution.book_memory_seconds,
+                relocation_seconds=self.config.execution.book_memory_relocation_seconds,
+            )
             self._book_memories[symbol] = memory
         return memory
+
+    @property
+    def book_memories(self) -> dict[str, BookMemory]:
+        """Every market memory this route can see, by symbol: the engine's
+        shared dict, or the bot's own when it was built alone."""
+        return self._book_memories
 
     @property
     def book_memory(self) -> BookMemory:
@@ -912,7 +921,7 @@ class RouteBot:
         dex_depth = dex_depth_cap_usd(
             pool, reference, self.config.strategy.max_dex_slippage
         )
-        cex_depth = cex_depth_cap_usd(
+        cex_depth = cex_depth_caps_usd(
             token_book, self.config.strategy.max_cex_slippage
         )
         sizes = compute_quote_sizes(
@@ -969,7 +978,7 @@ class RouteBot:
                 self.inventory,
                 self.config,
                 dex_depth,
-                cex_depth_cap_usd(raw_token_book, self.config.strategy.max_cex_slippage),
+                cex_depth_caps_usd(raw_token_book, self.config.strategy.max_cex_slippage),
             )
             raw_candidate = build_quote(
                 route=self.route,
@@ -1183,7 +1192,7 @@ class RouteBot:
         unprofitable.
         """
         cex_depth = (
-            cex_depth_cap_usd(self.last_book, self.config.strategy.max_cex_slippage)
+            cex_depth_caps_usd(self.last_book, self.config.strategy.max_cex_slippage)
             if self.last_book is not None
             else float("inf")
         )

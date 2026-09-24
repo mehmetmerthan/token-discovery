@@ -217,8 +217,10 @@ execution:
   # or two cycles after the previous one, against a book the simulator
   # had never taken anything from.
   model_book_memory: true
-  # How long a level we took from stays reduced while it remains in the
-  # book. The report counts levels gone, refilled and expired unchanged.
+  # A level we took from stays reduced by what we took for as long as it
+  # stands; only growth past the size we saw is new liquidity. This is
+  # when the run starts classifying it: the report counts levels gone,
+  # refilled, held unchanged and moved.
   book_memory_seconds: 120.0
   # --- book memory: moved orders (2026-09-24 engine audit) ---
   # A consumed level that leaves the book and reappears at another price

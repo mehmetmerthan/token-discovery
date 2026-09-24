@@ -620,11 +620,16 @@ class ExecutionConfig:
     """
 
     book_memory_seconds: float = 120.0
-    """How long a level we took from stays reduced, if it stays in the book.
+    """How long before a level we took from is classified as held or refilled.
 
-    An assumption about how fast makers re-post at a price they were just
-    hit at. The run counts what happened to every remembered level -- gone,
-    refilled, or expired unchanged -- so the number can be checked.
+    It no longer decides how long the level stays reduced: a consumed
+    level stays reduced by what we took for as long as it stands, whatever
+    it does, and only growth beyond the size we saw counts as new
+    liquidity. Forgetting a level once the window passed handed back
+    everything we had taken (the 2026-09-24 audit: $259.43 taken where
+    $2.06 remained). The window only sets when the run starts counting
+    what the books did -- gone, refilled, held unchanged or moved -- so the
+    report can say whether they churn, sit or move.
     """
 
     # --- book memory: moved orders (2026-09-24 engine audit) ---

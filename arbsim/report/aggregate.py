@@ -119,13 +119,28 @@ class RouteSummary:
     declined_book_consumed: int = 0
     book_trim_usd: float = 0.0
     impacted_trades: int = 0
+    own_impact_reconciled: int = 0
+    own_impact_expired: int = 0
+    book_market: str = ""
+    """The exchange market whose book memory the ``book_levels_*`` counts
+    are read from. The engine shares one memory per market, so these are
+    the market's counts, not the route's: two routes on one market report
+    the same figures, and totals must count each market once."""
     book_levels_gone: int = 0
     book_levels_refilled: int = 0
     book_levels_expired_unchanged: int = 0
     book_levels_relocated: int = 0
     conditional_drift_draws: int = 0
-    symmetric_drift_draws: int = 0
+    pooled_drift_draws: int = 0
+    """Draws from every route's follow-ups, for want of the route's own."""
+    adverse_drift_draws: int = 0
+    """Unconditional moves charged whole against the trade, for want of any
+    follow-ups at all. The coin flip these replaced is gone."""
     conditional_drift_samples: int = 0
+    gas_source: str = "table"
+    """Where the route's gas figure came from: ``chain`` (read from
+    ``eth_gasPrice`` during the run), ``table`` (``CHAIN_GAS_USD``, because
+    the read failed or was off) or ``config`` (``fees.gas_overrides``)."""
     followup_observations: int = 0
     typical_closing_bps: float = 0.0
     rotations_refused: int = 0
@@ -269,13 +284,18 @@ class RouteSummary:
             "declined_book_consumed": self.declined_book_consumed,
             "book_trim_usd": round(self.book_trim_usd, 2),
             "impacted_trades": self.impacted_trades,
+            "own_impact_reconciled": self.own_impact_reconciled,
+            "own_impact_expired": self.own_impact_expired,
+            "book_market": self.book_market,
             "book_levels_gone": self.book_levels_gone,
             "book_levels_refilled": self.book_levels_refilled,
             "book_levels_expired_unchanged": self.book_levels_expired_unchanged,
             "book_levels_relocated": self.book_levels_relocated,
             "conditional_drift_draws": self.conditional_drift_draws,
-            "symmetric_drift_draws": self.symmetric_drift_draws,
+            "pooled_drift_draws": self.pooled_drift_draws,
+            "adverse_drift_draws": self.adverse_drift_draws,
             "conditional_drift_samples": self.conditional_drift_samples,
+            "gas_source": self.gas_source,
             "followup_observations": self.followup_observations,
             "typical_closing_bps": round(self.typical_closing_bps, 3),
             "rotations_refused": self.rotations_refused,
@@ -354,8 +374,12 @@ class TokenSummary:
         return sum(route.conditional_drift_draws for route in self.routes)
 
     @property
-    def symmetric_drift_draws(self) -> int:
-        return sum(route.symmetric_drift_draws for route in self.routes)
+    def pooled_drift_draws(self) -> int:
+        return sum(route.pooled_drift_draws for route in self.routes)
+
+    @property
+    def adverse_drift_draws(self) -> int:
+        return sum(route.adverse_drift_draws for route in self.routes)
 
     @property
     def win_rate(self) -> float:
@@ -594,6 +618,44 @@ class RunSummary:
     tick_count: int
     discovery: dict = field(default_factory=dict)
     confirmation: dict = field(default_factory=dict)
+    book_markets: dict[str, dict[str, int]] = field(default_factory=dict)
+    """Per exchange market, what the levels our fills took did next:
+    ``gone``, ``refilled``, ``held`` unchanged, ``relocated``. Read once
+    per market from the memories the routes share, token and bridge books
+    alike, because the per-route figures repeat the market's."""
+
+    def book_level_totals(self) -> dict[str, int]:
+        """The run's book-memory counts, each market counted once.
+
+        Summed over routes, a market shared by a triangular and a two-point
+        route was counted twice. Summaries built without ``book_markets``
+        (a report rebuilt from a saved run) fall back to the routes, one
+        figure per ``book_market``.
+        """
+        keys = ("gone", "refilled", "held", "relocated")
+        totals = dict.fromkeys(keys, 0)
+        if self.book_markets:
+            for counts in self.book_markets.values():
+                for key in keys:
+                    totals[key] += counts.get(key, 0)
+            return totals
+        per_market: dict[str, tuple[int, int, int, int]] = {}
+        for token in self.tokens:
+            for index, route in enumerate(token.routes):
+                market = route.book_market or f"{token.token}#{index}"
+                counts = (
+                    route.book_levels_gone,
+                    route.book_levels_refilled,
+                    route.book_levels_expired_unchanged,
+                    route.book_levels_relocated,
+                )
+                per_market[market] = tuple(
+                    map(max, per_market.get(market, counts), counts)
+                )
+        for counts in per_market.values():
+            for key, value in zip(keys, counts):
+                totals[key] += value
+        return totals
 
     @property
     def total_profit_usd(self) -> float:
@@ -641,6 +703,8 @@ class RunSummary:
             "tokens_viable": len(self.viable_tokens),
             "discovery": self.discovery,
             "chain_confirmation": self.confirmation,
+            "book_levels": self.book_level_totals(),
+            "book_markets": self.book_markets,
             "config": self.config.as_dict(),
             "tokens": [token.as_dict() for token in self.ranked()],
         }
@@ -677,7 +741,37 @@ def summarise(
         duration_seconds=result.duration_seconds,
         tick_count=len(result.ticks),
         discovery=discovery or {},
+        book_markets=_book_markets(result.bots.values()),
     )
+
+
+def _book_markets(bots) -> dict[str, dict[str, int]]:
+    """Each book memory's counts once, by market.
+
+    The engine hands every route on a market the same memory, so reading
+    it through each route would count it once per route. A bot built on
+    its own holds a private memory; two of those on one market are two
+    memories, and both are added.
+    """
+    seen: set[int] = set()
+    markets: dict[str, dict[str, int]] = {}
+    for bot in bots:
+        for symbol, memory in (getattr(bot, "book_memories", None) or {}).items():
+            if id(memory) in seen:
+                continue
+            seen.add(id(memory))
+            counts = markets.setdefault(
+                symbol, {"gone": 0, "refilled": 0, "held": 0, "relocated": 0}
+            )
+            counts["gone"] += memory.gone
+            counts["refilled"] += memory.refilled
+            counts["held"] += memory.held_unchanged
+            counts["relocated"] += memory.relocated
+    return {
+        symbol: counts
+        for symbol, counts in sorted(markets.items())
+        if any(counts.values())
+    }
 
 
 def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
@@ -718,13 +812,18 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.declined_book_consumed = bot.stats.declined_book_consumed
     summary.book_trim_usd = bot.stats.book_trim_usd
     summary.impacted_trades = bot.stats.impacted_trades
+    summary.own_impact_reconciled = bot.stats.own_impact_reconciled
+    summary.own_impact_expired = bot.stats.own_impact_expired
+    summary.book_market = route.cex_symbol
     summary.book_levels_gone = bot.book_memory.gone
     summary.book_levels_refilled = bot.book_memory.refilled
     summary.book_levels_expired_unchanged = bot.book_memory.held_unchanged
     summary.book_levels_relocated = bot.book_memory.relocated
     summary.conditional_drift_draws = bot.drift.conditional_draws
-    summary.symmetric_drift_draws = bot.drift.symmetric_draws
+    summary.pooled_drift_draws = bot.drift.pooled_draws
+    summary.adverse_drift_draws = bot.drift.adverse_draws
     summary.conditional_drift_samples = bot.drift.conditional_count
+    summary.gas_source = bot.gas_source
     summary.followup_observations = bot.stats.followup_observations
     summary.typical_closing_bps = bot.drift.typical_closing_bps()
     summary.rotations_refused = bot.stats.rotations_refused
