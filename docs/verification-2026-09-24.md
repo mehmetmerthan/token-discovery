@@ -126,6 +126,20 @@ at most $5/day expected, still holding $70–320 of POP.
   (AWS Tokyo), bundles to 48Club/BlockRazor, and fees below VIP0 (the bots
   react to 15–20 bps moves; our break-evens are 24–64 bps), against 9–12
   bots per pool for a few dollars an hour. Not recommended.
+- **Hedged HANA or UB: no** (daytime repeat, 09:56–10:56 UTC, independently
+  verified; `reports/17-18`). They are the only routes whose inventory a
+  perp can hedge, so this was the last path to a hedged business. The
+  daytime block recording's HANA and UB value came from two directional
+  events (HANA's 14:09 crash, 45 of 60 trades; UB's 15:03 rally, 77 of 93);
+  their routine trades delivered −$7.34 and −$0.95 at +1 block. Moves that
+  KuCoin shares with the market (the pools follow the Binance perp) are
+  taken in block 0 at index 1; what survives is KuCoin's own dislocation,
+  chiefly HANA's standing ~47 bps discount to the perp, 5–9 bps over
+  break-even, below the trade condition, one-directional (tokens must be
+  withdrawn again and again), worth cents to dollars a fill. Nuance on the
+  evening study: "restored at index 1" holds for moves below our executable
+  break-even; in routine daytime hours the HANA/UB pools drift after
+  KuCoin over seconds, but the edge left is too small to trade.
 - **Solana: not justified by anything measured.** Execution is cheap (cents,
   0.3–0.8 s to land), but contested arbitrage there pays 50–70% of profit in
   Jito tips, and the keyless Jupiter quote is 0.5 requests per second, so the

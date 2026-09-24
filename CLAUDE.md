@@ -49,7 +49,11 @@ for a $10–50 plumbing test after the operator's own steps.**
   transaction index 1 of the first block after a KuCoin move (the builder
   bundle slot). A paid RPC does not help; competing needs co-location with
   KuCoin, bundles and a lower fee tier. Do not build the block-speed
-  executor.
+  executor. A daytime repeat (reports 17–18) refines this: "index 1" holds
+  for moves below our executable break-even; HANA and UB's kept value was
+  two directional events, routine trades lost; a perp-hedged HANA/UB route
+  captures nothing worth trading (HANA's standing ~47 bps KuCoin discount
+  to the perp is the only lead, below the trade condition).
 - More venues: `scripts/scan_venues.py` over KuCoin, MEXC, Gate, Bitget,
   HTX, BingX, Bybit, OKX × bsc/base/ethereum/arbitrum/solana. Night half:
   $49.25 in 8.5 h across 102 fully-costed routes, ~$0.10–0.15 a trade.
