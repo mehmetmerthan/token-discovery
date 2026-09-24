@@ -28,6 +28,8 @@ import os
 import re
 from dataclasses import dataclass
 
+from .secret import Secret
+
 PRIVATE_KEY = "ARBSIM_EVM_PRIVATE_KEY"
 ADDRESS = "ARBSIM_EVM_ADDRESS"
 
@@ -66,12 +68,21 @@ def _require_eth_account():
     return Account
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Wallet:
-    """An address, and optionally the key that controls it."""
+    """An address, and optionally the key that controls it.
+
+    The key is held as a ``Secret``: a plain string passed in is wrapped on
+    construction, so ``dataclasses.asdict``, ``copy`` and every repr render
+    it ``<redacted>``, and slots leave no ``__dict__`` to dump.
+    """
 
     address: str
-    _private_key: str | None = None
+    _private_key: Secret | None = None
+
+    def __post_init__(self) -> None:
+        if self._private_key is not None and not isinstance(self._private_key, Secret):
+            object.__setattr__(self, "_private_key", Secret(self._private_key))
 
     def __repr__(self) -> str:
         """Never render the key, however this object is printed."""
@@ -99,11 +110,18 @@ class Wallet:
             if field not in transaction:
                 raise ValueError(f"refusing to sign without {field}")
         Account = _require_eth_account()
-        signed = Account.from_key(self._private_key).sign_transaction(transaction)
+        signed = Account.from_key(self._private_key.reveal()).sign_transaction(transaction)
         raw = getattr(signed, "raw_transaction", None)
         if raw is None:  # older eth-account spelled it differently
             raw = signed.rawTransaction
         return raw.hex() if isinstance(raw, (bytes, bytearray)) else str(raw)
+
+
+def _variable(name: str, environ: dict | None) -> str:
+    """One variable, stripped.  A frame of its own: the environment -- which
+    holds the key -- is never bound to a name where a traceback could
+    capture it, and this returns before anything can raise."""
+    return ((environ if environ is not None else os.environ).get(name) or "").strip()
 
 
 def load(environ: dict | None = None) -> Wallet | None:
@@ -112,23 +130,24 @@ def load(environ: dict | None = None) -> Wallet | None:
     Absence is not an error.  Shadow mode and the simulator run on public
     data, and keeping the unarmed path genuinely key-free means a bug in
     the armed path cannot reach a key that was never loaded.
+
+    The key is a ``Secret`` from the moment it is read, and is revealed
+    only inside the calls that need it: a traceback that captures locals
+    finds ``<redacted>`` here, where it used to find the key twice.
     """
-    env = environ if environ is not None else os.environ
-    key = (env.get(PRIVATE_KEY) or "").strip()
+    key = Secret(_variable(PRIVATE_KEY, environ))
     if key:
-        if not _HEX_KEY.match(key):
+        if not _HEX_KEY.match(key.reveal()):
             raise MalformedKey(
                 f"{PRIVATE_KEY} must be 32 bytes of hex (64 characters, "
                 "optionally 0x-prefixed); the value is not being echoed"
             )
-        normalised = key if key.startswith("0x") else "0x" + key
+        if not key.reveal().startswith("0x"):
+            key = Secret("0x" + key.reveal())
         Account = _require_eth_account()
-        return Wallet(
-            address=Account.from_key(normalised).address,
-            _private_key=normalised,
-        )
+        return Wallet(address=Account.from_key(key.reveal()).address, _private_key=key)
 
-    watch = (env.get(ADDRESS) or "").strip()
+    watch = _variable(ADDRESS, environ)
     if watch:
         if not _HEX_ADDRESS.match(watch):
             raise MalformedKey(f"{ADDRESS} must be a 20-byte hex address")

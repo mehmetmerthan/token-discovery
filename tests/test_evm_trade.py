@@ -329,6 +329,8 @@ class TestConstantProductSimulationReadsTheOutput:
             armed=True,
             simulated=998 * 10**15,
             receipt={"status": "0x1", "gasUsed": "0x5208"},
+            chain_id=8453,
+            gas_price=10**8,  # 0.1 gwei: Base's gas, under its 1 gwei ceiling
         )
         plan = _plan(chain="base", dex="aerodrome", kind="solidly", stable=False, fee_bps=None)
         assert await trader.simulate(plan, router_for_swap("base", "aerodrome", "solidly")) == 998 * 10**15

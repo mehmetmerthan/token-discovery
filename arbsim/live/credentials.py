@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from .secret import Secret
+
 KUCOIN_KEY = "KUCOIN_API_KEY"
 KUCOIN_SECRET = "KUCOIN_API_SECRET"
 KUCOIN_PASSPHRASE = "KUCOIN_API_PASSPHRASE"
@@ -38,14 +40,25 @@ class MissingCredentials(RuntimeError):
     """Live mode was requested without the keys to do it."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class KuCoinCredentials:
+    """The API key, and the secret and passphrase held as ``Secret``.
+
+    Plain strings passed in are wrapped on construction, so the secret and
+    passphrase are ``<redacted>`` in every repr, copy and ``asdict``, and a
+    signature is computed without either one bound to a plain name.
+    """
+
     key: str
-    secret: str
-    passphrase: str
+    secret: Secret
+    passphrase: Secret
     key_version: str = DEFAULT_KEY_VERSION
 
     def __post_init__(self) -> None:
+        for name in ("secret", "passphrase"):
+            value = getattr(self, name)
+            if not isinstance(value, Secret):
+                object.__setattr__(self, name, Secret(value))
         if self.key_version not in KEY_VERSIONS:
             raise MissingCredentials(
                 f"KuCoin key version {self.key_version!r} is not one of "
@@ -65,16 +78,21 @@ def load_kucoin(environ: dict | None = None) -> KuCoinCredentials | None:
     making the credentials optional keeps the unarmed path genuinely
     credential-free rather than merely unused.
     """
-    env = environ if environ is not None else os.environ
-    key = (env.get(KUCOIN_KEY) or "").strip()
-    secret = (env.get(KUCOIN_SECRET) or "").strip()
-    passphrase = (env.get(KUCOIN_PASSPHRASE) or "").strip()
+    key = _variable(KUCOIN_KEY, environ)
+    secret = Secret(_variable(KUCOIN_SECRET, environ))
+    passphrase = Secret(_variable(KUCOIN_PASSPHRASE, environ))
     if not (key and secret and passphrase):
         return None
-    version = (env.get(KUCOIN_KEY_VERSION) or "").strip() or DEFAULT_KEY_VERSION
+    version = _variable(KUCOIN_KEY_VERSION, environ) or DEFAULT_KEY_VERSION
     return KuCoinCredentials(
         key=key, secret=secret, passphrase=passphrase, key_version=version
     )
+
+
+def _variable(name: str, environ: dict | None) -> str:
+    """One variable, stripped, read in a frame of its own: the environment
+    is never bound to a name where a traceback could capture it."""
+    return ((environ if environ is not None else os.environ).get(name) or "").strip()
 
 
 def require_kucoin(environ: dict | None = None) -> KuCoinCredentials:
@@ -82,11 +100,10 @@ def require_kucoin(environ: dict | None = None) -> KuCoinCredentials:
     found = load_kucoin(environ)
     if found is not None:
         return found
-    env = environ if environ is not None else os.environ
     missing = [
         name
         for name in (KUCOIN_KEY, KUCOIN_SECRET, KUCOIN_PASSPHRASE)
-        if not (env.get(name) or "").strip()
+        if not _variable(name, environ)
     ]
     raise MissingCredentials(
         "live trading needs KuCoin credentials in the environment; missing: "

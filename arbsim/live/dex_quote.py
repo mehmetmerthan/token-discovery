@@ -130,6 +130,11 @@ class RouterQuote:
     amount_out: float
     model_out: float
     router: str
+    amount_in_raw: int = 0
+    amount_out_raw: int = 0
+    """The router's own integer answer.  ``amount_out`` is it divided into a
+    float for comparison; a plan built from the float and multiplied back
+    has lost the digits a double cannot hold, so plans use this."""
 
     @property
     def disagreement_bps(self) -> float:
@@ -285,6 +290,8 @@ async def _quote_v2(
         amount_out=amounts[-1] / 10**decimals_out,
         model_out=model_out,
         router=router,
+        amount_in_raw=amount_in_raw,
+        amount_out_raw=amounts[-1],
     )
 
 
@@ -321,6 +328,8 @@ async def _quote_v3(
         amount_out=amount_out / 10**decimals_out,
         model_out=model_out,
         router=quoter,
+        amount_in_raw=amount_in_raw,
+        amount_out_raw=amount_out,
     )
 
 
@@ -356,4 +365,6 @@ async def _quote_solidly(
         amount_out=amounts[-1] / 10**decimals_out,
         model_out=model_out,
         router=router,
+        amount_in_raw=amount_in_raw,
+        amount_out_raw=amounts[-1],
     )

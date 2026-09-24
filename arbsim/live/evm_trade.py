@@ -222,6 +222,7 @@ V3_ROUTER_ABI: dict[str, str] = {
     "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45": ROUTER02,
     "0x2626664c2603336e57b271c5c0b26f421741e481": ROUTER02,
     "0x13f4ea83d0bd40e75c8222255bc855a974568dd4": ROUTER02,
+    "0x1b81d678ffb9c0263b24a97847620c99d213eb14": PERIPHERY,
 }
 """Which swap ABI each V3 router speaks, by address.
 
@@ -234,8 +235,46 @@ under a state override: 25,000 POP for 46.898614 USDT, equal to the bare
 call, 162,573 gas; with a deadline a minute past it reverts "Transaction
 too old".  Uniswap's SwapRouter02 on Ethereum, Arbitrum and Base answers an
 expired multicall the same way, and a live one by running the swap inside
-it.  A router missing here is refused rather than guessed at.
+it.  Base's PancakeSwap router 0x1b81D678 names PancakeSwap's V3 factory,
+reverts the deadline struct "Transaction too old" when expired and runs it
+when not, and has neither the no-deadline struct nor ``multicall(uint256,
+bytes[])``: both revert without a reason.  A router missing here is refused
+rather than guessed at.
 """
+
+CHAIN_IDS: dict[str, int] = {
+    "ethereum": 1,
+    "optimism": 10,
+    "bsc": 56,
+    "polygon": 137,
+    "base": 8453,
+    "arbitrum": 42161,
+    "avalanche": 43114,
+}
+"""EIP-155 chain ids, which never change.  The node's answer must match: an
+endpoint that serves another chain -- a testnet, a misconfigured list --
+would have the transaction signed for that chain and valid there."""
+
+GWEI = 10**9
+
+DEFAULT_MAX_GAS_PRICE_WEI: dict[str, int] = {
+    "bsc": 5 * GWEI,
+    "base": 1 * GWEI,
+    "arbitrum": 1 * GWEI,
+    "optimism": 1 * GWEI,
+    "ethereum": 20 * GWEI,
+    "polygon": 500 * GWEI,
+    "avalanche": 100 * GWEI,
+}
+"""The gas ceiling each chain gets unless the caller sets one.
+
+A spike guard, not a profitability check: the decision prices the gas it
+expects, and this bounds what a spike can add before anyone looks.  At
+200,000 gas each is well under a dollar -- 5 gwei on BSC at $700 a BNB is
+$0.70 -- except Ethereum, where 20 gwei is about $14 and routes rarely clear
+their costs anyway.  BSC's own price in the review was 0.05 gwei.  A chain
+with no ceiling here is refused until one is set: an unbounded price was
+the default, and a spike could cost more than the whole trade."""
 
 MAX_SLIPPAGE_BPS = 100.0
 """Ceiling on how far below the quote a fill may land before we refuse.
@@ -751,10 +790,10 @@ class EvmTrader:
     wallet: Wallet
     rails: object | None = None
     armed: bool = False
-    max_gas_price_wei: int = 0
-    """Refuse above this. Zero disables the check, which is only sane on a
-    chain whose gas is negligible; a spike can otherwise cost more in fees
-    than the whole trade was worth."""
+    max_gas_price_wei: int | None = None
+    """Refuse above this; ``None`` takes the chain's own default from
+    ``DEFAULT_MAX_GAS_PRICE_WEI``.  It cannot be switched off: zero used to
+    disable it, and was the default."""
     receipt_timeout: float = RECEIPT_TIMEOUT
     receipt_interval: float = RECEIPT_INTERVAL
     deadline_margin: float = DEADLINE_MARGIN
@@ -903,7 +942,10 @@ class EvmTrader:
         existing = await self.allowance(plan.chain, plan.token_in, router)
         if existing >= plan.amount_in_raw:
             return None
-        amount = int(plan.amount_in_raw * headroom)
+        # Exact: the raw amount times a float went through a double, which
+        # holds 53 bits -- an 18-decimal amount of a cheap token has 75 --
+        # and could round the approval below the very swap it was for.
+        amount = max(plan.amount_in_raw, int(plan.amount_in_raw * Fraction(str(headroom))))
         logger.info(
             "approving %s of %s to %s on %s",
             amount,
@@ -1115,7 +1157,7 @@ class EvmTrader:
             # is refused exactly where the armed run would be.
             self.rails.check(notional_usd, kind=kind, rehearsal=not armed)
 
-        chain_id = await self.rpc.chain_id(chain)
+        chain_id = await self._chain_id(chain)
         nonce = await self.rpc.nonce(chain, self.wallet.address)
         transaction: dict = {
             "chainId": chain_id,
@@ -1295,22 +1337,54 @@ class EvmTrader:
     async def _price_gas(self, chain: str, transaction: dict) -> None:
         """Price the transaction, preferring EIP-1559 where it exists."""
         fees = await self._current_fees(chain)
-        self._check_gas_ceiling(fees.get("maxFeePerGas", fees.get("gasPrice", 0)))
+        self._check_gas_ceiling(fees.get("maxFeePerGas", fees.get("gasPrice", 0)), chain)
         transaction.update(fees)
 
-    def _check_gas_ceiling(self, price_wei: int, *, replacing: bool = False) -> None:
+    def gas_ceiling(self, chain: str) -> int:
+        """The most this trader pays per gas on ``chain``, in wei."""
+        if self.max_gas_price_wei is not None:
+            if self.max_gas_price_wei <= 0:
+                raise UnsafePlan(
+                    "the gas ceiling cannot be switched off; set a positive wei value"
+                )
+            return self.max_gas_price_wei
+        ceiling = DEFAULT_MAX_GAS_PRICE_WEI.get(chain.lower())
+        if ceiling is None:
+            raise UnsafePlan(
+                f"no gas ceiling is known for {chain}; set max_gas_price_wei rather "
+                "than trade with no bound on what a spike costs"
+            )
+        return ceiling
+
+    def _check_gas_ceiling(self, price_wei: int, chain: str, *, replacing: bool = False) -> None:
         """Refuse a price above the ceiling.  A replacement may outbid, by the
         replacement rule, a transaction that was itself priced at the
         ceiling: otherwise the one transaction a cancel exists for is the
         one it could never replace."""
-        if not self.max_gas_price_wei:
-            return
-        ceiling = outbid(self.max_gas_price_wei) if replacing else self.max_gas_price_wei
+        ceiling = self.gas_ceiling(chain)
+        if replacing:
+            ceiling = outbid(ceiling)
         if price_wei > ceiling:
             raise UnsafePlan(
                 f"gas at {price_wei} wei exceeds the {ceiling} wei "
                 "ceiling; a spike can cost more than the trade earns"
             )
+
+    async def _chain_id(self, chain: str) -> int:
+        """The id to sign with: the node's, and only if it is the chain's own."""
+        expected = CHAIN_IDS.get(chain.lower())
+        if expected is None:
+            raise UnsafePlan(
+                f"no chain id is known for {chain!r}; refusing to sign for a chain "
+                "the table does not name"
+            )
+        reported = await self.rpc.chain_id(chain)
+        if reported != expected:
+            raise UnsafePlan(
+                f"the {chain} endpoint reports chain id {reported}, not {expected}: it "
+                "serves another chain, and a transaction signed for it is valid there"
+            )
+        return reported
 
     async def wait_for(
         self,
@@ -1384,10 +1458,10 @@ class EvmTrader:
         """
         if nonce < 0:
             raise UnsafePlan(f"negative nonce {nonce}")
-        chain_id = await self.rpc.chain_id(chain)
+        chain_id = await self._chain_id(chain)
         fees = replacement_fees(stuck_fees, await self._current_fees(chain))
         self._check_gas_ceiling(
-            fees.get("maxFeePerGas", fees.get("gasPrice", 0)), replacing=True
+            fees.get("maxFeePerGas", fees.get("gasPrice", 0)), chain, replacing=True
         )
         transaction = {
             "chainId": chain_id,

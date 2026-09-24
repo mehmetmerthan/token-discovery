@@ -42,6 +42,7 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 
 from .credentials import KuCoinCredentials
 from .safety import HEDGE, LimitBreached, TradingHalted
+from .secret import Secret
 
 logger = logging.getLogger(__name__)
 
@@ -416,6 +417,23 @@ class Fill:
         )
 
 
+def _hmac_b64(secret: Secret, message: str | Secret) -> str:
+    """base64(HMAC-SHA256(secret, message)).
+
+    Both are revealed inside the one expression that uses them, so no frame
+    of ours holds the secret or the passphrase under a plain name: the
+    signing function used to keep the encoded secret in a local, where a
+    traceback that captures locals would print it.
+    """
+    return base64.b64encode(
+        hmac.new(
+            secret.reveal().encode(),
+            (message.reveal() if isinstance(message, Secret) else message).encode(),
+            hashlib.sha256,
+        ).digest()
+    ).decode()
+
+
 def sign_request(
     credentials: KuCoinCredentials,
     method: str,
@@ -431,13 +449,8 @@ def sign_request(
     """
     stamp = str(timestamp_ms if timestamp_ms is not None else int(time.time() * 1000))
     payload = f"{stamp}{method.upper()}{endpoint}{body}"
-    secret = credentials.secret.encode()
-    signature = base64.b64encode(
-        hmac.new(secret, payload.encode(), hashlib.sha256).digest()
-    ).decode()
-    passphrase = base64.b64encode(
-        hmac.new(secret, credentials.passphrase.encode(), hashlib.sha256).digest()
-    ).decode()
+    signature = _hmac_b64(credentials.secret, payload)
+    passphrase = _hmac_b64(credentials.secret, credentials.passphrase)
     return SignedRequest(
         method=method.upper(),
         endpoint=endpoint,

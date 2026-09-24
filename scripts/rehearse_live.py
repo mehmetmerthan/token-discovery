@@ -31,6 +31,7 @@ import argparse
 import asyncio
 import logging
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -44,7 +45,9 @@ from arbsim.exchanges.http import DiskCache, HttpClient
 from arbsim.exchanges.kucoin import KuCoinClient
 from arbsim.live.dex_quote import quote_exact_in
 from arbsim.live.evm_trade import (
+    CHAIN_IDS,
     SELECTOR_EXACT_INPUT_SINGLE,
+    SELECTOR_EXACT_INPUT_SINGLE_DEADLINE,
     SELECTOR_MULTICALL_DEADLINE,
     EvmTrader,
     SwapPlan,
@@ -58,10 +61,23 @@ logger = logging.getLogger("rehearse")
 
 # Hardhat's published account #0. In every tutorial on earth, holds
 # nothing, and used here precisely because a rehearsal key that might be
-# real is a liability. Overridden by a loaded wallet when one exists.
+# real is a liability.
 REHEARSAL_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
-SLIPPAGE_BPS = 50.0
+SLIPPAGE_BPS = 50
+
+
+def raw_amount(notional_usd: float, price_usd: float, decimals: int) -> int:
+    """Raw units worth ``notional_usd`` at ``price_usd``, in exact decimal
+    arithmetic: a float quantity times 10**decimals loses what a double
+    cannot hold."""
+    quantity = Decimal(repr(notional_usd)) / Decimal(repr(price_usd))
+    return int(quantity.scaleb(decimals))
+
+
+def min_out_for(quoted_raw: int, slippage_bps: int) -> int:
+    """The minimum output, in integers from the router's own integer quote."""
+    return quoted_raw * (10_000 - slippage_bps) // 10_000
 
 
 def _decode_exact_input_single(data: str) -> dict:
@@ -70,8 +86,9 @@ def _decode_exact_input_single(data: str) -> dict:
     Encoding that the chain merely accepts is not the same as encoding
     that is correct: a swapped pair of words produces a valid transaction
     that trades the wrong direction or the wrong size.  A swap wrapped in
-    ``multicall(deadline, [swap])`` is unwrapped first, and its deadline
-    reported with the rest.
+    ``multicall(deadline, [swap])`` is unwrapped first; the original
+    SwapRouter's struct carries its deadline as its fifth member.  Either
+    way the deadline is reported with the rest.
     """
     deadline = None
     if data.startswith(SELECTOR_MULTICALL_DEADLINE):
@@ -79,12 +96,13 @@ def _decode_exact_input_single(data: str) -> dict:
         if len(calls) != 1:
             raise ValueError(f"expected one call in the multicall, found {len(calls)}")
         data = calls[0]
-    if not data.startswith(SELECTOR_EXACT_INPUT_SINGLE):
+    if data.startswith(SELECTOR_EXACT_INPUT_SINGLE_DEADLINE):
+        words = _words(data.removeprefix(SELECTOR_EXACT_INPUT_SINGLE_DEADLINE), 8)
+        deadline = int(words.pop(4), 16)
+    elif data.startswith(SELECTOR_EXACT_INPUT_SINGLE):
+        words = _words(data.removeprefix(SELECTOR_EXACT_INPUT_SINGLE), 7)
+    else:
         raise ValueError(f"not exactInputSingle calldata: {data[:10]}")
-    body = data.removeprefix(SELECTOR_EXACT_INPUT_SINGLE)
-    words = [body[i : i + 64] for i in range(0, len(body), 64)]
-    if len(words) != 7:
-        raise ValueError(f"expected 7 words, found {len(words)}")
     return {
         "deadline": deadline,
         "token_in": "0x" + words[0][24:],
@@ -95,6 +113,13 @@ def _decode_exact_input_single(data: str) -> dict:
         "min_out": int(words[5], 16),
         "sqrt_limit": int(words[6], 16),
     }
+
+
+def _words(body: str, expected: int) -> list[str]:
+    words = [body[i : i + 64] for i in range(0, len(body), 64)]
+    if len(words) != expected:
+        raise ValueError(f"expected {expected} words, found {len(words)}")
+    return words
 
 
 async def main(argv: list[str] | None = None) -> int:
@@ -172,13 +197,12 @@ async def main(argv: list[str] | None = None) -> int:
         if reference <= 0 or not base or not quote:
             print("  pool has no usable price or addresses", file=sys.stderr)
             return 1
-        quantity = args.notional / reference
         decimals_in, decimals_out = (
             (identity.decimals0, identity.decimals1)
             if base.lower() == identity.token0.lower()
             else (identity.decimals1, identity.decimals0)
         )
-        amount_in_raw = int(quantity * 10**decimals_in)
+        amount_in_raw = raw_amount(args.notional, reference, decimals_in)
 
         # -- 2. a live quote for exactly this pool, tier and size -----------
         quoted = await quote_exact_in(
@@ -190,10 +214,10 @@ async def main(argv: list[str] | None = None) -> int:
         if quoted is None:
             print("  no quoter answered for this pool", file=sys.stderr)
             return 1
-        quoted_raw = int(quoted.amount_out * 10**decimals_out)
+        quoted_raw = quoted.amount_out_raw
         checks.append((quoted_raw > 0, f"quoter answered: {quoted.amount_out:.8f} out"))
 
-        min_out_raw = int(quoted_raw * (1.0 - SLIPPAGE_BPS / 10_000.0))
+        min_out_raw = min_out_for(quoted_raw, SLIPPAGE_BPS)
 
         try:
             plan = SwapPlan(
@@ -225,8 +249,12 @@ async def main(argv: list[str] | None = None) -> int:
             router = router_for_swap(plan.chain, plan.dex, plan.kind) or ""
 
         # -- 3. our calldata, decoded back ----------------------------------
-        data = plan.calldata()
-        if identity.kind == "v3":
+        try:
+            data = plan.calldata()
+        except UnsafePlan as exc:
+            checks.append((False, f"calldata refused: {exc}"))
+            data = ""
+        if identity.kind == "v3" and data:
             try:
                 unpacked = _decode_exact_input_single(data)
                 matches = (
@@ -247,6 +275,11 @@ async def main(argv: list[str] | None = None) -> int:
         # -- 4. signing ------------------------------------------------------
         try:
             chain_id = await rpc.chain_id(plan.chain)
+            expected_id = CHAIN_IDS.get(plan.chain.lower())
+            checks.append(
+                (chain_id == expected_id,
+                 f"endpoint serves chain id {chain_id} (expected {expected_id})")
+            )
             raw = wallet.sign_transaction(
                 {
                     "chainId": chain_id,
