@@ -764,6 +764,12 @@ class SwapResult:
     extra_gas_wei: int = 0
     """Gas spent on this plan's behalf by other transactions: an approval
     mined before the swap.  Part of the cycle's cost whatever happens next."""
+    rehearsed: list[dict] = field(default_factory=list)
+    """Every transaction built, estimated and signed but not sent because the
+    trader is unarmed, in the order it would have gone out: the approval,
+    then the swap.  Each is described by its fields and its hash, never by
+    its signed bytes -- a signed transaction in a log is one anybody holding
+    the log can broadcast."""
     receipt: dict = field(default_factory=dict, repr=False)
 
     @property
@@ -806,6 +812,11 @@ class EvmTrader:
                 "an armed trader needs the safety rails: without them no cap, "
                 "kill switch or record stands between a bug and a broadcast"
             )
+        if self.armed and getattr(self.rpc, "fictional", False):
+            # A state override shows the chain as it is not: balances and
+            # allowances a rehearsal made up. A trader deciding on that view
+            # must never be one that can send.
+            raise UnsafePlan("an armed trader cannot run on a state-overridden view of the chain")
         # From here on ``armed`` is fixed. It was a plain attribute that any
         # holder of the object could flip, including between the awaits
         # inside ``_send``; a decision made at construction should not be
@@ -1084,6 +1095,7 @@ class EvmTrader:
             return SwapResult(
                 reason=f"approval did not succeed: {approval.reason}",
                 extra_gas_wei=approval_gas,
+                rehearsed=list(approval.rehearsed),
             )
         try:
             return await self._simulate_and_send(plan, router, data, notional_usd, approval_gas)
@@ -1216,7 +1228,16 @@ class EvmTrader:
                 label,
                 chain,
             )
-            return SwapResult(reason="not armed", sent=False)
+            built = {
+                "label": label,
+                "chain": chain,
+                "from": self.wallet.address,
+                **transaction,
+                "gas_estimate": gas,
+                "notional_usd": round(notional_usd, 6),
+                "tx_hash": transaction_hash(raw),
+            }
+            return SwapResult(reason="not armed", sent=False, nonce=nonce, rehearsed=[built])
 
         return await self._broadcast(
             chain, raw, transaction, label, notional_usd, kind, wait_until=wait_until
@@ -1352,12 +1373,7 @@ class EvmTrader:
         self.rails.halt(note)
 
     async def _current_fees(self, chain: str) -> dict:
-        """What the chain asks today, preferring EIP-1559 where it exists."""
-        base = await self.rpc.base_fee(chain)
-        tip = await self.rpc.max_priority_fee(chain) if base is not None else None
-        if base is not None and tip is not None:
-            return {"type": 2, "maxFeePerGas": base * 2 + tip, "maxPriorityFeePerGas": tip}
-        return {"gasPrice": await self.rpc.gas_price(chain)}
+        return await current_fees(self.rpc, chain)
 
     async def _price_gas(self, chain: str, transaction: dict) -> None:
         """Price the transaction, preferring EIP-1559 where it exists."""
@@ -1528,6 +1544,19 @@ class EvmTrader:
             )
             return SwapResult(reason="not armed", nonce=nonce, fees=fees)
         return await self._broadcast(chain, raw, transaction, "cancel", 0.0, CANCEL)
+
+
+async def current_fees(rpc: object, chain: str) -> dict:
+    """What the chain asks today, preferring EIP-1559 where it exists.
+
+    A read: the trader prices its sends with it, and the status tool prices
+    the cancel it prints with the same answer.
+    """
+    base = await rpc.base_fee(chain)
+    tip = await rpc.max_priority_fee(chain) if base is not None else None
+    if base is not None and tip is not None:
+        return {"type": 2, "maxFeePerGas": base * 2 + tip, "maxPriorityFeePerGas": tip}
+    return {"gasPrice": await rpc.gas_price(chain)}
 
 
 def transfers_to(receipt: dict, token: str, owner: str) -> int | None:

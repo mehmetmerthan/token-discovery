@@ -548,6 +548,15 @@ class EvmRpcClient:
             16,
         )
 
+    async def native_balance(self, chain: str, address: str, block_tag: str = "latest") -> int:
+        """The chain's own currency held by ``address``, in wei.
+
+        What pays for gas.  A wallet holding the token but none of this
+        cannot send the approval, let alone the swap, and finding that out
+        from a refused broadcast is finding it out after the decision.
+        """
+        return int(str(await self._result(chain, "eth_getBalance", [address, block_tag])), 16)
+
     async def gas_price(self, chain: str) -> int:
         """Legacy gas price in wei."""
         return int(str(await self._result(chain, "eth_gasPrice", [])), 16)
