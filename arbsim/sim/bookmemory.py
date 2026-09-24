@@ -12,23 +12,32 @@ same order counted twice.  Nothing in the engine could tell which.
 This keeps, per market and side of the book, the price levels our fills
 consumed and how much of each.  Before the bot prices the next cycle, the
 fresh snapshot is reduced by those quantities wherever the level still
-stands.  Two rules err deliberately toward refusing money:
+stands.  Three rules err deliberately toward refusing money:
 
-* an entry is forgotten only when its level has left the snapshot (someone
-  else filled it, or it was pulled) or when the level has grown past the
-  size we saw after the memory window -- a maker re-posted.  A level that
-  still sits at exactly the size we saw is the same order, however long it
-  sits there: the 24-hour run found 40 such levels still there two
-  minutes later and, under a time-only expiry, ate them again.  A level
-  that shrank was touched by someone else, and what is left is still
-  treated as the order we took from;
+* a level that still stands keeps being reduced by what we took, however
+  long it sits and whatever it does.  One that sits at exactly the size we
+  saw is the same order: the 24-hour run found 40 such levels still there
+  two minutes later and, under a time-only expiry, ate them again.  One
+  that shrank was touched by someone else, and what is left is still the
+  order we took from.  One that grew holds new liquidity, but only the
+  growth is new: forgetting the whole level once it grew by a single token
+  after the window handed back everything we had taken (the 2026-09-24
+  audit: $259.43 taken where $2.06 remained);
+* a level that leaves the snapshot may be the same order moved by its
+  owner.  For ``relocation_seconds`` after it goes, a level that newly
+  appears at another price on the same side with exactly the size it last
+  showed is taken to be that order, and what we took is subtracted there
+  instead.  The match is one-to-one: one remembered level claims one new
+  level.  The 2026-09-23 re-scan found one bot's $2-9 POP ask, walked down
+  a dead book a tick every ten seconds, eaten 86 times in half an hour by
+  a memory keyed on price alone;
 * while the venue's sequence number has not moved since our fill, the
   snapshot *is* the book we already traded against, and the market is
   refused outright rather than reduced.
 
-Every remembered level is classified as it goes: gone, refilled, or held
-unchanged past the window.  Those counts are what let a run say whether
-the books it trades against churn or sit.
+Every remembered level is classified as it goes: gone, refilled, held
+unchanged past the window, or relocated.  Those counts are what let a run
+say whether the books it trades against churn, sit, or move.
 
 Memory is per bot.  Two routes on the same token can still take the same
 level in the same cycle, which is consistent with the per-route capital
@@ -43,6 +52,14 @@ from dataclasses import dataclass, field
 
 from ..core.orderbook import Fill, Level, OrderBook
 
+SIZE_MATCH_TOLERANCE = 1e-9
+"""Relative tolerance for "exactly the same size".
+
+Both sizes are parsed from the venue's decimal strings, so a real match is
+exact; the tolerance only absorbs float representation, and is tight enough
+that a maker re-quoting a different amount is not mistaken for our order.
+"""
+
 
 @dataclass
 class ConsumedLevel:
@@ -54,8 +71,14 @@ class ConsumedLevel:
     sequence: int
     size_seen: float
     """The level's size when we took from it, to recognise a refill."""
+    size_last: float = 0.0
+    """The level's size the last time it was in a snapshot."""
     held: bool = False
     """Already counted as held unchanged past the window."""
+    grown: bool = False
+    """Already counted as refilled past the window."""
+    vanished_at: float | None = None
+    """When the level left the snapshot; ``None`` while it stands."""
 
 
 @dataclass
@@ -63,15 +86,27 @@ class BookMemory:
     """Per-market record of the liquidity our fills have already used."""
 
     ttl_seconds: float = 120.0
-    """After this long a level that has grown is new liquidity and is
-    forgotten; a level that has not grown is kept for as long as it sits."""
+    """After this long a level still standing is classified as refilled or
+    held.  It keeps being reduced by what we took either way; the window
+    only decides when the run starts counting what the books did."""
+    relocation_seconds: float = 300.0
+    """How long a level that left the book can reappear elsewhere as the
+    same order.  The window ``scripts/analyse_blocks.py`` brackets with
+    (``RELOCATION_WINDOW_S``); zero forgets a level the moment it leaves."""
     gone: int = 0
-    """Levels that left the book."""
+    """Times a level we took from left the book."""
     refilled: int = 0
     """Levels that grew past the size we saw after the window: re-posted."""
     held_unchanged: int = 0
     """Levels still sitting past the window at no more than the size we saw."""
+    relocated: int = 0
+    """Levels that left the book and reappeared at another price with the
+    same size, and were treated as the same order."""
     _levels: dict[tuple[str, str], list[ConsumedLevel]] = field(default_factory=dict)
+    _vanished: dict[tuple[str, str], list[ConsumedLevel]] = field(default_factory=dict)
+    _prices: dict[tuple[str, str], tuple[float, ...]] = field(default_factory=dict)
+    """Prices on each side of the last snapshot seen, to tell a level that
+    newly appeared from one that was already there."""
     _last_sequence: dict[str, int] = field(default_factory=dict)
 
     def record(
@@ -90,15 +125,18 @@ class BookMemory:
         entries = self._levels.setdefault((symbol, book_side), [])
         for price, quantity in fill.consumed:
             seen = _size_at(levels, price)
+            size = seen if seen is not None else quantity
             entries.append(
                 ConsumedLevel(
                     price=price,
                     quantity=quantity,
                     filled_at=now,
                     sequence=book.sequence,
-                    size_seen=seen if seen is not None else quantity,
+                    size_seen=size,
+                    size_last=size,
                 )
             )
+        self._prices[(symbol, book_side)] = tuple(level.price for level in levels)
         if book.sequence > 0:
             self._last_sequence[symbol] = book.sequence
 
@@ -115,6 +153,7 @@ class BookMemory:
         return book.less(asks_taken, bids_taken)
 
     def remembered(self, symbol: str) -> int:
+        """Levels currently standing in the book that we are reducing."""
         return sum(
             len(entries)
             for (owner, _), entries in self._levels.items()
@@ -123,31 +162,108 @@ class BookMemory:
 
     def _taken(self, book: OrderBook, book_side: str, now: float) -> dict[float, float]:
         key = (book.symbol, book_side)
-        entries = self._levels.get(key)
-        if not entries:
-            return {}
         levels = book.asks if book_side == "asks" else book.bids
+        previous = self._prices.get(key)
+        self._prices[key] = tuple(level.price for level in levels)
+        entries = self._levels.get(key, [])
+        pending = [
+            entry
+            for entry in self._vanished.get(key, [])
+            if now - (entry.vanished_at or now) <= self.relocation_seconds
+        ]
+        if not entries and not pending:
+            self._vanished.pop(key, None)
+            return {}
+
         kept: list[ConsumedLevel] = []
-        taken: dict[float, float] = {}
         for entry in entries:
             size_now = _size_at(levels, entry.price)
             if size_now is None:
                 self.gone += 1
+                entry.vanished_at = now
+                pending.append(entry)
                 continue
+            entry.size_last = size_now
             if now - entry.filled_at > self.ttl_seconds:
                 if size_now > entry.size_seen * (1.0 + 1e-9):
-                    self.refilled += 1
-                    continue
-                if not entry.held:
+                    if not entry.grown:
+                        entry.grown = True
+                        self.refilled += 1
+                elif not entry.held:
                     entry.held = True
                     self.held_unchanged += 1
             kept.append(entry)
+
+        if pending and self.relocation_seconds > 0:
+            kept.extend(self._relocate(pending, levels, previous, now))
+            pending = [entry for entry in pending if entry.vanished_at is not None]
+        else:
+            pending = []
+
+        taken: dict[float, float] = {}
+        for entry in kept:
             taken[entry.price] = taken.get(entry.price, 0.0) + entry.quantity
         if kept:
             self._levels[key] = kept
         else:
-            del self._levels[key]
+            self._levels.pop(key, None)
+        if pending:
+            self._vanished[key] = pending
+        else:
+            self._vanished.pop(key, None)
         return taken
+
+    def _relocate(
+        self,
+        pending: list[ConsumedLevel],
+        levels: tuple[Level, ...],
+        previous: tuple[float, ...] | None,
+        now: float,
+    ) -> list[ConsumedLevel]:
+        """Rebind vanished levels to new levels that are the same order moved.
+
+        A candidate is a level absent from the previous snapshot of this
+        side: one that was already standing while ours was there is someone
+        else's.  Entries that vanished from the same price are one order
+        (two fills can take from one level) and move together; any other
+        entry cannot claim a level already claimed.  The most recent
+        disappearance is matched first, so an order walked down the book
+        follows its latest price.
+        """
+        fresh = [
+            level
+            for level in levels
+            if previous is None or not _price_in(previous, level.price)
+        ]
+        if not fresh:
+            return []
+        claimed: dict[float, float] = {}
+        moved: list[ConsumedLevel] = []
+        for entry in sorted(pending, key=lambda item: -(item.vanished_at or now)):
+            origin = entry.price
+            sizes = (entry.size_last, entry.size_seen)
+            for level in fresh:
+                if math.isclose(level.price, origin, rel_tol=1e-12, abs_tol=0.0):
+                    continue
+                if not any(
+                    math.isclose(level.size, size, rel_tol=SIZE_MATCH_TOLERANCE, abs_tol=0.0)
+                    for size in sizes
+                ):
+                    continue
+                owner = claimed.get(level.price)
+                if owner is not None and not math.isclose(
+                    owner, origin, rel_tol=1e-12, abs_tol=0.0
+                ):
+                    continue
+                if owner is None:
+                    claimed[level.price] = origin
+                    self.relocated += 1
+                entry.price = level.price
+                entry.size_last = level.size
+                entry.vanished_at = None
+                moved.append(entry)
+                break
+        return moved
 
 
 def _size_at(levels: tuple[Level, ...], price: float) -> float | None:
@@ -155,3 +271,9 @@ def _size_at(levels: tuple[Level, ...], price: float) -> float | None:
         if math.isclose(level.price, price, rel_tol=1e-12, abs_tol=0.0):
             return level.size
     return None
+
+
+def _price_in(prices: tuple[float, ...], price: float) -> bool:
+    return any(
+        math.isclose(price, other, rel_tol=1e-12, abs_tol=0.0) for other in prices
+    )

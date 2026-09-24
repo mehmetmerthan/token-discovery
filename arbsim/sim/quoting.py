@@ -24,7 +24,6 @@ from ..core.amm import Pool, Side, max_amount_in_for_impact, spot_price
 from ..core.costs import (
     VenueFees,
     kucoin_fees,
-    to_bps,
     triangular_trade_cost,
     two_point_trade_cost,
 )
@@ -170,17 +169,52 @@ def dex_depth_cap_usd(pool: Pool, price_usd: float, max_slippage: float) -> floa
     return max_base * price_usd
 
 
-def cex_depth_cap_usd(book: OrderBook, max_slippage: float) -> float:
-    """Largest USD market order the visible book absorbs inside the budget.
+def cex_depth_caps_usd(book: OrderBook, max_slippage: float) -> tuple[float, float]:
+    """Largest USD market order each side of the book absorbs inside the budget.
 
-    Uses the thinner of the two sides, since a cycle may need to cross
-    either.  The visible book understates true depth where hidden orders are
-    supported, so this cap is conservative.
+    Returns ``(bid_cap, ask_cap)`` in the vocabulary of our own quote: our
+    bid buys at the exchange and walks the *asks*, our ask sells there and
+    walks the *bids*.  Each side is measured from its own touch, because
+    slippage is what a market order pays beyond the best price it can get,
+    not beyond the mid.
+
+    Measured from the mid, both sides of a book wider than twice the budget
+    are empty -- 50 bps of budget sees nothing on a 150 bps book -- and the
+    thin books where CEX-DEX gaps live are exactly the wide ones: the
+    2026-09-24 audit replayed the final 12-hour recording through the
+    engine and found POP sized to $0-15.9 at the analyser's trade times,
+    3 engine trades against 29 in the analyser on the same data.
+
+    The visible book understates true depth where hidden orders are
+    supported, so these caps are conservative.
     """
     if not book.is_valid:
-        return 0.0
-    bps = to_bps(max_slippage)
-    return min(book.depth_quote_within(bps, "bid"), book.depth_quote_within(bps, "ask"))
+        return 0.0, 0.0
+    limit = max_slippage
+    asks = 0.0
+    touch = book.asks[0].price
+    for level in book.asks:
+        if level.price / touch - 1.0 > limit:
+            break
+        asks += level.price * level.size
+    bids = 0.0
+    touch = book.bids[0].price
+    for level in book.bids:
+        if 1.0 - level.price / touch > limit:
+            break
+        bids += level.price * level.size
+    return asks, bids
+
+
+def cex_depth_cap_usd(book: OrderBook, max_slippage: float) -> float:
+    """One figure for callers that size both sides of a quote with it.
+
+    The smaller of :func:`cex_depth_caps_usd`'s two sides, each measured
+    from its own touch.  A cycle that only ever walks one side is capped by
+    the other as well, which errs toward trading less; callers that know
+    the side should use the pair.
+    """
+    return min(cex_depth_caps_usd(book, max_slippage))
 
 
 def reference_price_usd(route: Route, pool: Pool, bridge_price_usd: float) -> float:

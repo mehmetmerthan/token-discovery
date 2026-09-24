@@ -627,6 +627,21 @@ class ExecutionConfig:
     refilled, or expired unchanged -- so the number can be checked.
     """
 
+    # --- book memory: moved orders (2026-09-24 engine audit) ---
+    book_memory_relocation_seconds: float = 300.0
+    """How long a consumed level that left the book can reappear elsewhere
+    as the same order.
+
+    A level of exactly the size it last showed, newly appearing at another
+    price on the same side inside this window, is taken to be our order
+    moved by its owner, and what we took from it is subtracted there. The
+    2026-09-23 re-scan found one bot's $2-9 POP ask walked down a dead book
+    and eaten 86 times in half an hour by a memory keyed on price alone;
+    300 s is the window the block and 1-second analysers bracket with
+    (``RELOCATION_WINDOW_S``). Zero forgets a level the moment it leaves.
+    """
+    # --- end book memory: moved orders ---
+
     model_own_impact: bool = True
     """Carry our own swap's price impact into the next cycle's pool.
 
