@@ -7,10 +7,23 @@ import json
 import logging
 from pathlib import Path
 
+from ..sim.drift import MIN_SAMPLES
 from ..sim.engine import SimulationResult
 from .aggregate import RunSummary, TokenSummary
 
 logger = logging.getLogger(__name__)
+
+
+def usd(value: float, places: int = 2) -> str:
+    """A dollar amount the way this project's reader reads one: ``-$0.85``.
+
+    Two decimals and the sign before the dollar: ``$-0.8516`` and a table
+    cell of ``4.628`` both read ambiguously to someone who takes ``.`` as
+    the thousands separator.
+    """
+    magnitude = round(abs(value), places)
+    sign = "-" if value < 0 and magnitude > 0 else ""
+    return f"{sign}${magnitude:,.{places}f}"
 
 
 def render_table(rows: list[list[str]], headers: list[str]) -> str:
@@ -210,7 +223,8 @@ def _data_quality(summary: RunSummary) -> str:
     """
     totals = {
         "mismatch": 0, "implausible": 0, "stale": 0, "old": 0,
-        "no_flow": 0, "trimmed": 0, "unproven": 0,
+        "no_flow": 0, "trimmed": 0, "unproven": 0, "no_gap": 0,
+        "no_own_followup": 0, "thin_draws": 0,
         "too_small": 0, "unprofitable": 0,
         "contested": 0, "implausible_out": 0,
         "shallow": 0, "trimmed_depth": 0,
@@ -234,6 +248,9 @@ def _data_quality(summary: RunSummary) -> str:
             totals["no_flow"] += route.declined_participation
             totals["trimmed"] += route.trimmed_to_participation
             totals["unproven"] += route.declined_unproven_edge
+            totals["no_gap"] += route.no_gap_cycles
+            totals["no_own_followup"] += route.declined_no_own_followup
+            totals["thin_draws"] += route.thin_drift_draws
             totals["too_small"] += route.declined_uneconomic_size
             totals["unprofitable"] += route.declined_unprofitable_taker
             totals["contested"] += route.rejected_turnover
@@ -273,14 +290,16 @@ def _data_quality(summary: RunSummary) -> str:
         return ""
 
     return (
-        "\nDATA QUALITY (cycles discarded, never traded)"
-        f"\n  edge never demonstrated, so never sent  {totals['unproven']:>8,}"
+        "\nDATA QUALITY AND EXECUTION (cycles refused, trades adjusted, transfers)"
+        f"\n  taker-only cycles with no gap to take   {totals['no_gap']:>8,}"
+        f"\n  maker quote refused: edge never shown   {totals['unproven']:>8,}"
         f"\n  rebuilt price disagreed with the feed   {totals['mismatch']:>8,}"
         f"\n  gap too large to be a real opportunity  {totals['implausible']:>8,}"
         f"\n  win too large to be real                {totals['implausible_out']:>8,}"
         f"\n  price unmoved since this route traded   {totals['stale']:>8,}"
         f"\n  pool snapshot too old to trust          {totals['old']:>8,}"
         f"\n  priced out unprofitable, never sent     {totals['unprofitable']:>8,}"
+        f"\n  held back: no drift follow-up of its own {totals['no_own_followup']:>7,}"
         f"\n  under the profit floor, not booked      {totals['below_floor']:>8,}"
         f"\n  sent, landed under the profit floor     {totals['sent_below_floor']:>8,}"
         f"\n  cycles aborted during execution         {totals['aborted']:>8,}"
@@ -308,9 +327,10 @@ def _data_quality(summary: RunSummary) -> str:
         f"\n  our swap dropped: price moved past it   {totals['impact_reconciled']:>8,}"
         f"   (aged out after decaying: {totals['impact_expired']:,})"
         f"\n  drift drawn from the gap's own follow-up {totals['conditional_draws']:>7,}"
-        f"   (follow-up reads: {totals['followups']:,})"
+        f"   (the worst of fewer than {MIN_SAMPLES}: {totals['thin_draws']:,};"
+        f" follow-up reads: {totals['followups']:,})"
         f"\n  drift drawn from other routes' follow-ups {totals['pooled_draws']:>6,}"
-        "   (route had none of its own)"
+        "   (route had none of its own; adverse only)"
         f"\n  drift charged adverse, no follow-ups yet {totals['adverse_draws']:>7,}"
         f"\n  inventory transfers made / refused      {totals['rotations']:>8,}"
         f" / {totals['rotations_refused']:,}   (travel cost ${travel_cost_usd:,.2f},"
@@ -334,10 +354,10 @@ def _header(summary: RunSummary) -> str:
         + f"\n  tokens analysed       {len(summary.tokens)}"
         + f"  ({len(summary.viable_tokens)} structurally viable)"
         + f"\n  simulated trades      {summary.total_trades}"
-        + f"\n  trade profit (gross)  ${summary.total_gross_profit_usd:,.4f}"
-        + f"\n  inventory transfers  -${summary.total_travel_cost_usd:,.4f}"
+        + f"\n  trade profit (gross)  {usd(summary.total_gross_profit_usd)}"
+        + f"\n  inventory transfers   {usd(-summary.total_travel_cost_usd)}"
         + "   (withdrawal fees and deposit gas)"
-        + f"\n  simulated net profit  ${summary.total_profit_usd:,.4f}"
+        + f"\n  simulated net profit  {usd(summary.total_profit_usd)}"
         + "   (gross less transfers, as is every NET$ below)"
     )
 
@@ -355,6 +375,7 @@ def _token_table(tokens: list[TokenSummary]) -> str:
         "EDGE p90",
         "B/EVEN",
         "HEAD",
+        "NETHEAD",
         "OPP%",
         "CAP$",
     ]
@@ -369,12 +390,13 @@ def _token_table(tokens: list[TokenSummary]) -> str:
                 ],
                 f"{token.score():.3f}",
                 str(token.trades),
-                f"{token.profit_usd:,.3f}",
-                f"{token.realised_usd_per_hour:,.3f}",
-                f"{token.sustainable_usd_per_hour:,.3f}",
+                f"{token.profit_usd:,.2f}",
+                f"{token.realised_usd_per_hour:,.2f}",
+                f"{token.sustainable_usd_per_hour:,.2f}",
                 f"{token.edge_p90_bps:,.1f}",
                 f"{token.breakeven_bps:,.1f}",
                 f"{token.headroom_bps:,.1f}",
+                f"{token.net_headroom_bps:,.1f}",
                 f"{token.opportunity_rate * 100:.1f}",
                 f"{token.capacity_usd:,.0f}",
             ]
@@ -415,9 +437,9 @@ def _trade_table(tokens: list[TokenSummary], duration_hours: float) -> str:
                 token.token,
                 str(token.trades),
                 f"{token.win_rate * 100:.0f}",
-                f"{token.gross_profit_usd:,.3f}",
-                f"{token.travel_cost_usd:,.3f}",
-                f"{token.profit_usd:,.3f}",
+                f"{token.gross_profit_usd:,.2f}",
+                f"{token.travel_cost_usd:,.2f}",
+                f"{token.profit_usd:,.2f}",
                 f"{token.volume_usd:,.0f}",
                 f"{token.roi * 100:.3f}",
                 (
@@ -579,10 +601,21 @@ def _verdict(
             f"  {len(eaten)} token(s) profitable per trade but not after the"
             f" transfers that enabled them: {names}"
         )
-    if viable:
-        names = ", ".join(token.token for token in viable[:12])
+    # A token whose own trades lost is not listed as having an edge,
+    # whatever its screen said: the trades are the measurement.
+    losing = [token for token in viable if token.trades > 0 and token.gross_profit_usd < 0]
+    structural = [token for token in viable if token not in losing]
+    if structural:
+        names = ", ".join(token.token for token in structural[:12])
         lines.append(
-            f"  {len(viable)} token(s) show a structural edge over costs: {names}"
+            f"  {len(structural)} token(s) show a structural edge over costs"
+            f" and in-flight reversal: {names}"
+        )
+    if losing:
+        names = ", ".join(token.token for token in losing[:12])
+        lines.append(
+            f"  {len(losing)} token(s) showed a gap over costs on screen but"
+            f" lost money on the trades they made: {names}"
         )
     unconfirmable = [
         token
@@ -653,6 +686,12 @@ def _verdict(
         "    B/EVEN    round-trip cost: fees + slippage + gas, in bps"
     )
     lines.append("    HEAD      EDGE p90 - B/EVEN; must be positive to trade")
+    lines.append(
+        "    NETHEAD   HEAD less the route's typical move toward closing while"
+    )
+    lines.append(
+        "              a transaction flies; SUST$/HR and the verdict use this"
+    )
     lines.append("    OPP%      share of cycles where the gap cleared cost")
     lines.append(
         "    SUST$/HR  hourly profit the venues could actually support --"
@@ -727,6 +766,8 @@ def _write_tokens_csv(summary: RunSummary, path: Path) -> None:
         "edge_p90_bps",
         "edge_max_bps",
         "headroom_bps",
+        "net_headroom_bps",
+        "sustainable_usd_per_hour",
         "opportunity_rate",
         "capacity_usd",
     ]
@@ -765,6 +806,8 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
         "breakeven_bps",
         "edge_p90_bps",
         "headroom_bps",
+        "typical_closing_bps",
+        "net_headroom_bps",
         "opportunity_rate",
         "capacity_usd",
         "drift_own_samples",
@@ -806,6 +849,8 @@ def _write_routes_csv(summary: RunSummary, path: Path) -> None:
                         "breakeven_bps": round(route_summary.breakeven_bps, 2),
                         "edge_p90_bps": round(route_summary.edge_p90_bps, 2),
                         "headroom_bps": round(route_summary.headroom_bps, 2),
+                        "typical_closing_bps": round(route_summary.typical_closing_bps, 2),
+                        "net_headroom_bps": round(route_summary.net_headroom_bps, 2),
                         "opportunity_rate": round(route_summary.opportunity_rate, 4),
                         "capacity_usd": round(route_summary.capacity_usd, 2),
                         "drift_own_samples": route_summary.conditional_drift_samples,

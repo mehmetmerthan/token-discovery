@@ -608,6 +608,21 @@ class ExecutionConfig:
     latency_seconds: dict[str, float] = field(default_factory=dict)
     """Per-chain override of the time from submitting to landing."""
 
+    require_own_followup: bool = True
+    """Send no chain-priced taker cycle until the route has one open-gap
+    follow-up of its own to price its drift from.
+
+    A route's first trade used to borrow its drift from every route's
+    follow-ups or from an unconditional move. Over 55 fresh engines on the
+    final recording (eleven start hours, five seeds) those draws were
+    $0.93-1.50 a trade kinder than the recorded pool on AKE and MUBARAK,
+    which were booked as winners in 17 and 22 engines where the recording
+    lost. The route still opens and closes follow-ups while it waits: the
+    first open gap it sees is the sample. Feed-priced cycles (no chain
+    reader) can never collect one and are not held back by this. Off only
+    makes the simulator more optimistic.
+    """
+
     model_book_memory: bool = True
     """Remove our own earlier fills from each fresh order-book snapshot.
 

@@ -129,11 +129,51 @@ class TestTheEngineReadsIt:
         assert engine.bots[route.route_id].gas_source == "chain-stale"
         assert route.gas_usd == pytest.approx(good * 1.1)
         assert engine.gas_readings["base"]["at"] == pytest.approx(1_000.0)
-        late = 1_000.0 + GAS_STALE_REFRESHES * refresh + 2.0
+        # Second engine review: refreshes land a little after each interval,
+        # and an age limit of three intervals sent the third failure (at
+        # +1,801.5 s) to the table. Three failures stand in; the fourth does not.
+        for n in range(2, GAS_STALE_REFRESHES + 1):
+            when = 1_000.0 + n * refresh + 1.5 * n
+            asyncio.run(engine._refresh_gas(when, {"ETH": 4_400.0}))
+            assert engine.gas_readings["base"]["source"] == "chain-stale", n
+            assert engine.gas_readings["base"]["failed_refreshes"] == n
+            assert route.gas_usd == pytest.approx(good * 1.1)
+        late = 1_000.0 + (GAS_STALE_REFRESHES + 1) * refresh + 6.0
         asyncio.run(engine._refresh_gas(late, {"ETH": 4_400.0}))
         assert engine.gas_readings["base"]["source"] == "table"
         assert route.gas_usd == pytest.approx(CHAIN_GAS_USD["base"])
-        assert engine.gas_read_failures == 2
+        assert engine.gas_read_failures == GAS_STALE_REFRESHES + 1
+
+    def test_a_good_read_resets_the_failure_count(self):
+        from arbsim.sim.engine import GAS_STALE_REFRESHES
+
+        rpc = _rpc(gas_wei=2_000_000_000)
+        engine, route = _engine(rpc)
+        refresh = engine.config.gas.refresh_seconds
+        now = 1_000.0
+        asyncio.run(engine._refresh_gas(now, {"ETH": 4_000.0}))
+        for _ in range(2):
+            rpc.fail = True
+            for _ in range(GAS_STALE_REFRESHES):
+                now += refresh + 1.0
+                asyncio.run(engine._refresh_gas(now, {"ETH": 4_000.0}))
+                assert engine.gas_readings["base"]["source"] == "chain-stale"
+            rpc.fail = False
+            now += refresh + 1.0
+            asyncio.run(engine._refresh_gas(now, {"ETH": 4_000.0}))
+            assert engine.gas_readings["base"]["source"] == "chain"
+
+    def test_a_long_pause_is_not_bridged_by_an_old_reading(self):
+        from arbsim.sim.engine import GAS_STALE_REFRESHES
+
+        rpc = _rpc(gas_wei=2_000_000_000)
+        engine, route = _engine(rpc)
+        refresh = engine.config.gas.refresh_seconds
+        asyncio.run(engine._refresh_gas(1_000.0, {"ETH": 4_000.0}))
+        rpc.fail = True
+        later = 1_000.0 + (GAS_STALE_REFRESHES + 1) * refresh + 1.0
+        asyncio.run(engine._refresh_gas(later, {"ETH": 4_000.0}))
+        assert engine.gas_readings["base"]["source"] == "table"
 
     def test_no_native_price_falls_back_to_the_table(self):
         rpc = _rpc(gas_wei=10_000_000)

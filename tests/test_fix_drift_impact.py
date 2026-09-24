@@ -90,8 +90,10 @@ class TestDriftIsConditionedOnTheChain:
         assert list(bot.drift._conditional) == []
 
     def test_a_chain_only_gap_that_is_traded_opens_a_sample(self):
-        """Audit F2: the gap only the chain shows, traded and then closed,
-        is exactly the event the drift draw is for."""
+        """Audit F2: the gap only the chain shows, marketable and then
+        closed, is exactly the event the drift draw is for. The route has
+        no follow-up of its own yet, so the cycle is held back (second
+        engine review) -- but the sample opens all the same."""
         bot = _bot(_config(model_drift=True))
         now = time.time()
         bot.route.pool.price_usd = 2.047
@@ -99,7 +101,8 @@ class TestDriftIsConditionedOnTheChain:
         assert signal.needs_execution
         bot.route.pool.price_usd = 2.0
         traded = bot.evaluate(_pool(2.00), _book(), None, 1.0, now, price_source="chain")
-        assert len(traded) == 1
+        assert traded == []
+        assert bot.stats.declined_no_own_followup == 1
         assert bot.gap_open and bot.gap_direction == 1
         bot.observe_chain(now + 6.0, _pool(2.059))
         samples = list(bot.drift._conditional)

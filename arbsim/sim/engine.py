@@ -40,9 +40,10 @@ from .drift import MAX_POOLED_SAMPLES
 logger = logging.getLogger(__name__)
 
 GAS_STALE_REFRESHES = 3
-"""How many refresh intervals a chain's last good gas reading may stand in
-for failed re-reads (30 minutes at the default 600 s) before the static
-table is used."""
+"""How many failed refreshes in a row a chain's last good gas reading may
+stand in for (about 30 minutes at the default 600 s) before the static
+table is used. The fourth failure, or a reading more than one interval
+older than that, goes to the table."""
 
 
 @dataclass
@@ -55,10 +56,23 @@ class TickReport:
     routes_screened: int
     routes_evaluated: int
     trades: int
-    profit_usd: float
+    trade_profit_usd: float
+    """The cycle's trades, gross of inventory transfers. It was called
+    ``profit_usd``, the key report.json uses for net, and a run that paid a
+    $1.00 withdrawal showed $4.39 summed here against $3.39 net."""
     pools_refreshed: int
     books_fetched: int
     chain_confirmed: int = 0
+    transfer_cost_usd: float = 0.0
+    """Withdrawal fees and transfer gas paid during the cycle."""
+    running_net_usd: float = 0.0
+    """The run's net profit so far, transfers taken out: the figure the
+    final report and ``SimulationResult.total_profit_usd`` give."""
+
+    @property
+    def net_profit_usd(self) -> float:
+        """The cycle's trades less the transfers it paid for."""
+        return self.trade_profit_usd - self.transfer_cost_usd
 
 
 @dataclass
@@ -403,8 +417,16 @@ class SimulationEngine:
         last = self.gas_readings.get(chain)
         if not last or last.get("source") not in ("chain", "chain-stale"):
             return None
+        # Counted, not timed: refreshes land a little after each interval
+        # (they run on ticks), so an age limit of N intervals let only N-1
+        # failed refreshes through -- the third, at +1,801.5 s against a
+        # 1,800 s limit, fell to the table. The age bound stays as a
+        # backstop for a run that paused between refreshes.
+        failures = int(last.get("failed_refreshes", 0)) + 1
+        if failures > GAS_STALE_REFRESHES:
+            return None
         refresh = max(self.config.gas.refresh_seconds, 1.0)
-        if now - last.get("at", now) > GAS_STALE_REFRESHES * refresh:
+        if now - last.get("at", now) > (GAS_STALE_REFRESHES + 1) * refresh:
             return None
         gwei = last.get("gas_price_gwei")
         usd = last["gas_usd"]
@@ -416,6 +438,7 @@ class SimulationEngine:
             "native_usd": native or last.get("native_usd"),
             "source": "chain-stale",
             "at": last.get("at", now),
+            "failed_refreshes": failures,
         }
 
     async def _confirm_on_chain(
@@ -502,6 +525,9 @@ class SimulationEngine:
     async def _tick(self, index: int) -> TickReport:
         started = time.monotonic()
         now = time.time()
+        # Transfers are paid inside screening and settlement, so the
+        # cycle's share is read off the bots' running totals.
+        travel_before = self._travel_cost_usd()
 
         tickers, pools = await asyncio.gather(
             self.kucoin.fetch_tickers(),
@@ -645,11 +671,16 @@ class SimulationEngine:
             routes_screened=len(self.bots),
             routes_evaluated=len(selected),
             trades=trades,
-            profit_usd=profit,
+            trade_profit_usd=profit,
             pools_refreshed=len(pools),
             books_fetched=len(books),
             chain_confirmed=len(confirmations),
+            transfer_cost_usd=self._travel_cost_usd() - travel_before,
+            running_net_usd=sum(bot.realised_profit_usd for bot in self.bots.values()),
         )
+
+    def _travel_cost_usd(self) -> float:
+        return sum(bot.stats.travel_cost_usd for bot in self.bots.values())
 
 
 def _preserve_orientation(current, refreshed):
