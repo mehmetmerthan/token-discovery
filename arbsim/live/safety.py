@@ -57,7 +57,8 @@ hand, and only after reconciling both venues.
 SWAP = "swap"
 APPROVAL = "approval"
 HEDGE = "hedge"
-KINDS = (SWAP, APPROVAL, HEDGE)
+CANCEL = "cancel"
+KINDS = (SWAP, APPROVAL, HEDGE, CANCEL)
 """What a transaction or order does to the books.
 
 A *swap* opens a position and spends notional.  An *approval* spends gas
@@ -66,7 +67,10 @@ position, and letting it take the open-position slot refused the very swap
 it was sent to enable.  A *hedge* is the exchange order that closes the
 position a swap opened: it is capped per order and per day on the
 exchange's own notional, but it cannot be refused for the position it is
-closing.
+closing.  A *cancel* is a zero-value transfer to ourselves at the nonce of
+a transaction that is stuck: once mined, the stuck one never can be.  It
+is how a halted bot takes back a swap whose outcome is unknown, so the halt
+and the limits that exist to stop new risk do not stop it; arming does.
 """
 
 HEDGE_CAP_TOLERANCE = 0.05
@@ -269,7 +273,9 @@ class SafetyRails:
         caps so a dry run reports "not armed" rather than a cap that it
         would also have failed.  The loss limit and the day's transaction
         count bind every kind; the notional caps bind swaps and hedges; the
-        open-position limit binds only what opens a position.
+        open-position limit binds only what opens a position.  A cancel is
+        the one exception, judged before the halt and on arming alone: it
+        takes back a transaction already sent, and a halt is when it is due.
 
         ``rehearsal`` runs every check but arming, so an unarmed dry run is
         refused exactly where the armed run would be.  ``after_orders``
@@ -280,6 +286,11 @@ class SafetyRails:
         kind = kind or (APPROVAL if approval else SWAP)
         if kind not in KINDS:
             raise ValueError(f"unknown kind {kind!r}")
+        if kind == CANCEL:
+            # Read before the halt: a cancel is the tool a halt calls for.
+            if not self.armed and not rehearsal:
+                raise LimitBreached("live trading is not armed")
+            return
         halted, reason = self.is_halted()
         if halted:
             raise TradingHalted(reason or "halted")

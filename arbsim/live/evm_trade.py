@@ -6,12 +6,20 @@ value that could be defaulted is instead required, every address is
 verified against the chain before it is trusted, and the send is gated
 behind a flag that nothing here can set for itself.
 
-Four invariants, each one a way real bots have been drained:
+Five invariants, each one a way real bots have been drained or lost track
+of what they held:
 
 ``amountOutMinimum`` is required and must be positive
     A swap with a zero minimum is an open invitation: a sandwicher moves
     the pool, lets our trade execute at any price at all, and moves it
     back.  There is no legitimate reason to send one, so this refuses.
+
+Every swap carries a deadline, and every send is written down first
+    A swap that sits unmined past the gap it was built for must not execute
+    later, so every family's calldata carries a deadline.  The transaction's
+    hash is computed from its signed bytes and recorded before the send;
+    after the send nothing raises, and an outcome that cannot be learned is
+    "unknown", which halts.
 
 The approval is bounded
     "Approve infinity once and forget" is the single most common way a
@@ -44,8 +52,9 @@ import logging
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
+from fractions import Fraction
 
-from ..core.keccak import selector
+from ..core.keccak import keccak256, selector
 from ..exchanges.evm_rpc import (
     EvmRpcClient,
     RpcError,
@@ -55,7 +64,7 @@ from ..exchanges.evm_rpc import (
     decode_uint,
 )
 from .dex_quote import ROUTERS, SOLIDLY_ROUTERS, decode_amounts_out
-from .safety import APPROVAL, SWAP
+from .safety import APPROVAL, CANCEL, SWAP
 from .wallet import Wallet
 
 logger = logging.getLogger(__name__)
@@ -178,6 +187,23 @@ mis-executing, which is the right way round, but it is worth knowing that
 the failure will look like "the router hates us" rather than "wrong ABI".
 """
 
+SELECTOR_MULTICALL_DEADLINE = selector("multicall(uint256,bytes[])")
+"""SwapRouter02's ``multicall(uint256 deadline, bytes[] data)``: its calls
+run only while ``block.timestamp <= deadline``, and revert with
+"Transaction too old" after.  It is how a no-deadline swap gets one."""
+
+SELECTOR_EXACT_INPUT_SINGLE_DEADLINE = selector(
+    "exactInputSingle((address,address,uint24,address,uint256,uint256,uint256,uint160))"
+)
+"""The original v3-periphery SwapRouter's struct, deadline as its fifth member."""
+
+ROUTER02 = "router02"
+"""SwapRouter02 and PancakeSwap's SmartRouter: the struct has no deadline, so
+the swap is wrapped in ``multicall(deadline, [swap])``."""
+
+PERIPHERY = "periphery"
+"""The original SwapRouter: the deadline is a member of the struct."""
+
 V3_SWAP_ROUTERS: dict[tuple[str, str], str] = {
     ("ethereum", "uniswap"): "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
     ("arbitrum", "uniswap"): "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
@@ -192,6 +218,25 @@ trade, because a table in this repository has been wrong three times and
 this is the table where being wrong sends tokens to a stranger.
 """
 
+V3_ROUTER_ABI: dict[str, str] = {
+    "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45": ROUTER02,
+    "0x2626664c2603336e57b271c5c0b26f421741e481": ROUTER02,
+    "0x13f4ea83d0bd40e75c8222255bc855a974568dd4": ROUTER02,
+}
+"""Which swap ABI each V3 router speaks, by address.
+
+A matching ``factory()`` proves a router belongs to the pool's deployment,
+not which struct it takes: the table sent the no-deadline struct to Base's
+PancakeSwap router, which expects the deadline inside it.  Each entry was
+asked on 2026-09-24, with ``eth_call`` only.  BSC's SmartRouter runs this
+module's own POP calldata, ``multicall(deadline, [exactInputSingle])``,
+under a state override: 25,000 POP for 46.898614 USDT, equal to the bare
+call, 162,573 gas; with a deadline a minute past it reverts "Transaction
+too old".  Uniswap's SwapRouter02 on Ethereum, Arbitrum and Base answers an
+expired multicall the same way, and a live one by running the swap inside
+it.  A router missing here is refused rather than guessed at.
+"""
+
 MAX_SLIPPAGE_BPS = 100.0
 """Ceiling on how far below the quote a fill may land before we refuse.
 
@@ -203,6 +248,32 @@ to be sandwiched.
 DEADLINE_SECONDS = 120
 """Short on purpose.  A long deadline lets a transaction sit in the
 mempool until the gap it was built for has gone, then execute anyway."""
+
+RECEIPT_TIMEOUT = 120.0
+"""Seconds a sent transaction is waited for before its outcome is unknown."""
+
+RECEIPT_INTERVAL = 2.0
+
+DEADLINE_MARGIN = 30.0
+"""How long past a swap's own deadline its receipt is still looked for.
+
+A swap mined after its deadline reverts, so a receipt either arrives by
+then or the swap can no longer have succeeded -- unless it did and every
+receipt read failed, which is why the end of the wait is "unknown", not
+"failed".  The margin covers blocks produced while the deadline passed."""
+
+REPLACEMENT_BUMP = Fraction(9, 8)
+"""What a replacement pays over the transaction it replaces.
+
+A node keeps the transaction it holds unless the new one pays more on every
+price it names -- geth refuses less than a 10% rise on the fee cap and on
+the tip, and an equal price outright -- so each is raised by 12.5%, and by
+at least one wei."""
+
+CANCEL_GAS = 21_000
+"""A plain transfer's gas: the whole of what a cancel does."""
+
+FEE_FIELDS = ("type", "gasPrice", "maxFeePerGas", "maxPriorityFeePerGas")
 
 NOTIONAL_TOLERANCE = 0.05
 """How far a caller's notional may sit from the one derived from the plan.
@@ -334,6 +405,144 @@ def encode_exact_input_single(
     return SELECTOR_EXACT_INPUT_SINGLE + "".join(words)
 
 
+def encode_exact_input_single_deadline(
+    token_in: str,
+    token_out: str,
+    fee_pips: int,
+    recipient: str,
+    deadline: int,
+    amount_in: int,
+    min_out: int,
+) -> str:
+    """The original SwapRouter's ``exactInputSingle``, deadline in the struct.
+
+    Eight fixed-size members, inline like SwapRouter02's seven: tokenIn,
+    tokenOut, fee, recipient, deadline, amountIn, amountOutMinimum,
+    sqrtPriceLimitX96.
+    """
+    if not 0 < fee_pips <= 1_000_000:
+        raise UnsafePlan(f"implausible fee tier: {fee_pips}")
+    if deadline <= 0:
+        raise UnsafePlan("a swap needs a deadline")
+    words = [
+        _clean(token_in).rjust(64, "0"),
+        _clean(token_out).rjust(64, "0"),
+        _word(fee_pips),
+        _clean(recipient).rjust(64, "0"),
+        _word(deadline),
+        _word(amount_in),
+        _word(min_out),
+        _word(0),
+    ]
+    return SELECTOR_EXACT_INPUT_SINGLE_DEADLINE + "".join(words)
+
+
+def encode_multicall(deadline: int, calls: list[str]) -> str:
+    """``multicall(uint256 deadline, bytes[] data)``: the calls, only in time.
+
+    ``bytes[]`` is dynamic twice over: a head word pointing at the array,
+    its length, one offset per element counted from just after the length,
+    then each element as its byte length and its bytes padded to a word.
+    """
+    if deadline <= 0:
+        raise UnsafePlan("a multicall needs a deadline")
+    if not calls:
+        raise UnsafePlan("a multicall needs something to call")
+    payloads = [bytes.fromhex(call.removeprefix("0x")) for call in calls]
+    offsets: list[str] = []
+    tails: list[str] = []
+    position = 32 * len(payloads)
+    for payload in payloads:
+        padded = (len(payload) + 31) // 32 * 32
+        offsets.append(_word(position))
+        tails.append(_word(len(payload)) + payload.hex().ljust(padded * 2, "0"))
+        position += 32 + padded
+    return (
+        SELECTOR_MULTICALL_DEADLINE
+        + _word(deadline)
+        + _word(0x40)
+        + _word(len(payloads))
+        + "".join(offsets)
+        + "".join(tails)
+    )
+
+
+def decode_multicall_results(raw: str) -> list[str]:
+    """Each call's return data, as hex, from a multicall's ``bytes[]``.
+
+    Every offset and length is checked against the data actually returned:
+    a short or malformed answer raises rather than being read past its end.
+    """
+    body = raw[2:] if raw.startswith("0x") else raw
+    data = bytes.fromhex(body)
+
+    def word(offset: int) -> int:
+        if offset < 0 or offset + 32 > len(data):
+            raise ValueError(f"multicall return too short at byte {offset}: {raw[:80]!r}")
+        return int.from_bytes(data[offset : offset + 32], "big")
+
+    head = word(0)
+    count = word(head)
+    start = head + 32
+    if count > (len(data) - start) // 32:
+        raise ValueError(f"multicall return claims {count} results in {len(data)} bytes")
+    results = []
+    for index in range(count):
+        element = start + word(start + 32 * index)
+        length = word(element)
+        end = element + 32 + length
+        if end > len(data):
+            raise ValueError(f"multicall result {index} runs past the end of the return")
+        results.append(data[element + 32 : end].hex())
+    return results
+
+
+def decode_multicall(data: str) -> tuple[int, list[str]]:
+    """The deadline and the calls inside ``multicall(uint256, bytes[])`` calldata.
+
+    For checking what was built, not for anything sent: the rehearsal reads
+    its own calldata back through this to prove it says what was meant.
+    """
+    if not data.startswith(SELECTOR_MULTICALL_DEADLINE):
+        raise ValueError(f"not multicall(uint256,bytes[]) calldata: {data[:10]}")
+    args = bytes.fromhex(data[len(SELECTOR_MULTICALL_DEADLINE):])
+    if len(args) < 64:
+        raise ValueError("multicall calldata too short")
+    deadline = int.from_bytes(args[:32], "big")
+    offset = int.from_bytes(args[32:64], "big")
+    if offset > len(args):
+        raise ValueError("multicall calldata points past its end")
+    # The array has the shape of a returned bytes[]; give it the one head
+    # word a return value carries and read it the same way.
+    calls = decode_multicall_results(_word(0x20) + args[offset:].hex())
+    return deadline, ["0x" + call for call in calls]
+
+
+def v3_router_abi(chain: str, dex: str) -> str:
+    """Which struct this venue's V3 router takes, or a refusal to guess."""
+    router = V3_SWAP_ROUTERS.get((chain.lower(), dex.lower()))
+    if router is None:
+        raise UnsafePlan(f"no swap router known for {dex} on {chain}; refusing to guess one")
+    abi = V3_ROUTER_ABI.get(router.lower())
+    if abi is None:
+        raise UnsafePlan(
+            f"router {router} on {chain} has no verified swap ABI; refusing to "
+            "guess which struct it takes"
+        )
+    return abi
+
+
+def transaction_hash(raw_hex: str) -> str:
+    """The hash a signed transaction is known by: keccak-256 of its bytes.
+
+    Those bytes are exactly what is broadcast -- for a typed transaction the
+    type byte followed by its RLP payload -- so the hash is known before the
+    send, and the send's own answer is a claim to check, not the source.
+    """
+    body = raw_hex[2:] if raw_hex.startswith("0x") else raw_hex
+    return "0x" + keccak256(bytes.fromhex(body)).hex()
+
+
 @dataclass
 class SwapPlan:
     """A fully specified swap, validated on construction.
@@ -419,15 +628,36 @@ class SwapPlan:
         return self.token_out if self.buys_base else self.token_in
 
     def calldata(self) -> str:
+        """What the router is sent, deadline included on every family.
+
+        A V3 swap used to go out as SwapRouter02's bare ``exactInputSingle``,
+        which has no deadline: a transaction that sat unmined past the gap it
+        was built for stayed valid until it was mined or replaced.  On a
+        router whose struct has no deadline the swap is now the one call of
+        ``multicall(deadline, [swap])``; on the original SwapRouter the
+        deadline is a member of the struct itself.
+        """
         if self.kind == "v3":
-            return encode_exact_input_single(
+            fee_pips = int(round((self.fee_bps or 0.0) * 100.0))
+            if v3_router_abi(self.chain, self.dex) == PERIPHERY:
+                return encode_exact_input_single_deadline(
+                    self.token_in,
+                    self.token_out,
+                    fee_pips,
+                    self.recipient,
+                    self.deadline,
+                    self.amount_in_raw,
+                    self.min_out_raw,
+                )
+            swap = encode_exact_input_single(
                 self.token_in,
                 self.token_out,
-                int(round((self.fee_bps or 0.0) * 100.0)),
+                fee_pips,
                 self.recipient,
                 self.amount_in_raw,
                 self.min_out_raw,
             )
+            return encode_multicall(self.deadline, [swap])
         if self.kind == "solidly":
             return encode_swap_solidly(
                 self.amount_in_raw,
@@ -463,16 +693,26 @@ class SwapResult:
 
     tx_hash: str = ""
     sent: bool = False
+    """A broadcast was attempted.  Not proof it arrived: see ``unknown``."""
     mined: bool = False
     succeeded: bool = False
+    unknown: bool = False
+    """Sent, and what became of it is not known: the send gave no clear
+    answer and no receipt came, or the receipt never came in time.  It may
+    still be mined.  The rails are halted whenever this is set."""
     gas_used: int = 0
     effective_gas_price: int = 0
+    block_number: int = 0
+    nonce: int | None = None
+    fees: dict = field(default_factory=dict)
+    """The price fields it was signed with: what a replacement must outbid."""
     reason: str = ""
     simulated_out_raw: int = 0
     """What ``eth_call`` said the swap would return, just before signing."""
     extra_gas_wei: int = 0
     """Gas spent on this plan's behalf by other transactions: an approval
     mined before the swap.  Part of the cycle's cost whatever happens next."""
+    receipt: dict = field(default_factory=dict, repr=False)
 
     @property
     def gas_cost_wei(self) -> int:
@@ -502,6 +742,9 @@ class EvmTrader:
     """Refuse above this. Zero disables the check, which is only sane on a
     chain whose gas is negligible; a spike can otherwise cost more in fees
     than the whole trade was worth."""
+    receipt_timeout: float = RECEIPT_TIMEOUT
+    receipt_interval: float = RECEIPT_INTERVAL
+    deadline_margin: float = DEADLINE_MARGIN
     _verified_routers: dict[tuple[str, str, str], str] = field(default_factory=dict)
     _decimals: dict[tuple[str, str], int] = field(default_factory=dict)
 
@@ -635,7 +878,9 @@ class EvmTrader:
         Solidly router returns ``uint256[] amounts``, whose first word is
         the ABI offset (32): reading that as the output refused every V2
         swap as "below the minimum".  The array is decoded with its length
-        checked, and the output is its last element.
+        checked, and the output is its last element.  A V3 swap wrapped in
+        ``multicall`` comes back as ``bytes[]``, one result per call, and
+        the output is the first word of its only result.
         """
         transaction = {
             "from": self.wallet.address,
@@ -646,6 +891,11 @@ class EvmTrader:
         raw = await self.rpc.call_from(plan.chain, transaction)
         if plan.kind in ("v2", "solidly"):
             return decode_amounts_out(raw, expected=2)[-1]
+        if v3_router_abi(plan.chain, plan.dex) == ROUTER02:
+            results = decode_multicall_results(raw)
+            if len(results) != 1:
+                raise ValueError(f"a one-call multicall returned {len(results)} results")
+            return decode_uint("0x" + results[0])
         return decode_uint(raw)
 
     async def plan_notional_usd(self, plan: SwapPlan, simulated_out_raw: int) -> float:
@@ -687,6 +937,11 @@ class EvmTrader:
         caller's ``notional_usd``, when given, is a cross-check: if it
         disagrees by more than ``NOTIONAL_TOLERANCE`` one of the two is
         wrong, and the swap is refused rather than sent on either.
+
+        Once a transaction has been sent, nothing here raises: an outcome
+        that cannot be learned comes back ``unknown``, with the rails
+        already halted, because the caller must not read an exception as
+        "nothing happened".
         """
         if not plan.quote_token or not plan.quote_usd > 0:
             raise UnsafePlan(
@@ -694,6 +949,9 @@ class EvmTrader:
                 "worth, so the trade cannot be valued against the caps"
             )
         router = await self.verified_router(plan)
+        # Built once, now: a router whose ABI is not known is refused here,
+        # before an approval is spent on it.
+        data = plan.calldata()
 
         held = await self.balance(plan.chain, plan.token_in)
         if held < plan.amount_in_raw:
@@ -715,6 +973,17 @@ class EvmTrader:
         # Gas an approval spent is part of this plan's cost however the swap
         # goes, so it travels on every result from here on.
         approval_gas = approval.gas_cost_wei if approval is not None else 0
+        if approval is not None and approval.unknown:
+            # The swap is not sent behind a transaction whose fate is not
+            # known: it would queue at the next nonce, or collide with it.
+            return SwapResult(
+                unknown=True,
+                reason=(
+                    f"approval {approval.tx_hash} has an unknown outcome, so the "
+                    f"swap was not sent: {approval.reason}"
+                ),
+                extra_gas_wei=approval_gas,
+            )
         if approval is not None and not approval.succeeded:
             return SwapResult(
                 reason=f"approval did not succeed: {approval.reason}",
@@ -749,9 +1018,10 @@ class EvmTrader:
         result = await self._send(
             plan.chain,
             to=router,
-            data=plan.calldata(),
+            data=data,
             label="swap",
             notional_usd=max(derived, notional_usd or 0.0),
+            wait_until=plan.deadline + self.deadline_margin,
         )
         result.simulated_out_raw = simulated
         result.extra_gas_wei = approval_gas
@@ -760,7 +1030,14 @@ class EvmTrader:
     # -- transport ----------------------------------------------------------
 
     async def _send(
-        self, chain: str, to: str, data: str, label: str, notional_usd: float
+        self,
+        chain: str,
+        to: str,
+        data: str,
+        label: str,
+        notional_usd: float,
+        *,
+        wait_until: float | None = None,
     ) -> SwapResult:
         """Build, estimate, sign and -- only if armed -- broadcast.
 
@@ -772,14 +1049,11 @@ class EvmTrader:
         # Read once, before any await, so the decision this send acts on is
         # the one that was true when it started.
         armed = self.armed
+        kind = APPROVAL if label == "approve" else SWAP
         if self.rails is not None:
             # Unarmed, every cap but arming is still checked, so a rehearsal
             # is refused exactly where the armed run would be.
-            self.rails.check(
-                notional_usd,
-                kind=APPROVAL if label == "approve" else SWAP,
-                rehearsal=not armed,
-            )
+            self.rails.check(notional_usd, kind=kind, rehearsal=not armed)
 
         chain_id = await self.rpc.chain_id(chain)
         nonce = await self.rpc.nonce(chain, self.wallet.address)
@@ -821,41 +1095,169 @@ class EvmTrader:
             )
             return SwapResult(reason="not armed", sent=False)
 
-        tx_hash = await self.rpc.send_raw(chain, raw)
-        if self.rails is not None:
-            # An approval is a transaction but not a position: booking it as
-            # one took the only open slot and refused the swap it enabled.
-            self.rails.note_order(
-                notional_usd, kind=APPROVAL if label == "approve" else SWAP
-            )
-            self.rails.record(label, {"chain": chain, "tx": tx_hash, "to": to})
-        logger.info("sent %s on %s: %s", label, chain, tx_hash)
-        return await self.wait_for(chain, tx_hash)
+        return await self._broadcast(
+            chain, raw, transaction, label, notional_usd, kind, wait_until=wait_until
+        )
 
-    async def _price_gas(self, chain: str, transaction: dict) -> None:
-        """Price the transaction, preferring EIP-1559 where it exists."""
+    async def _broadcast(
+        self,
+        chain: str,
+        raw: str,
+        transaction: dict,
+        label: str,
+        notional_usd: float,
+        kind: str,
+        *,
+        wait_until: float | None = None,
+    ) -> SwapResult:
+        """Write down what is about to be sent, send it, learn what happened.
+
+        The hash is the transaction's own, computed from the signed bytes
+        before anything leaves, so the audit log names the transaction
+        whatever happens next and its receipt can be asked for even when
+        the send gave no answer.  The intent is on disk, and the order on
+        the books, before the send: a crash in between leaves a record, not
+        an untracked position.
+
+        Once the send has been attempted no failure proves the transaction
+        is not on its way into a block.  So from there every exception, and
+        a receipt that does not come, ends in the same state -- sent,
+        outcome unknown -- and that state halts the bot.
+        """
+        tx_hash = transaction_hash(raw)
+        nonce = transaction["nonce"]
+        fees = {name: transaction[name] for name in FEE_FIELDS if name in transaction}
+        intent = {
+            "stage": "intent",
+            "chain": chain,
+            "tx": tx_hash,
+            "nonce": nonce,
+            "to": transaction["to"],
+            "gas": transaction["gas"],
+            "notional_usd": round(notional_usd, 6),
+            **fees,
+        }
+        if self.rails.record(label, intent) is False:
+            return SwapResult(
+                reason=f"{label} not sent: the audit log could not record it first"
+            )
+        # An approval is a transaction but not a position: booking it as one
+        # took the only open slot and refused the swap it enabled.
+        self.rails.note_order(notional_usd, kind=kind)
+
+        timeout = self.receipt_timeout
+        if wait_until is not None:
+            timeout = max(timeout, wait_until - time.time())
+        try:
+            result = await self._send_and_confirm(chain, raw, tx_hash, label, timeout)
+        except Exception as exc:  # noqa: BLE001 - after a send, every failure is one state
+            result = SwapResult(
+                tx_hash=tx_hash,
+                sent=True,
+                unknown=True,
+                reason=f"{type(exc).__name__} after sending: {exc}",
+            )
+        except BaseException as exc:
+            # Cancelled or interrupted with the transaction out: say so on
+            # the way out, then let the interruption through.
+            self._unknown(chain, label, tx_hash, nonce, f"interrupted ({type(exc).__name__})")
+            raise
+        result.nonce = nonce
+        result.fees = fees
+        if result.unknown:
+            self._unknown(chain, label, tx_hash, nonce, result.reason)
+        else:
+            self.rails.record(
+                label,
+                {
+                    "stage": "mined",
+                    "chain": chain,
+                    "tx": tx_hash,
+                    "nonce": nonce,
+                    "succeeded": result.succeeded,
+                    "block": result.block_number,
+                    "gas_used": result.gas_used,
+                },
+            )
+        return result
+
+    async def _send_and_confirm(
+        self, chain: str, raw: str, tx_hash: str, label: str, timeout: float
+    ) -> SwapResult:
+        """Send, then wait for the receipt under the hash computed here.
+
+        A send that raises may still have reached a node -- a read timeout
+        after the node took it, or a second endpoint answering "already
+        known" -- so its failure is not the end: the receipt is looked for
+        all the same, and only its absence leaves the outcome unknown.
+        """
+        doubt = ""
+        try:
+            answered = await self.rpc.send_raw(chain, raw)
+        except Exception as exc:  # noqa: BLE001 - the chain, not the send, decides
+            doubt = f"the send gave no clear answer ({type(exc).__name__}: {exc})"
+            logger.error("%s %s on %s: %s; looking for it by hash", label, tx_hash, chain, doubt)
+        else:
+            if str(answered).lower() != tx_hash.lower():
+                doubt = f"the node answered hash {answered} for {tx_hash}"
+                logger.error("%s on %s: %s", label, chain, doubt)
+            else:
+                logger.info("sent %s on %s: %s", label, chain, tx_hash)
+        result = await self.wait_for(
+            chain, tx_hash, timeout=timeout, interval=self.receipt_interval
+        )
+        if result.unknown and doubt:
+            result.reason = f"{doubt}; {result.reason}"
+        return result
+
+    def _unknown(self, chain: str, label: str, tx_hash: str, nonce: int, detail: str) -> None:
+        """Record a transaction whose outcome is unknown, and stop."""
+        note = (
+            f"{label} {tx_hash} (nonce {nonce}) on {chain} was sent and its outcome "
+            f"is unknown: {detail}. It may still be mined: look it up by hash before "
+            f"anything else, and if it is stuck, replace it with a cancel at nonce {nonce}"
+        )
+        logger.error("OUTCOME UNKNOWN: %s", note)
+        self.rails.record(
+            label,
+            {"stage": "unknown", "chain": chain, "tx": tx_hash, "nonce": nonce, "detail": detail},
+        )
+        self.rails.halt(note)
+
+    async def _current_fees(self, chain: str) -> dict:
+        """What the chain asks today, preferring EIP-1559 where it exists."""
         base = await self.rpc.base_fee(chain)
         tip = await self.rpc.max_priority_fee(chain) if base is not None else None
         if base is not None and tip is not None:
-            max_fee = base * 2 + tip
-            self._check_gas_ceiling(max_fee)
-            transaction["maxFeePerGas"] = max_fee
-            transaction["maxPriorityFeePerGas"] = tip
-            transaction["type"] = 2
-            return
-        price = await self.rpc.gas_price(chain)
-        self._check_gas_ceiling(price)
-        transaction["gasPrice"] = price
+            return {"type": 2, "maxFeePerGas": base * 2 + tip, "maxPriorityFeePerGas": tip}
+        return {"gasPrice": await self.rpc.gas_price(chain)}
 
-    def _check_gas_ceiling(self, price_wei: int) -> None:
-        if self.max_gas_price_wei and price_wei > self.max_gas_price_wei:
+    async def _price_gas(self, chain: str, transaction: dict) -> None:
+        """Price the transaction, preferring EIP-1559 where it exists."""
+        fees = await self._current_fees(chain)
+        self._check_gas_ceiling(fees.get("maxFeePerGas", fees.get("gasPrice", 0)))
+        transaction.update(fees)
+
+    def _check_gas_ceiling(self, price_wei: int, *, replacing: bool = False) -> None:
+        """Refuse a price above the ceiling.  A replacement may outbid, by the
+        replacement rule, a transaction that was itself priced at the
+        ceiling: otherwise the one transaction a cancel exists for is the
+        one it could never replace."""
+        if not self.max_gas_price_wei:
+            return
+        ceiling = outbid(self.max_gas_price_wei) if replacing else self.max_gas_price_wei
+        if price_wei > ceiling:
             raise UnsafePlan(
-                f"gas at {price_wei} wei exceeds the {self.max_gas_price_wei} "
+                f"gas at {price_wei} wei exceeds the {ceiling} wei "
                 "ceiling; a spike can cost more than the trade earns"
             )
 
     async def wait_for(
-        self, chain: str, tx_hash: str, timeout: float = 120.0, interval: float = 2.0
+        self,
+        chain: str,
+        tx_hash: str,
+        timeout: float = RECEIPT_TIMEOUT,
+        interval: float = RECEIPT_INTERVAL,
     ) -> SwapResult:
         """Poll until mined, and report what the chain says happened.
 
@@ -863,22 +1265,140 @@ class EvmTrader:
         and nothing swapped. Reporting that as success would book a profit
         that never existed, which is the single worst thing this module
         could do.
+
+        A read that fails is asked again until the timeout: one endpoint's
+        error says nothing about the transaction.  No receipt by then is not
+        a failure but an unknown -- the transaction may be mined a block
+        later -- and is reported as one.
         """
         result = SwapResult(tx_hash=tx_hash, sent=True)
         deadline = time.time() + timeout
-        while time.time() < deadline:
-            receipt = await self.rpc.receipt(chain, tx_hash)
+        last_error = ""
+        while True:
+            try:
+                receipt = await self.rpc.receipt(chain, tx_hash)
+            except RpcError as exc:
+                receipt = None
+                last_error = f"{type(exc).__name__}: {exc}"
+                logger.warning("receipt for %s unreadable, asking again: %s", tx_hash, exc)
             if receipt is not None:
-                result.mined = True
-                status = receipt.get("status")
-                result.succeeded = str(status).lower() in ("0x1", "1", "true")
-                result.gas_used = int(str(receipt.get("gasUsed", "0x0")), 16)
-                price = receipt.get("effectiveGasPrice")
-                if price is not None:
-                    result.effective_gas_price = int(str(price), 16)
-                if not result.succeeded:
-                    result.reason = "mined but reverted: gas spent, nothing swapped"
-                return result
+                return self._read_receipt(result, receipt)
+            if time.time() >= deadline:
+                break
             await asyncio.sleep(interval)
-        result.reason = f"not mined within {timeout:.0f}s"
+        result.unknown = True
+        result.reason = f"no receipt within {timeout:.0f}s" + (
+            f" (last read failed: {last_error})" if last_error else ""
+        )
         return result
+
+    @staticmethod
+    def _read_receipt(result: SwapResult, receipt: dict) -> SwapResult:
+        result.mined = True
+        result.receipt = receipt
+        status = receipt.get("status")
+        result.succeeded = str(status).lower() in ("0x1", "1", "true")
+        result.gas_used = int(str(receipt.get("gasUsed", "0x0")), 16)
+        price = receipt.get("effectiveGasPrice")
+        if price is not None:
+            result.effective_gas_price = int(str(price), 16)
+        block = receipt.get("blockNumber")
+        if block is not None:
+            result.block_number = int(str(block), 16)
+        if not result.succeeded:
+            result.reason = "mined but reverted: gas spent, nothing swapped"
+        return result
+
+    # -- taking a transaction back -----------------------------------------------
+
+    async def build_cancel(
+        self, chain: str, nonce: int, stuck_fees: dict
+    ) -> tuple[dict, str]:
+        """A zero-value transfer to ourselves at ``nonce``, signed, not sent.
+
+        It does nothing but use the nonce: once it is mined, whatever is
+        stuck at that nonce can never be.  Priced to outbid the stuck
+        transaction (``replacement_fees``) and never below what the chain
+        asks now.  The gas ceiling binds it too, outbid by the same rule: it
+        must replace a transaction that was itself priced under the ceiling.
+        """
+        if nonce < 0:
+            raise UnsafePlan(f"negative nonce {nonce}")
+        chain_id = await self.rpc.chain_id(chain)
+        fees = replacement_fees(stuck_fees, await self._current_fees(chain))
+        self._check_gas_ceiling(
+            fees.get("maxFeePerGas", fees.get("gasPrice", 0)), replacing=True
+        )
+        transaction = {
+            "chainId": chain_id,
+            "nonce": nonce,
+            "to": self.wallet.address,
+            "value": 0,
+            "data": "0x",
+            "gas": CANCEL_GAS,
+            **fees,
+        }
+        return transaction, self.wallet.sign_transaction(transaction)
+
+    async def cancel(self, chain: str, nonce: int, stuck_fees: dict) -> SwapResult:
+        """Replace whatever is stuck at ``nonce`` -- and only if armed.
+
+        The remedy for a swap whose outcome is unknown and which is still
+        pending: ``stuck_fees`` are the price fields it was sent with, as
+        its intent record and its ``SwapResult.fees`` carry them.  The halt
+        does not stop a cancel, since a halt is when it is needed; arming
+        does, exactly as for everything else.  A nonce the chain has
+        already mined is refused: there is nothing left there to cancel.
+        """
+        armed = self.armed
+        if self.rails is not None:
+            self.rails.check(0.0, kind=CANCEL, rehearsal=not armed)
+        mined = await self.rpc.nonce(chain, self.wallet.address, "latest")
+        if nonce < mined:
+            raise UnsafePlan(
+                f"nonce {nonce} on {chain} is already mined (the next is {mined}): "
+                "there is nothing left to cancel"
+            )
+        transaction, raw = await self.build_cancel(chain, nonce, stuck_fees)
+        fees = {name: transaction[name] for name in FEE_FIELDS if name in transaction}
+        if not armed:
+            logger.warning(
+                "NOT ARMED: built and signed a cancel at nonce %d on %s but will not send it",
+                nonce,
+                chain,
+            )
+            return SwapResult(reason="not armed", nonce=nonce, fees=fees)
+        return await self._broadcast(chain, raw, transaction, "cancel", 0.0, CANCEL)
+
+
+def outbid(price_wei: object) -> int:
+    """The least price a node accepts in place of ``price_wei``: raised by
+    ``REPLACEMENT_BUMP``, rounded up, and by at least one wei."""
+    amount = int(str(price_wei), 0) if isinstance(price_wei, str) else int(price_wei)
+    if amount < 0:
+        raise UnsafePlan(f"negative fee {price_wei!r}")
+    raised = -(-amount * REPLACEMENT_BUMP.numerator // REPLACEMENT_BUMP.denominator)
+    return max(amount + 1, raised)
+
+
+def replacement_fees(stuck: dict, current: dict) -> dict:
+    """Prices for a transaction that replaces ``stuck`` at the same nonce.
+
+    Each price the stuck transaction named is outbid, and none is set below
+    what the chain asks now; the replacement keeps the stuck one's type,
+    which is the pair of prices a node compares.  Fees that are not known
+    cannot be outbid, so they are refused rather than guessed.
+    """
+    if "maxFeePerGas" in stuck and "maxPriorityFeePerGas" in stuck:
+        now_tip = int(current.get("maxPriorityFeePerGas", 0))
+        now_cap = int(current.get("maxFeePerGas", current.get("gasPrice", 0)))
+        tip = max(outbid(stuck["maxPriorityFeePerGas"]), now_tip)
+        cap = max(outbid(stuck["maxFeePerGas"]), now_cap, tip)
+        return {"type": 2, "maxFeePerGas": cap, "maxPriorityFeePerGas": tip}
+    if "gasPrice" in stuck:
+        now = int(current.get("gasPrice", current.get("maxFeePerGas", 0)))
+        return {"gasPrice": max(outbid(stuck["gasPrice"]), now)}
+    raise UnsafePlan(
+        "the stuck transaction's fees are not known, so a replacement cannot "
+        "be priced to outbid it"
+    )

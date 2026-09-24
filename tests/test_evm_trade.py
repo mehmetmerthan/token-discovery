@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import pytest
 from eth_abi import encode as encode_abi
+from eth_utils import keccak
 
 from arbsim.live.evm_trade import (
     SELECTOR_EXACT_INPUT_SINGLE,
+    SELECTOR_MULTICALL_DEADLINE,
     SELECTOR_SWAP_SOLIDLY,
     SELECTOR_SWAP_V2,
     EvmTrader,
@@ -93,12 +95,19 @@ class FakeRpc:
             # test, so a shared misunderstanding cannot pass.
             amount_in = int(data[10 : 10 + 64], 16)
             return "0x" + encode_abi(["uint256[]"], [[amount_in, simulated]]).hex()
+        if data.startswith(SELECTOR_MULTICALL_DEADLINE):
+            # SwapRouter02's multicall returns bytes[]: one result per call,
+            # here exactInputSingle's amountOut.
+            inner = encode_abi(["uint256"], [simulated])
+            return "0x" + encode_abi(["bytes[]"], [[inner]]).hex()
         return "0x" + f"{simulated:064x}"
 
     async def chain_id(self, chain):
         return self.answers.get("chain_id", 56)
 
-    async def nonce(self, chain, address):
+    async def nonce(self, chain, address, block_tag="pending"):
+        if block_tag == "latest":
+            return self.answers.get("mined_nonce", self.answers.get("nonce", 7))
         return self.answers.get("nonce", 7)
 
     async def estimate_gas(self, chain, transaction):
@@ -117,7 +126,9 @@ class FakeRpc:
 
     async def send_raw(self, chain, raw):
         self.sent.append(raw)
-        return "0xdeadbeef"
+        # A node answers with the transaction's hash, keccak of its bytes;
+        # computed with eth_utils, not by the code under test.
+        return "0x" + keccak(bytes.fromhex(raw.removeprefix("0x"))).hex()
 
     async def receipt(self, chain, tx_hash):
         return self.answers.get("receipt")

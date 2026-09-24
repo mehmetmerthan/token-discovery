@@ -45,9 +45,11 @@ from arbsim.exchanges.kucoin import KuCoinClient
 from arbsim.live.dex_quote import quote_exact_in
 from arbsim.live.evm_trade import (
     SELECTOR_EXACT_INPUT_SINGLE,
+    SELECTOR_MULTICALL_DEADLINE,
     EvmTrader,
     SwapPlan,
     UnsafePlan,
+    decode_multicall,
     router_for_swap,
 )
 from arbsim.live.wallet import Wallet
@@ -67,13 +69,24 @@ def _decode_exact_input_single(data: str) -> dict:
 
     Encoding that the chain merely accepts is not the same as encoding
     that is correct: a swapped pair of words produces a valid transaction
-    that trades the wrong direction or the wrong size.
+    that trades the wrong direction or the wrong size.  A swap wrapped in
+    ``multicall(deadline, [swap])`` is unwrapped first, and its deadline
+    reported with the rest.
     """
+    deadline = None
+    if data.startswith(SELECTOR_MULTICALL_DEADLINE):
+        deadline, calls = decode_multicall(data)
+        if len(calls) != 1:
+            raise ValueError(f"expected one call in the multicall, found {len(calls)}")
+        data = calls[0]
+    if not data.startswith(SELECTOR_EXACT_INPUT_SINGLE):
+        raise ValueError(f"not exactInputSingle calldata: {data[:10]}")
     body = data.removeprefix(SELECTOR_EXACT_INPUT_SINGLE)
     words = [body[i : i + 64] for i in range(0, len(body), 64)]
     if len(words) != 7:
         raise ValueError(f"expected 7 words, found {len(words)}")
     return {
+        "deadline": deadline,
         "token_in": "0x" + words[0][24:],
         "token_out": "0x" + words[1][24:],
         "fee_pips": int(words[2], 16),
@@ -222,6 +235,7 @@ async def main(argv: list[str] | None = None) -> int:
                     and unpacked["amount_in"] == amount_in_raw
                     and unpacked["min_out"] == min_out_raw
                     and unpacked["recipient"].lower() == wallet.address.lower()
+                    and unpacked["deadline"] == plan.deadline
                 )
                 checks.append((matches, "calldata decodes back to the intended swap"))
                 print("\n  calldata round trip:")

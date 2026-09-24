@@ -98,8 +98,11 @@ class RecordingNode:
                 return "0x" + _word(2**255)
             if data.startswith("0x70a08231"):  # balanceOf
                 return "0x" + _word(10**24)
-            # The swap simulation: a V3 exactInputSingle returns amountOut.
-            return "0x" + _word(10**18)
+            # The swap simulation: the V3 swap goes out inside SwapRouter02's
+            # multicall(deadline, [exactInputSingle]), which returns bytes[]
+            # with one result, exactInputSingle's amountOut.
+            assert data.startswith("0x5ae401dc"), data[:10]
+            return "0x" + _word(0x20) + _word(1) + _word(0x20) + _word(32) + _word(10**18)
         raise AssertionError(f"unexpected method {method}")
 
 

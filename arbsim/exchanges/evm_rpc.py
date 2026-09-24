@@ -535,15 +535,16 @@ class EvmRpcClient:
         """
         return int(str(await self._result(chain, "eth_chainId", [])), 16)
 
-    async def nonce(self, chain: str, address: str) -> int:
+    async def nonce(self, chain: str, address: str, block_tag: str = "pending") -> int:
         """Next usable nonce, counting transactions still in the mempool.
 
         ``pending`` rather than ``latest``: a nonce that ignores our own
         unmined transaction collides with it, and the collision replaces
-        one trade with another rather than failing safely.
+        one trade with another rather than failing safely.  ``latest``
+        counts only what is mined, which is what a cancel needs to know.
         """
         return int(
-            str(await self._result(chain, "eth_getTransactionCount", [address, "pending"])),
+            str(await self._result(chain, "eth_getTransactionCount", [address, block_tag])),
             16,
         )
 

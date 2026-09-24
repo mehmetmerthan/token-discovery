@@ -176,7 +176,9 @@ class CycleOutcome:
         return {
             "direction": self.direction,
             "dex_tx": self.dex.tx_hash if self.dex else "",
+            "dex_nonce": self.dex.nonce if self.dex else None,
             "dex_succeeded": bool(self.dex and self.dex.succeeded),
+            "dex_unknown": bool(self.dex and self.dex.unknown),
             "cex_order_id": self.cex_order_id,
             "cex_client_oid": self.cex_client_oid,
             "cex_filled": self.cex_filled,
@@ -312,6 +314,9 @@ class CycleRunner:
         except (UnsafePlan, LimitBreached, TradingHalted) as exc:
             outcome.reason = f"swap refused: {exc}"
             return outcome
+
+        if outcome.dex.unknown:
+            return self._unknown_swap(outcome, plan)
 
         gas_usd = (
             float(_to_units(outcome.dex.total_gas_wei, 18)) * prices_usd[native]
@@ -552,6 +557,34 @@ class CycleRunner:
         if self.rails is not None:
             self.rails.note_settled(outcome.pnl_usd)
             self.rails.record("cycle", outcome.as_dict())
+        return outcome
+
+    def _unknown_swap(self, outcome: CycleOutcome, plan: SwapPlan) -> CycleOutcome:
+        """A transaction went out and nobody knows what became of it.
+
+        Nothing is hedged.  Hedging a swap that never ran opens the very
+        position the hedge exists to close, and not hedging one that did
+        leaves it open: neither is a guess to make for a human, so the
+        position stays on the books, the note names the transaction and
+        its nonce, and the bot stops.  When the swap itself was never sent
+        -- an approval ahead of it is the unknown -- nothing is held, but
+        the next transaction would queue behind that one, so it stops too.
+        """
+        dex = outcome.dex
+        outcome.reason = dex.reason or "the transaction's outcome is unknown"
+        if dex.sent:
+            outcome.exposed = True
+            moved = "bought" if plan.buys_base else "sold"
+            outcome.exposure_note = (
+                f"swap {dex.tx_hash} (nonce {dex.nonce}) on {plan.chain} was sent and "
+                f"its outcome is unknown: {dex.reason}. If it was mined it {moved} "
+                "the traded token and nothing hedged it. Look it up by hash before "
+                "doing anything else"
+            )
+            logger.error("EXPOSED: %s", outcome.exposure_note)
+        if self.rails is not None:
+            self.rails.record("exposed" if dex.sent else "unknown", outcome.as_dict())
+            self.rails.halt(outcome.exposure_note or outcome.reason)
         return outcome
 
     def _exposed(
