@@ -781,7 +781,7 @@ class SwapResult:
         return self.gas_cost_wei + self.extra_gas_wei
 
 
-@dataclass
+@dataclass(slots=True)
 class EvmTrader:
     """Executes a validated plan, and refuses to unless armed.
 
@@ -790,6 +790,9 @@ class EvmTrader:
     site.  Unarmed, every step runs except the broadcast -- the same
     encoding, the same simulation, the same signing -- because a rehearsal
     that skips the hard parts proves nothing about them.
+
+    Slots, like ``KuCoinTrader``: with a ``__dict__``, ``vars(trader)``
+    wrote ``armed``, ``rails`` or ``rpc`` straight past the seal below.
     """
 
     rpc: object
@@ -805,6 +808,7 @@ class EvmTrader:
     deadline_margin: float = DEADLINE_MARGIN
     _verified_routers: dict[tuple[str, str, str, str], str] = field(default_factory=dict)
     _decimals: dict[tuple[str, str], int] = field(default_factory=dict)
+    _sealed: bool = field(default=False, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.armed and self.rails is None:
@@ -1069,6 +1073,10 @@ class EvmTrader:
         that cannot be learned comes back ``unknown``, with the rails
         already halted, because the caller must not read an exception as
         "nothing happened".
+
+        A swap that succeeded comes back with ``delivered_out_raw`` unset:
+        the caller measures it with ``measure_delivery``, inside whatever
+        records an interruption as exposure (``CycleRunner`` does).
         """
         if not plan.quote_token or not plan.quote_usd > 0:
             raise UnsafePlan(
@@ -1171,15 +1179,16 @@ class EvmTrader:
             label="swap",
             notional_usd=max(derived, notional_usd or 0.0),
             wait_until=plan.deadline + self.deadline_margin,
+            deadline=plan.deadline,
         )
         result.simulated_out_raw = simulated
         result.extra_gas_wei = approval_gas
-        if result.succeeded:
-            try:
-                await self.measure_delivery(plan, result)
-            except Exception as exc:  # noqa: BLE001 - the swap is mined; never raise past it
-                result.delivered_out_raw = None
-                result.delivery_source = f"not measured: {type(exc).__name__}: {exc}"
+        # What the swap delivered is measured by the caller, not here. The
+        # measurement takes reads and sleeps -- up to minutes on a hung
+        # endpoint -- after the swap has settled, and an interruption in
+        # that window escaped with nothing recorded: no exposure, no halt,
+        # and a status tool reporting nothing to flatten. The cycle runs it
+        # inside the guard that records whatever stops it.
         return result
 
     # -- transport ----------------------------------------------------------
@@ -1193,6 +1202,7 @@ class EvmTrader:
         notional_usd: float,
         *,
         wait_until: float | None = None,
+        deadline: int | None = None,
     ) -> SwapResult:
         """Build, estimate, sign and -- only if armed -- broadcast.
 
@@ -1260,7 +1270,8 @@ class EvmTrader:
             return SwapResult(reason="not armed", sent=False, nonce=nonce, rehearsed=[built])
 
         return await self._broadcast(
-            chain, raw, transaction, label, notional_usd, kind, wait_until=wait_until
+            chain, raw, transaction, label, notional_usd, kind,
+            wait_until=wait_until, deadline=deadline,
         )
 
     async def _broadcast(
@@ -1273,6 +1284,7 @@ class EvmTrader:
         kind: str,
         *,
         wait_until: float | None = None,
+        deadline: int | None = None,
     ) -> SwapResult:
         """Write down what is about to be sent, send it, learn what happened.
 
@@ -1301,6 +1313,10 @@ class EvmTrader:
             "notional_usd": round(notional_usd, 6),
             **fees,
         }
+        if deadline is not None:
+            # When a transaction that no node holds can still be mined, and
+            # so when "the nonce is free" starts to mean "nothing happened".
+            intent["deadline"] = int(deadline)
         if self.rails.record(label, intent) is False:
             return SwapResult(
                 reason=f"{label} not sent: the audit log could not record it first"
@@ -1462,9 +1478,13 @@ class EvmTrader:
         could do.
 
         A read that fails is asked again until the timeout: one endpoint's
-        error says nothing about the transaction.  No receipt by then is not
-        a failure but an unknown -- the transaction may be mined a block
-        later -- and is reported as one.
+        error says nothing about the transaction.  That is any failure of
+        the read, not only an ``RpcError``: an HTTP 200 carrying a proxy's
+        HTML page raised a JSON decode error, which ended the wait on the
+        first read and left a mined swap unknown and unhedged.  Only an
+        interruption (a ``BaseException``) ends the wait early.  No receipt
+        by the timeout is not a failure but an unknown -- the transaction
+        may be mined a block later -- and is reported as one.
         """
         result = SwapResult(tx_hash=tx_hash, sent=True)
         deadline = time.time() + timeout
@@ -1472,7 +1492,9 @@ class EvmTrader:
         while True:
             try:
                 receipt = await self.rpc.receipt(chain, tx_hash)
-            except RpcError as exc:
+                if receipt is not None and not isinstance(receipt, dict):
+                    raise ValueError(f"a receipt that is not an object: {receipt!r}")
+            except Exception as exc:  # noqa: BLE001 - one bad answer says nothing about the chain
                 receipt = None
                 last_error = f"{type(exc).__name__}: {exc}"
                 logger.warning("receipt for %s unreadable, asking again: %s", tx_hash, exc)

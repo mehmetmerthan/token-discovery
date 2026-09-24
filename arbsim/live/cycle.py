@@ -106,6 +106,17 @@ approval it can need.  The hedge is judged against the day's order cap as
 if both had gone, so a cap the swap would fill refuses the cycle while
 refusing is free, not the hedge after the swap has settled."""
 
+HEDGE_HEADROOM = Decimal("0.01")
+"""What a hedge may sell above the swap's quoted delivery.
+
+A swap can deliver more than its quote when the pool moves our way before
+the block, and the hedge sells what arrived.  The rails are asked about the
+hedge at the quote plus this before the swap, the exchange balance is
+checked with the same margin (``once.cex_needs``), and the hedge is never
+larger than what was checked: anything delivered above it is left as a
+residual, recorded like any other, rather than sent to be refused by the
+cap after the swap has settled."""
+
 DEFAULT_DUST_USD = 0.50
 """What an unhedged remainder may be worth before it is a position.
 
@@ -332,7 +343,7 @@ class CycleRunner:
         # A hedge the exchange will refuse -- below its minimum size, on a
         # market closed to trading -- is found out here for free, rather
         # than after the swap has settled and the position is ours.
-        problem = await self._hedge_refusal(plan, cex_symbol, limit, buys_on_dex)
+        problem, ceiling = await self._hedge_refusal(plan, cex_symbol, limit, buys_on_dex)
         if problem:
             outcome.reason = f"hedge cannot be placed: {problem}"
             return outcome
@@ -372,11 +383,13 @@ class CycleRunner:
         # -- leg two: the hedge, which we are now committed to --------------
         # From here a failure leaves a position. The swap has settled, so
         # whatever stops the rest -- an error, a Ctrl-C, a cancelled task --
-        # is recorded as exposure and halts before it propagates.
+        # is recorded as exposure and halts before it propagates. That
+        # includes measuring what the swap delivered, which is the first
+        # thing done here: it can take minutes on a hung endpoint.
         try:
             return await self._hedge_and_book(
                 outcome, plan, cex_symbol, cex_side, cex_base, cex_quote, limit,
-                buys_on_dex, cex_price, gas_usd, prices_usd,
+                buys_on_dex, cex_price, gas_usd, prices_usd, ceiling,
             )
         except BaseException as exc:
             self._interrupted(outcome, plan, cex_symbol, cex_side, cex_base, exc)
@@ -395,11 +408,23 @@ class CycleRunner:
         cex_price: float,
         gas_usd: float,
         prices_usd: dict[str, float],
+        ceiling: Decimal | None = None,
     ) -> CycleOutcome:
-        """Hedge what the settled swap moved, then book the cycle or record
-        what is held."""
+        """Measure what the settled swap moved, hedge it, then book the
+        cycle or record what is held.
+
+        ``ceiling`` is the largest hedge the rails were asked about before
+        the swap; a delivery above it is hedged up to it and the rest left
+        as a recorded residual, never sent as an order the cap refuses.
+        """
         base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
         quote_decimals = await self.trader.decimals(plan.chain, plan.quote_token)
+        outcome.hedge_limit = limit
+        if not buys_on_dex:
+            # Known exactly before anything is read: the swap sold this much,
+            # so an interruption from here on records what is owed.
+            outcome.hedge_size = _to_units(plan.amount_in_raw, base_decimals)
+        await self._measure(plan, outcome.dex)
         delivered_raw = self._delivery(outcome, plan)
         measured = outcome.dex.delivered_out_raw is not None
         if buys_on_dex:
@@ -414,11 +439,21 @@ class CycleRunner:
             base_moved = _to_units(plan.amount_in_raw, base_decimals)
             dex_quote_usd = float(_to_units(delivered_raw, quote_decimals)) * plan.quote_usd
         outcome.hedge_size = base_moved
-        outcome.hedge_limit = limit
         quote_usd = prices_usd[cex_quote]
+        hedge = base_moved
+        if ceiling is not None and ceiling > 0 and hedge > ceiling:
+            # More arrived than the rails were asked about. Hedging it all
+            # would be refused by the per-trade cap and leave everything
+            # unhedged; hedging what was cleared leaves a small, recorded
+            # residual, which the dust rule below judges like any other.
+            logger.warning(
+                "the swap delivered %s %s, above the %s the rails cleared; hedging %s",
+                base_moved, cex_base, ceiling, ceiling,
+            )
+            hedge = ceiling
 
         order_id, unknown = await self._place_hedge(
-            outcome, cex_symbol, cex_side, base_moved, limit
+            outcome, cex_symbol, cex_side, hedge, limit
         )
 
         fill: Fill | None = None
@@ -468,24 +503,28 @@ class CycleRunner:
         cex_symbol: str,
         limit: Decimal,
         buys_on_dex: bool,
-    ) -> str:
-        """Why the hedge this swap implies could not be placed, or ``""``.
+    ) -> tuple[str, Decimal | None]:
+        """Why the hedge this swap implies could not be placed, or ``""``;
+        and the largest hedge the rails cleared, or ``None`` without rails.
 
         The exchange's minimums are checked at the least the swap can move:
         its minimum output when it buys on chain, its exact input when it
-        sells.  The rails are asked about the hedge the swap is expected to
-        need -- the quoted output, or the exact input -- valued at its own
+        sells.  The rails are asked about the most the hedge may need to
+        trade -- the quoted output plus ``HEDGE_HEADROOM`` when the swap
+        buys (it can deliver above its quote, and the hedge sells what
+        arrived), or the exact input when it sells -- valued at its own
         limit, exactly as the trader will value it, and as if the swap and
-        its approval had already been sent.  A hedge the rails would refuse
-        once the swap has settled is an unhedged position; refused here, it
-        is a cycle that never started.  Anything that stops the check --
-        rules that cannot be read, decimals the chain will not give -- is
-        itself a refusal, since the alternative is finding out after the
-        swap.
+        its approval had already been sent.  Checked at the bare quote, a
+        delivery 0.6% above it was refused by the cap after the swap had
+        settled.  A hedge the rails would refuse once the swap has settled
+        is an unhedged position; refused here, it is a cycle that never
+        started.  Anything that stops the check -- rules that cannot be
+        read, decimals the chain will not give -- is itself a refusal,
+        since the alternative is finding out after the swap.
         """
         refusal = getattr(self.cex, "key_refusal", "")
         if refusal:
-            return f"the exchange preflight refused this key or account: {refusal}"
+            return f"the exchange preflight refused this key or account: {refusal}", None
         try:
             rules = await self.cex.symbol_rules(cex_symbol)
             base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
@@ -495,20 +534,23 @@ class CycleRunner:
                 size=rules.round_size(_to_units(least, base_decimals)), price=price
             )
             if problem or self.rails is None:
-                return problem
+                return problem, None
             if rules.quote_currency not in USD_QUOTES:
-                return f"the rails cannot value a hedge quoted in {rules.quote_currency}"
-            expected = plan.quoted_out_raw if buys_on_dex else plan.amount_in_raw
-            size = rules.round_size(_to_units(expected, base_decimals))
+                return f"the rails cannot value a hedge quoted in {rules.quote_currency}", None
+            if buys_on_dex:
+                most = _to_units(plan.quoted_out_raw, base_decimals) * (1 + HEDGE_HEADROOM)
+            else:
+                most = _to_units(plan.amount_in_raw, base_decimals)
+            size = rules.round_size(most)
             self.rails.check(
                 float(size * price),
                 kind=HEDGE,
                 rehearsal=True,
                 after_orders=ORDERS_BEFORE_HEDGE,
             )
-            return ""
+            return "", size
         except Exception as exc:  # noqa: BLE001 - nothing is spent yet; refuse
-            return f"{type(exc).__name__}: {exc}"
+            return f"{type(exc).__name__}: {exc}", None
 
     async def _place_hedge(
         self,
@@ -583,6 +625,23 @@ class CycleRunner:
         return OrderLookup(UNKNOWN, detail=last.detail)
 
     # -- what the swap delivered ---------------------------------------------
+
+    async def _measure(self, plan: SwapPlan, dex: SwapResult) -> None:
+        """Measure the delivery, unless the swap's result already carries it.
+
+        An error leaves it unmeasured, which the cycle already handles (it
+        hedges the simulation and ends exposed).  An interruption is let
+        through to the guard in ``run``, which records the settled swap as
+        exposure and halts: before, it escaped from inside ``execute`` with
+        nothing written.
+        """
+        if dex.delivered_out_raw is not None or dex.delivery_source:
+            return
+        try:
+            await self.trader.measure_delivery(plan, dex)
+        except Exception as exc:  # noqa: BLE001 - the swap is mined; an unknown amount, not a crash
+            dex.delivered_out_raw = None
+            dex.delivery_source = f"not measured: {type(exc).__name__}: {exc}"
 
     @staticmethod
     def _delivery(outcome: CycleOutcome, plan: SwapPlan) -> int:
@@ -722,6 +781,15 @@ class CycleRunner:
                 f"{outcome.cex_order_id}) left {outcome.residual_base} {cex_base} "
                 f"unhedged (${outcome.residual_usd:,.2f}): the position is open"
             )
+        elif not outcome.hedge_size:
+            # Stopped before the delivery was known: nothing was hedged and
+            # the amount held is whatever the wallet shows.
+            outcome.exposure_note = (
+                f"swap {tx} settled on {plan.chain} and nothing hedged it: what it "
+                f"delivered was not measured ({outcome.reason or 'stopped first'}). The "
+                f"position is open. Read the wallet's balance of {cex_base} before "
+                "anything else"
+            )
         else:
             outcome.exposure_note = (
                 f"swap {tx} settled on {plan.chain} but the {cex_side} of "
@@ -748,7 +816,8 @@ class CycleRunner:
         """The hedge leg stopped part way: record what may be held, and halt.
 
         Called with any exception, ``KeyboardInterrupt`` and a cancelled task
-        included, that escapes the hedge leg after the swap settled.  A
+        included, that escapes the hedge leg after the swap settled -- the
+        delivery's measurement, the hedge, or the booking.  A
         cycle already booked or already recorded as exposed needs nothing
         more.  Otherwise the hedge may have been sent as soon as its
         clientOid exists, and until its fill has been read it is unknown.

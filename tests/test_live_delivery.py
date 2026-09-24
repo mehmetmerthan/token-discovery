@@ -104,12 +104,23 @@ class UnpinnedRpc(FakeRpc):
         return await super().call(chain, to, data, block_tag)
 
 
+async def _execute_and_measure(rpc):
+    """The swap, then its delivery: ``execute`` leaves the measurement to the
+    caller (the cycle does it inside the guard that records an interruption)."""
+    trader = _trader(rpc)
+    plan = _plan()
+    result = await trader.execute(plan)
+    assert result.delivered_out_raw is None and not result.delivery_source
+    await trader.measure_delivery(plan, result)
+    return result
+
+
 class TestTheTraderMeasuresTheDelivery:
     @pytest.mark.asyncio
     async def test_it_is_the_balance_across_the_swaps_block(self):
         rpc = FakeRpc(simulated=1000 * 10**18, receipt=_receipt(),
                       balance_at=_across_block(POP, 5 * 10**18, 1002 * 10**18))
-        result = await _trader(rpc).execute(_plan())
+        result = await _execute_and_measure(rpc)
         assert result.delivered_out_raw == 997 * 10**18
         assert result.simulated_out_raw == 1000 * 10**18
         assert f"block {BLOCK}" in result.delivery_source
@@ -118,7 +129,7 @@ class TestTheTraderMeasuresTheDelivery:
     async def test_a_token_that_keeps_a_share_shows_as_less(self):
         rpc = FakeRpc(simulated=1000 * 10**18, receipt=_receipt(),
                       balance_at=_across_block(POP, 0, 900 * 10**18))
-        result = await _trader(rpc).execute(_plan())
+        result = await _execute_and_measure(rpc)
         assert result.succeeded is True  # the chain ran it; the shortfall is the cycle's to judge
         assert result.delivered_out_raw == 900 * 10**18
 
@@ -130,14 +141,14 @@ class TestTheTraderMeasuresTheDelivery:
             _transfer("0x" + "99" * 20, POOL, TEST_ADDRESS, 5 * 10**18),  # another token
         ]
         rpc = UnpinnedRpc(simulated=1000 * 10**18, receipt=_receipt(logs))
-        result = await _trader(rpc).execute(_plan())
+        result = await _execute_and_measure(rpc)
         assert result.delivered_out_raw == 990 * 10**18
         assert "Transfer events" in result.delivery_source
 
     @pytest.mark.asyncio
     async def test_a_delivery_that_cannot_be_measured_is_none_not_zero(self):
         rpc = UnpinnedRpc(simulated=1000 * 10**18, receipt=_receipt(logs=None, block=None))
-        result = await _trader(rpc).execute(_plan())
+        result = await _execute_and_measure(rpc)
         assert result.succeeded is True
         assert result.delivered_out_raw is None
         assert "not measured" in result.delivery_source

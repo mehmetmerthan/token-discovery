@@ -12,8 +12,11 @@ At this polling speed and fee tier, no route clears its costs by enough to
 be a business. POP, the one route that passed, is capped by KuCoin's book.
 On 2026-09-24 the POP-USDT book held 11,088 to 19,338 POP (about $21 to $37)
 within 25 bps of the best ask. A $50 cycle therefore tests the plumbing: that
-the swap, the hedge, the books and the reconciliation agree to the cent. It
-does not test a source of profit.
+the swap, the hedge, the books and both venues' balances agree. The
+reconciliation's tolerances are absolute and sized to one cycle: one raw
+unit for the wallet's tokens, the receipts' gas plus the preflight's gas
+budget for its BNB, one size step of the base on KuCoin, one cent of USDT,
+and a tenth of a cent of KCS. It does not test a source of profit.
 
 ## The tools
 
@@ -57,13 +60,19 @@ does not test a source of profit.
 4. **The fee assumption matches the account.** The decision applies the
    KCS discount (`config.fees.holds_kcs`). If the account holds no KCS,
    POP's class-3 fee is 30 bps, not 24. Set `holds_kcs: false`, or the
-   decision is 6 bps optimistic. A fee KuCoin takes in KCS is priced from
-   the KCS-USDT ticker and reconciled against the account's KCS balance.
-   Whether KuCoin reports the discounted fee in KCS has not been seen on a
-   real fill.
+   decision is 6 bps optimistic. KuCoin's help page says a KCS-paid fee is
+   recorded as the original fee in USDT, a KCS deduction of 80% of it, and
+   a USDT rebate of the original. The reconciliation accepts either that
+   reading or the fill's fee taken as reported, and prints which one
+   matched. The P&L books the fee the fill reports. If that is the
+   undiscounted USDT fee, the books overstate the cost by 20% of the fee,
+   about $0.02 on a $50 cycle. None of this has been seen on a real fill.
 5. **Clean books.** `python -m scripts.live_status --live-dir runs/live`
    exits 0: not halted, no open position, no unresolved transaction, no
-   pending nonce, no open KuCoin order.
+   settled swap without a cycle record, no pending nonce, no open KuCoin
+   order. `live_once` checks the audit log itself and refuses to start
+   while it shows an unresolved exposure, an unresolved transaction or a
+   settled swap no cycle accounts for.
 
 ## The commands, in order
 
@@ -106,8 +115,17 @@ full output of each one.
      stale, the cycle is refused, and the command has to be run again.
    - Unarmed, it builds, estimates and signs the approval and the swap, and
      builds the hedge order. It prints all three and sends none of them.
+   - Before the cycle runs it writes a `cycle_start` record to the audit log
+     with both venues' balances, the market and the swap's deadline.
+     `live_status` prints them, so they are on disk even if the process
+     dies mid-cycle.
    - It reconciles both venues and appends one line to
      `runs/live/live_once.jsonl`.
+   - It holds `runs/live/live.lock` for its whole run. A second `live_once`
+     on the same directory is refused. The one-open-position cap only holds
+     for one process at a time. A lock left by a process that died is
+     reported, never removed by the tool. Check both venues with
+     `live_status`, then delete it by hand.
    - With `--rehearse-direction buy_dex_sell_cex` (or `buy_cex_sell_dex`),
      a cycle the decision refused is still carried through, dry, so the
      whole path can be inspected on a quiet market. That option refuses to
@@ -130,7 +148,7 @@ changing one means editing the code.
 
 | limit | value |
 |---|---|
-| per trade | $50; a hedge may run 5% over, since it is sized on the delivery at the limit price |
+| per trade | $50; a hedge may run 5% over, since it is sized on the delivery at the limit price. Before the swap the rails clear the hedge at the quote plus 1%, and the hedge is never sent larger than what they cleared: a delivery above that leaves a recorded residual |
 | per day, swaps | $500 of notional |
 | per day, the exchange | $500 of hedge notional, with the same 5% tolerance |
 | open positions | 1 |
@@ -160,8 +178,14 @@ as unresolved, together with its nonce state.
    hedge was meant to close.
 2. Look the hash up on BscScan, or read `live_status` again, which asks
    for the receipt.
-   - **Mined and succeeded**: the tokens moved. Hedge the delivered amount
-     by hand, with the IOC order `live_status` prints. Then reconcile.
+   - **Mined and succeeded**: the tokens moved and nothing hedged them.
+     `live_status` reads the amount the swap moved from the receipt's
+     Transfer events. It prints `the swap is MINED and succeeded: it moved
+     N POP`, followed by the IOC order for exactly that amount at the
+     current book less the margin. Place that order by hand, then
+     reconcile. If the wallet's token address is not known to
+     `live_status` (no `--token` and no cycle record), it prints only the
+     receipt step. Take the amount from the receipt on BscScan.
    - **Mined and reverted**: only gas was spent. Nothing needs flattening.
    - **Not mined, nonce held in the mempool**: the swap carries a 120 s
      deadline. Mined after that, it reverts and costs only gas. To free the
@@ -169,8 +193,19 @@ as unresolved, together with its nonce state.
      plan): a zero-value transfer to the wallet itself at the same nonce,
      with both prices raised 12.5% (`EvmTrader.cancel`). There is no CLI for
      sending it, and sending it requires arming.
-   - **Not mined, nonce free** (at or above the pending nonce): no node holds
-     the transaction. Nothing happened. Confirm the wallet balance.
+   - **Not mined, nonce free** (at or above the pending nonce): the endpoint
+     asked holds nothing at that nonce. That is not proof that nothing
+     happened. A swap declared unknown seconds after it was sent (a Ctrl-C
+     in the receipt wait, a lost answer) may not have reached that endpoint
+     yet, and it can be mined until its deadline. The intent record
+     carries the deadline, and `live_status` reads it:
+     - before the deadline plus 60 s, it prints `WAIT n s and read again`.
+       Do that.
+     - after it, it prints `the nonce is free`. Mined now, the swap would
+       revert, so nothing can have swapped. Confirm the wallet balance.
+     - with no deadline recorded (an approval, or a record from before this
+       field existed), it concludes nothing. Take the nonce with a cancel
+       before treating the transaction as never sent.
 3. A hedge that **may or may not exist** (`hedge_unknown`): find it by its
    clientOid among the market's done orders
    (`GET /api/v1/orders?status=done&symbol=POP-USDT`, printed by
@@ -180,7 +215,35 @@ as unresolved, together with its nonce state.
    too. An IOC hedge settles at once, so that answer proves nothing. Never
    place the hedge again because a lookup did not find it. The cycle itself
    never resends one: a second placement is how one hedge becomes two, or
-   three.
+   three. KuCoin answers other than a clear refusal (`500000` in an HTTP
+   200, `230005` "system busy", `102426` "duplicate clientOid", any code
+   not on the trader's refusal list, or an accepted order without an id)
+   also end in this state, never in "not placed".
+4. **The hedge is in neither list.** Settle it from the balances. The
+   `cycle_start` record holds KuCoin's base and quote balances from before
+   the cycle, and `live_status` prints them under "balances before the
+   latest cycle". Read the account now (`live_status` with the key set).
+   - A sale hedge that filled lowered the base by its size and raised the
+     quote by its funds less the fee.
+   - A buy hedge moved them the other way.
+   - Unmoved balances mean it did not fill.
+   - A partial move is a partial fill. Flatten the rest as below.
+
+### A settled swap no cycle accounts for
+
+`live_status` lists `settled swaps no cycle record accounts for`: the audit
+log shows the swap `mined` and succeeded, and nothing after it. The process
+was killed between the swap and the cycle's own record. An interruption
+the process can catch (Ctrl-C, a cancelled task) is recorded as an
+exposure and halts, including one while the delivery is being measured.
+Treat it as an open, unhedged position:
+
+1. Read the wallet and the KuCoin balances and orders.
+2. Compare them with the balances before the cycle.
+3. Hedge what the swap moved, by hand.
+4. Resolve it by its hash.
+
+`live_once` refuses to start until then.
 
 ### Partial fill: the hedge filled in part, or not at all
 
@@ -230,9 +293,12 @@ because the gas price was undercut.
 
 ### Reconciliation mismatch after a cycle
 
-`live_once` prints `reconcile:` with the difference and halts, if anything
-was sent. Either the books or a venue is wrong. Find out which from the
-venues' own histories before anything else is sent.
+`live_once` prints `reconcile:` with each difference, how far off it is and
+what was allowed, and halts if anything was sent. Either the books or a
+venue is wrong. Find out which from the venues' own histories before
+anything else is sent. A balance that could not be read after the cycle is
+a difference too. An agreement prints which reading matched: `as
+reported`, or `the fee paid in KCS at the discount`.
 
 ### Clearing a halt
 
@@ -252,8 +318,10 @@ done. Then:
    reporting the exposure and reprints its unwind order, which would be a
    second flattening of a position already closed. The command refuses a
    reference that names nothing open and a note that is empty. Resolve each
-   unresolved transaction the same way, by its hash, once its receipt is
-   known and booked.
+   unresolved transaction and each settled swap no cycle accounts for the
+   same way, by its hash, once its receipt is known and booked. `live_once`
+   reads the audit log and refuses to start while any of them is open,
+   whatever `KILL` and `exposure.json` say.
 4. Delete `runs/live/KILL`.
 5. Run `live_status` again: it must end `NOTHING OPEN.`
 
@@ -279,21 +347,26 @@ confined to `scripts/live_once.py`:
   `CycleRunner` refuses two sets of books, and refuses a swap armed without
   its hedge or a hedge armed without its swap. An armed `EvmTrader` already
   refuses to be built on a state-overridden RPC.
-- **One cycle per invocation.** No loop, and no retry of a refused
-  decision.
+- **One cycle per invocation, one process per live directory.** No loop,
+  and no retry of a refused decision. The directory's lock refuses a
+  second `live_once` on the same books.
 - **The tripwire moves deliberately.** `tests/test_live_scripts.py`
-  asserts that every trader in the live scripts is built with the literal
-  `armed=False`, that every call naming `armed` passes that literal, that
-  no script assigns arming, the rails or the RPC after construction or
-  reaches for `setattr` or `__dict__`, and that no option mentions arming.
-  Both traders and the rails also refuse those assignments at runtime. The
-  authorising session
-  changes that test in the same commit as the flag, and the commit message
-  cites the authorisation.
-- **The first armed run is one $50 cycle.** Reconcile both venues to the
-  cent with `live_status` and write the result down before any second
-  cycle. Loops, larger sizes and other routes each need their own
-  authorisation.
+  asserts:
+  - every trader in the live scripts is built with the literal
+    `armed=False`, and every call naming `armed` passes that literal;
+  - no script assigns arming, the rails or the RPC after construction;
+  - no script reaches for `setattr`, `vars`, `__setitem__` or `__dict__`,
+    or assigns into the result of a call;
+  - no option mentions arming.
+
+  Both traders and the rails also refuse those assignments at runtime. All
+  three are slotted, so there is no `__dict__` to write through. The
+  authorising session changes that test in the same commit as the flag,
+  and the commit message cites the authorisation.
+- **The first armed run is one $50 cycle.** Reconcile both venues within
+  the tolerances above, with `live_once`'s own check and `live_status`,
+  and write the result down before any second cycle. Loops, larger sizes
+  and other routes each need their own authorisation.
 
 Before a first armed run, three items from the 2026-09-24 reviews are
 still open:

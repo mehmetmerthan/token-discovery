@@ -106,9 +106,11 @@ class TestTheAuditLog:
 
     @pytest.mark.parametrize("nonce, words", [
         (40, "can never be mined"), (41, "held in the mempool"), (42, "held in the mempool"),
-        (43, "the nonce is free"), (None, "not recorded"),
+        (43, "proves nothing"), (None, "not recorded"),
     ])
     def test_an_unmined_transactions_nonce_says_what_can_still_happen_to_it(self, nonce, words):
+        """With no deadline recorded, a nonce the endpoint does not hold is
+        no proof the transaction will never arrive (the review's finding)."""
         assert words in nonce_state(nonce, 41, 43)
 
 
