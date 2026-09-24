@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 from ..config import Config
 from ..core.costs import CostLedger
-from ..core.models import Route, Strategy
+from ..core.models import Direction, Route, Strategy
 from ..core.profit import monthly_equivalent, return_on_investment
 from ..sim.bot import RouteBot, TradeRecord
 
@@ -46,7 +46,7 @@ PERSISTENT_GAP_RATE = 0.97
 # uncapturable", which frequency on its own cannot do.
 PERSISTENT_GAP_MULTIPLE = 3.0
 from ..sim.engine import SimulationResult
-from ..sim.quoting import breakeven_spread_bps
+from ..sim.quoting import breakeven_spread_bps, cex_depth_caps_usd
 
 
 @dataclass
@@ -58,6 +58,13 @@ class RouteSummary:
     winning_trades: int = 0
     losing_trades: int = 0
     profit_usd: float = 0.0
+    """Net: the trades' profit less the transfers paid to keep trading."""
+    gross_profit_usd: float = 0.0
+    """The trades' profit alone, before inventory transfers.
+
+    runs/real1 printed this as its net profit: $69.68, of which $39.76 went
+    on withdrawal fees and deposit gas, leaving $29.92.
+    """
     notional_usd: float = 0.0
     realised_spread_bps: float = 0.0
     breakeven_bps: float = 0.0
@@ -66,6 +73,11 @@ class RouteSummary:
     edge_max_bps: float = 0.0
     opportunity_rate: float = 0.0
     capacity_usd: float = 0.0
+    cex_depth_bid_usd: float | None = None
+    """Exchange depth our bid would walk (the asks), within the slippage
+    budget of their touch; ``None`` when no book was ever seen."""
+    cex_depth_ask_usd: float | None = None
+    """The same for our ask, which walks the bids."""
     max_notional_usd: float | None = None
     """Measured depth ceiling: the largest size the router was seen to honour.
 
@@ -77,6 +89,8 @@ class RouteSummary:
     quotes_placed: int = 0
     requotes: int = 0
     aborted_cycles: int = 0
+    declined_below_floor: int = 0
+    sent_below_floor: int = 0
     rotations: int = 0
     rejected_reference_mismatch: int = 0
     rejected_implausible_edge: int = 0
@@ -105,12 +119,32 @@ class RouteSummary:
     declined_book_consumed: int = 0
     book_trim_usd: float = 0.0
     impacted_trades: int = 0
+    impacted_cycles: int = 0
+    own_impact_reconciled: int = 0
+    own_impact_expired: int = 0
+    book_market: str = ""
+    """The exchange market whose book memory the ``book_levels_*`` counts
+    are read from. The engine shares one memory per market, so these are
+    the market's counts, not the route's: two routes on one market report
+    the same figures, and totals must count each market once."""
     book_levels_gone: int = 0
     book_levels_refilled: int = 0
     book_levels_expired_unchanged: int = 0
+    book_levels_relocated: int = 0
+    book_level_moves: int = 0
+    """Times the relocated levels were found again, every move counted:
+    one order followed along a re-quoted grid is one level and many moves."""
     conditional_drift_draws: int = 0
-    symmetric_drift_draws: int = 0
+    pooled_drift_draws: int = 0
+    """Draws from every route's follow-ups, for want of the route's own."""
+    adverse_drift_draws: int = 0
+    """Unconditional moves charged whole against the trade, for want of any
+    follow-ups at all. The coin flip these replaced is gone."""
     conditional_drift_samples: int = 0
+    gas_source: str = "table"
+    """Where the route's gas figure came from: ``chain`` (read from
+    ``eth_gasPrice`` during the run), ``table`` (``CHAIN_GAS_USD``, because
+    the read failed or was off) or ``config`` (``fees.gas_overrides``)."""
     followup_observations: int = 0
     typical_closing_bps: float = 0.0
     rotations_refused: int = 0
@@ -202,6 +236,8 @@ class RouteSummary:
             "losing_trades": self.losing_trades,
             "win_rate": round(self.win_rate, 4),
             "profit_usd": round(self.profit_usd, 4),
+            "gross_profit_usd": round(self.gross_profit_usd, 4),
+            "net_profit_usd": round(self.profit_usd, 4),
             "notional_usd": round(self.notional_usd, 2),
             "avg_realised_spread_bps": round(self.realised_spread_bps, 2),
             "breakeven_bps": round(self.breakeven_bps, 2),
@@ -211,6 +247,8 @@ class RouteSummary:
             "headroom_bps": round(self.headroom_bps, 2),
             "opportunity_rate": round(self.opportunity_rate, 4),
             "capacity_usd": round(self.capacity_usd, 2),
+            "cex_depth_bid_usd": _rounded(self.cex_depth_bid_usd),
+            "cex_depth_ask_usd": _rounded(self.cex_depth_ask_usd),
             "max_notional_usd": (
                 None if self.max_notional_usd is None
                 else round(self.max_notional_usd, 2)
@@ -219,6 +257,8 @@ class RouteSummary:
             "quotes_placed": self.quotes_placed,
             "requotes": self.requotes,
             "aborted_cycles": self.aborted_cycles,
+            "declined_below_floor": self.declined_below_floor,
+            "sent_below_floor": self.sent_below_floor,
             "rotations": self.rotations,
             "rejected_reference_mismatch": self.rejected_reference_mismatch,
             "rejected_implausible_edge": self.rejected_implausible_edge,
@@ -248,12 +288,20 @@ class RouteSummary:
             "declined_book_consumed": self.declined_book_consumed,
             "book_trim_usd": round(self.book_trim_usd, 2),
             "impacted_trades": self.impacted_trades,
+            "impacted_cycles": self.impacted_cycles,
+            "own_impact_reconciled": self.own_impact_reconciled,
+            "own_impact_expired": self.own_impact_expired,
+            "book_market": self.book_market,
             "book_levels_gone": self.book_levels_gone,
             "book_levels_refilled": self.book_levels_refilled,
             "book_levels_expired_unchanged": self.book_levels_expired_unchanged,
+            "book_levels_relocated": self.book_levels_relocated,
+            "book_level_moves": self.book_level_moves,
             "conditional_drift_draws": self.conditional_drift_draws,
-            "symmetric_drift_draws": self.symmetric_drift_draws,
+            "pooled_drift_draws": self.pooled_drift_draws,
+            "adverse_drift_draws": self.adverse_drift_draws,
             "conditional_drift_samples": self.conditional_drift_samples,
+            "gas_source": self.gas_source,
             "followup_observations": self.followup_observations,
             "typical_closing_bps": round(self.typical_closing_bps, 3),
             "rotations_refused": self.rotations_refused,
@@ -292,7 +340,12 @@ class TokenSummary:
 
     @property
     def profit_usd(self) -> float:
+        """Net of inventory transfers, like every profit the ranking uses."""
         return sum(route.profit_usd for route in self.routes)
+
+    @property
+    def gross_profit_usd(self) -> float:
+        return sum(route.gross_profit_usd for route in self.routes)
 
     @property
     def volume_usd(self) -> float:
@@ -327,8 +380,17 @@ class TokenSummary:
         return sum(route.conditional_drift_draws for route in self.routes)
 
     @property
-    def symmetric_drift_draws(self) -> int:
-        return sum(route.symmetric_drift_draws for route in self.routes)
+    def pooled_drift_draws(self) -> int:
+        return sum(route.pooled_drift_draws for route in self.routes)
+
+    @property
+    def conditional_drift_samples(self) -> int:
+        """Open-gap follow-ups the token's routes collected of their own."""
+        return sum(route.conditional_drift_samples for route in self.routes)
+
+    @property
+    def adverse_drift_draws(self) -> int:
+        return sum(route.adverse_drift_draws for route in self.routes)
 
     @property
     def win_rate(self) -> float:
@@ -424,7 +486,12 @@ class TokenSummary:
         )
 
     @property
+    def capital_per_route_usd(self) -> float:
+        return self.capital_usd / max(1, len(self.routes))
+
+    @property
     def roi(self) -> float:
+        """Net profit over the capital all of this token's routes hold."""
         return return_on_investment(self.profit_usd, self.capital_usd)
 
     @property
@@ -512,7 +579,9 @@ class TokenSummary:
         # $4.01. A ranking is a list of things to go and trade, so the
         # number in it has to be one the venues could actually supply.
         structural = max(0.0, self.sustainable_usd_per_hour)
-        capacity_weight = min(1.0, self.capacity_usd / max(1.0, self.capital_usd))
+        capacity_weight = min(
+            1.0, self.capacity_usd / max(1.0, self.capital_per_route_usd)
+        )
         return (2.0 * realised + structural) * (0.5 + 0.5 * capacity_weight)
 
     def as_dict(self) -> dict:
@@ -529,7 +598,11 @@ class TokenSummary:
             "losing_trades": self.losing_trades,
             "win_rate": round(self.win_rate, 4),
             "profit_usd": round(self.profit_usd, 4),
+            "gross_profit_usd": round(self.gross_profit_usd, 4),
+            "travel_cost_usd": round(self.travel_cost_usd, 4),
+            "net_profit_usd": round(self.profit_usd, 4),
             "volume_usd": round(self.volume_usd, 2),
+            "capital_usd": round(self.capital_usd, 2),
             "roi": round(self.roi, 6),
             "monthly_roi": round(self.monthly_roi, 6),
             "realised_usd_per_hour": round(self.realised_usd_per_hour, 4),
@@ -556,10 +629,60 @@ class RunSummary:
     tick_count: int
     discovery: dict = field(default_factory=dict)
     confirmation: dict = field(default_factory=dict)
+    book_markets: dict[str, dict[str, int]] = field(default_factory=dict)
+    """Per exchange market, what the levels our fills took did next:
+    ``gone``, ``refilled``, ``held`` unchanged, ``relocated`` (each a
+    count of levels we took), and ``moves`` (every time a relocated level
+    was found again). Read once
+    per market from the memories the routes share, token and bridge books
+    alike, because the per-route figures repeat the market's."""
+
+    def book_level_totals(self) -> dict[str, int]:
+        """The run's book-memory counts, each market counted once.
+
+        Summed over routes, a market shared by a triangular and a two-point
+        route was counted twice. Summaries built without ``book_markets``
+        (a report rebuilt from a saved run) fall back to the routes, one
+        figure per ``book_market``.
+        """
+        keys = ("gone", "refilled", "held", "relocated", "moves")
+        totals = dict.fromkeys(keys, 0)
+        if self.book_markets:
+            for counts in self.book_markets.values():
+                for key in keys:
+                    totals[key] += counts.get(key, 0)
+            return totals
+        per_market: dict[str, tuple[int, ...]] = {}
+        for token in self.tokens:
+            for index, route in enumerate(token.routes):
+                market = route.book_market or f"{token.token}#{index}"
+                counts = (
+                    route.book_levels_gone,
+                    route.book_levels_refilled,
+                    route.book_levels_expired_unchanged,
+                    route.book_levels_relocated,
+                    route.book_level_moves,
+                )
+                per_market[market] = tuple(
+                    map(max, per_market.get(market, counts), counts)
+                )
+        for counts in per_market.values():
+            for key, value in zip(keys, counts):
+                totals[key] += value
+        return totals
 
     @property
     def total_profit_usd(self) -> float:
+        """Net: trade profit less the inventory transfers that enabled it."""
         return sum(token.profit_usd for token in self.tokens)
+
+    @property
+    def total_gross_profit_usd(self) -> float:
+        return sum(token.gross_profit_usd for token in self.tokens)
+
+    @property
+    def total_travel_cost_usd(self) -> float:
+        return sum(token.travel_cost_usd for token in self.tokens)
 
     @property
     def total_trades(self) -> int:
@@ -586,11 +709,16 @@ class RunSummary:
             "ticks": self.tick_count,
             "capital_usd": self.config.capital.total_usd,
             "total_profit_usd": round(self.total_profit_usd, 4),
+            "gross_profit_usd": round(self.total_gross_profit_usd, 4),
+            "travel_cost_usd": round(self.total_travel_cost_usd, 4),
+            "net_profit_usd": round(self.total_profit_usd, 4),
             "total_trades": self.total_trades,
             "tokens_analysed": len(self.tokens),
             "tokens_viable": len(self.viable_tokens),
             "discovery": self.discovery,
             "chain_confirmation": self.confirmation,
+            "book_levels": self.book_level_totals(),
+            "book_markets": self.book_markets,
             "config": self.config.as_dict(),
             "tokens": [token.as_dict() for token in self.ranked()],
         }
@@ -610,11 +738,16 @@ def summarise(
             TokenSummary(
                 token=bot.route.token_symbol,
                 duration_hours=duration_hours,
-                capital_usd=config.capital.total_usd,
                 config=config,
             ),
         )
         token.routes.append(summary)
+    # Each route holds its own capital, so a token traded on three routes
+    # earned its profit on three routes' worth: ROI on one route's capital
+    # overstated it by the route count (TWT, FLOKI, MARSCOIN, TOKEN and UNI
+    # each had two or three routes in runs/real1).
+    for token in by_token.values():
+        token.capital_usd = config.capital.total_usd * len(token.routes)
 
     return RunSummary(
         tokens=list(by_token.values()),
@@ -622,7 +755,38 @@ def summarise(
         duration_seconds=result.duration_seconds,
         tick_count=len(result.ticks),
         discovery=discovery or {},
+        book_markets=_book_markets(result.bots.values()),
     )
+
+
+def _book_markets(bots) -> dict[str, dict[str, int]]:
+    """Each book memory's counts once, by market.
+
+    The engine hands every route on a market the same memory, so reading
+    it through each route would count it once per route. A bot built on
+    its own holds a private memory; two of those on one market are two
+    memories, and both are added.
+    """
+    seen: set[int] = set()
+    markets: dict[str, dict[str, int]] = {}
+    for bot in bots:
+        for symbol, memory in (getattr(bot, "book_memories", None) or {}).items():
+            if id(memory) in seen:
+                continue
+            seen.add(id(memory))
+            counts = markets.setdefault(
+                symbol, {"gone": 0, "refilled": 0, "held": 0, "relocated": 0, "moves": 0}
+            )
+            counts["gone"] += memory.gone
+            counts["refilled"] += memory.refilled
+            counts["held"] += memory.held_unchanged
+            counts["relocated"] += memory.relocated
+            counts["moves"] += getattr(memory, "relocation_hops", 0)
+    return {
+        symbol: counts
+        for symbol, counts in sorted(markets.items())
+        if any(counts.values())
+    }
 
 
 def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
@@ -633,6 +797,8 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.quotes_placed = bot.stats.quotes_placed
     summary.requotes = bot.stats.requotes
     summary.aborted_cycles = bot.stats.aborted_cycles
+    summary.declined_below_floor = bot.stats.declined_below_floor
+    summary.sent_below_floor = getattr(bot.stats, "sent_below_floor", 0)
     summary.rotations = bot.stats.rotations
     summary.rejected_reference_mismatch = bot.stats.rejected_reference_mismatch
     summary.rejected_implausible_edge = bot.stats.rejected_implausible_edge
@@ -661,12 +827,20 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.declined_book_consumed = bot.stats.declined_book_consumed
     summary.book_trim_usd = bot.stats.book_trim_usd
     summary.impacted_trades = bot.stats.impacted_trades
+    summary.impacted_cycles = bot.stats.impacted_cycles
+    summary.own_impact_reconciled = bot.stats.own_impact_reconciled
+    summary.own_impact_expired = bot.stats.own_impact_expired
+    summary.book_market = route.cex_symbol
     summary.book_levels_gone = bot.book_memory.gone
     summary.book_levels_refilled = bot.book_memory.refilled
     summary.book_levels_expired_unchanged = bot.book_memory.held_unchanged
+    summary.book_levels_relocated = bot.book_memory.relocated
+    summary.book_level_moves = bot.book_memory.relocation_hops
     summary.conditional_drift_draws = bot.drift.conditional_draws
-    summary.symmetric_drift_draws = bot.drift.symmetric_draws
+    summary.pooled_drift_draws = bot.drift.pooled_draws
+    summary.adverse_drift_draws = bot.drift.adverse_draws
     summary.conditional_drift_samples = bot.drift.conditional_count
+    summary.gas_source = bot.gas_source
     summary.followup_observations = bot.stats.followup_observations
     summary.typical_closing_bps = bot.drift.typical_closing_bps()
     summary.rotations_refused = bot.stats.rotations_refused
@@ -683,6 +857,10 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
         bot, config, _reference_notional(bot, nominal)
     )
     summary.capacity_usd = _route_capacity(bot, config, nominal)
+    if bot.last_book is not None:
+        summary.cex_depth_bid_usd, summary.cex_depth_ask_usd = cex_depth_caps_usd(
+            bot.last_book, config.strategy.max_cex_slippage
+        )
     summary.max_notional_usd = bot.route.max_notional_usd
 
     # Implausible readings are excluded here exactly as they are excluded
@@ -699,6 +877,10 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
         ) / len(edges)
 
     _fold_trades(summary, bot.trades)
+    # Withdrawal fees and deposit gas are paid out of the route's profit
+    # (the bot's own realised figure already carries them); a report that
+    # summed the trades alone called $69.68 net where $29.92 was.
+    summary.profit_usd = summary.gross_profit_usd - summary.travel_cost_usd
     return summary
 
 
@@ -706,7 +888,7 @@ def _fold_trades(summary: RouteSummary, trades: list[TradeRecord]) -> None:
     if not trades:
         return
     summary.trades = len(trades)
-    summary.profit_usd = sum(trade.profit_usd for trade in trades)
+    summary.gross_profit_usd = sum(trade.profit_usd for trade in trades)
     summary.notional_usd = sum(trade.notional_usd for trade in trades)
     summary.flat_fee_profit_usd = sum(
         trade.counterfactual.get("flat_fee_profit_usd", trade.profit_usd)
@@ -776,18 +958,59 @@ def _reference_notional(bot: RouteBot, nominal: float) -> float:
 
 
 def _route_capacity(bot: RouteBot, config: Config, notional: float) -> float:
-    """Largest trade the venues absorb inside the slippage budget."""
-    from ..sim.quoting import cex_depth_cap_usd, dex_depth_cap_usd
+    """Largest trade the venues absorb inside the slippage budget.
+
+    The exchange term is the depth of the side this route's cycles walk,
+    measured from that side's touch: the asks where it buys at the
+    exchange, the bids where it sells. Depth from the mid, on the thinner
+    side, read $0 on every book wider than twice the budget, so POP showed
+    CAP$ 0 in runs/real1 on a book the analyser traded 29 times.
+    """
+    from ..sim.quoting import dex_depth_cap_usd
 
     pool = bot.route.pool.to_pool()
     price = bot.route.pool.price_usd or 1.0
     dex_cap = dex_depth_cap_usd(pool, price, config.strategy.max_dex_slippage)
-    cex_cap = (
-        cex_depth_cap_usd(bot.last_book, config.strategy.max_cex_slippage)
-        if bot.last_book is not None
-        else float("inf")
+    if bot.last_book is None:
+        return min(notional, dex_cap)
+    bid_cap, ask_cap = cex_depth_caps_usd(
+        bot.last_book, config.strategy.max_cex_slippage
     )
+    side = _walked_side(bot)
+    if side == "bid":
+        cex_cap = bid_cap
+    elif side == "ask":
+        cex_cap = ask_cap
+    else:
+        cex_cap = max(bid_cap, ask_cap)
     return min(notional, dex_cap, cex_cap)
+
+
+def _walked_side(bot: RouteBot) -> str | None:
+    """Which side of our quote this route's cycles take.
+
+    The side most of its trades took (``bid`` buys at the exchange, ``ask``
+    sells there; a taker trade records its direction instead), else the
+    direction of the last edge it screened (``screen_direction``, not the
+    drift model's ``gap_direction``, which evaluation resets); ``None`` when
+    neither says, and the deeper side is then the capacity.
+    """
+    buys = {"bid", Direction.BUY_CEX_SELL_DEX.value}
+    sells = {"ask", Direction.BUY_DEX_SELL_CEX.value}
+    bids = sum(1 for trade in bot.trades if trade.side in buys)
+    asks = sum(1 for trade in bot.trades if trade.side in sells)
+    if bids != asks:
+        return "bid" if bids > asks else "ask"
+    direction = getattr(bot, "screen_direction", 0)
+    if direction > 0:
+        return "ask"
+    if direction < 0:
+        return "bid"
+    return None
+
+
+def _rounded(value: float | None) -> float | None:
+    return None if value is None else round(value, 2)
 
 
 def _percentile(values: list[float], fraction: float) -> float:

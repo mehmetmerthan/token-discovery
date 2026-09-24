@@ -590,7 +590,7 @@ class TestRouteBuilding:
         )
         assert routes[0].chain_token is not None
         assert routes[0].is_withdrawable
-        assert routes[0].gas_usd == pytest.approx(0.02)
+        assert routes[0].gas_usd == pytest.approx(0.023)  # measured 2026-09-23
 
 
 class TestDeduplication:

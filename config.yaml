@@ -217,9 +217,19 @@ execution:
   # or two cycles after the previous one, against a book the simulator
   # had never taken anything from.
   model_book_memory: true
-  # How long a level we took from stays reduced while it remains in the
-  # book. The report counts levels gone, refilled and expired unchanged.
+  # A level we took from stays reduced by what we took for as long as it
+  # stands; only growth past the size we saw is new liquidity. This is
+  # when the run starts classifying it: the report counts levels gone,
+  # refilled, held unchanged and moved.
   book_memory_seconds: 120.0
+  # --- book memory: moved orders (2026-09-24 engine audit) ---
+  # A consumed level that leaves the book and reappears at another price
+  # with exactly the size it last showed, within this many seconds, is the
+  # same order moved by its owner: what we took is subtracted there. The
+  # re-scan found one $2-9 POP ask eaten 86 times in half an hour without
+  # this. Zero forgets a level the moment it leaves.
+  book_memory_relocation_seconds: 300.0
+  # --- end book memory: moved orders ---
   # Carry our own swap's price impact into the next cycle's pool, where it
   # makes the next price worse, until real flow has moved past it.
   model_own_impact: true
@@ -240,7 +250,7 @@ rotation:
   # A transfer is paid only out of what the route has already netted: its
   # realised profit after earlier transfers must be at least this many
   # times the transfer's cost. The 24-hour run spent $39.76 on transfers
-  # against $109.44 of gross profit, once $2.50 to enable a $0.11 trade.
+  # against $69.68 of gross profit, once $2.50 to enable a $0.11 trade.
   min_net_earnings_multiple: 2.0
   # Ask the exchange again, this often, whether each asset can still move.
   # COQ's transfers were suspended during the 24-hour run and the route
@@ -252,3 +262,23 @@ rotation:
   deposit_delay_seconds: {}
   default_withdrawal_delay_seconds: 900.0
   default_deposit_delay_seconds: 600.0
+
+# --- added 2026-09-24 with the engine audit's drift/impact/gas fixes -------
+
+# Our own swap stays in the pool the next cycle is priced on until the
+# observed price has moved past it, or until it has decayed away. It is no
+# longer forgotten on a cycle that does not trade. Measured retention of
+# other traders' pool moves on these pools is 51-90% at 300 s (half-lives
+# of about 310-1,970 s); a faster decay flatters the next trade, so the
+# default sits at the slow end. 0 = no decay.
+own_impact:
+  half_life_seconds: 2000.0
+
+# Per-swap gas read from the chain (eth_gasPrice x swap_gas_units x the
+# native token's KuCoin price) at start and every refresh_seconds; the
+# static table in arbsim/core/costs.py is the fallback when a read fails.
+# A chain listed in fees.gas_overrides keeps its configured value.
+gas:
+  read_from_chain: true
+  refresh_seconds: 600.0
+  swap_gas_units: 150000

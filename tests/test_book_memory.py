@@ -58,9 +58,11 @@ class TestThePureMemory:
         memory.effective(without, now=1.0)
         assert memory.gone == 1
         assert memory.remembered("TKN-USDT") == 0
-        # ...and a new order at that price later is new liquidity.
-        again = memory.effective(_book(), now=2.0)
-        assert again.bids[0].size == pytest.approx(125.0)
+        # ...and a new order at that price later is new liquidity. (One of
+        # the size we took from would be that order back; see
+        # test_fix_book_report.TestMovedOrder.)
+        again = memory.effective(_book(top_bid_size=130.0), now=2.0)
+        assert again.bids[0].size == pytest.approx(130.0)
 
     def test_an_unchanged_level_is_held_past_the_window(self):
         """The 24-hour run found 40 such levels and ate them again."""
@@ -75,14 +77,16 @@ class TestThePureMemory:
         assert later.bids[0].size == pytest.approx(25.0)
         assert memory.held_unchanged == 1
 
-    def test_a_level_that_grew_after_the_window_is_new_liquidity(self):
+    def test_only_the_growth_of_a_level_after_the_window_is_new_liquidity(self):
+        """This asserted 500 until the 2026-09-24 audit: the growth after
+        the window freed the 100 we had taken as well."""
         memory = BookMemory(ttl_seconds=10.0)
         book = _book()
         memory.record("TKN-USDT", "bids", book.sell_base(100.0), now=0.0, book=book)
         effective = memory.effective(_book(top_bid_size=500.0), now=11.0)
-        assert effective.bids[0].size == pytest.approx(500.0)
+        assert effective.bids[0].size == pytest.approx(400.0)
         assert memory.refilled == 1
-        assert memory.remembered("TKN-USDT") == 0
+        assert memory.remembered("TKN-USDT") == 1
 
     def test_a_level_that_shrank_is_still_the_order_we_took_from(self):
         memory = BookMemory(ttl_seconds=10.0)
@@ -110,6 +114,16 @@ class TestThePureMemory:
         memory.record("TKN-USDT", "bids", book.sell_base(10.0), now=0.0, book=book)
         assert memory.unchanged_since_fill(_book(sequence=5))
         assert not memory.unchanged_since_fill(_book(sequence=6))
+
+    def test_the_refusal_is_the_filling_routes_alone(self):
+        """Another route on the market prices the same snapshot reduced."""
+        memory = BookMemory()
+        book = _book(sequence=5)
+        memory.record("TKN-USDT", "bids", book.sell_base(10.0), now=0.0, book=book, owner="A")
+        assert memory.unchanged_since_fill(_book(sequence=5), "A")
+        assert not memory.unchanged_since_fill(_book(sequence=5), "B")
+        reduced = memory.effective(_book(sequence=5), now=0.0)
+        assert reduced.bids[0].size == pytest.approx(115.0)
 
     def test_other_symbols_are_untouched(self):
         memory = BookMemory()
@@ -167,10 +181,12 @@ class TestTheAuditReplay:
         assert bot.stats.book_trim_usd == pytest.approx(2.059 * 125.0, rel=0.02)
 
     def test_new_liquidity_at_a_new_price_trades(self):
+        # A different size: an order of exactly the size we took, at a new
+        # price, is the same order moved (tests/test_fix_book_report.py).
         bot = _bot()
         replaced = OrderBook(
             "TKN-USDT",
-            bids=(Level(2.06, 125.0), Level(1.90, 100_000.0)),
+            bids=(Level(2.06, 130.0), Level(1.90, 100_000.0)),
             asks=_book().asks,
             timestamp_ms=2,
             sequence=0,

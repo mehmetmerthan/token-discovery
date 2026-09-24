@@ -143,7 +143,7 @@ def compute_quote_sizes(
     inventory: Inventory,
     config: Config,
     dex_depth_cap_usd: float,
-    cex_depth_cap_usd: float,
+    cex_depth_cap_usd: float | tuple[float, float],
 ) -> QuoteSizes:
     """Eq. (22)-(25): size each quote against every balance it consumes.
 
@@ -158,22 +158,32 @@ def compute_quote_sizes(
     Two caps are applied beyond inventory: ``max_trade_usd`` from the config
     and the depth caps derived from the venues, which hold slippage inside
     the configured budget on both sides.
+
+    ``cex_depth_cap_usd`` is either one figure for both sides or the pair
+    ``(bid_cap, ask_cap)`` from :func:`arbsim.sim.quoting.cex_depth_caps_usd`.
+    Our bid walks the exchange's asks and our ask walks its bids, so a
+    one-directional trade is capped only by the side it walks: one figure
+    for both let a thin bid side cap a buy that never touches it.
     """
     max_trade = config.capital.resolved_max_trade_usd()
+    if isinstance(cex_depth_cap_usd, tuple):
+        cex_bid_cap, cex_ask_cap = cex_depth_cap_usd
+    else:
+        cex_bid_cap = cex_ask_cap = cex_depth_cap_usd
 
     bid_terms = [
         ("cex_settlement", inventory.cex_settlement_usd),
         ("dex_token", inventory.dex_token_usd),
         ("max_trade", max_trade),
         ("dex_depth", dex_depth_cap_usd),
-        ("cex_depth", cex_depth_cap_usd),
+        ("cex_depth", cex_bid_cap),
     ]
     ask_terms = [
         ("cex_token", inventory.cex_token_usd),
         ("dex_quote", inventory.dex_quote_usd),
         ("max_trade", max_trade),
         ("dex_depth", dex_depth_cap_usd),
-        ("cex_depth", cex_depth_cap_usd),
+        ("cex_depth", cex_ask_cap),
     ]
     if route.strategy is Strategy.TRIANGULAR:
         bid_terms.append(("cex_bridge", inventory.cex_bridge_usd))

@@ -40,13 +40,16 @@ minimums and fees taken from profit (`4697de5`); per-trade counterfactuals
 and a "REALISM ADJUSTMENTS" report section (`aa70dd2`).
 
 **`runs/real1` (24 h, 6 s, 2026-09-21 18:00 to 09-22 18:00 UTC) is the
-first full run on the audited build: $69.68 on 174 trades, 14 tokens, all
-at 99–100% win.** It is not a result: reading it against outside sources
+first full run on the audited build: $69.68 gross on 174 trades, 14
+tokens, all at 99–100% win; $39.76 of transfers leave $29.92 net.** (The
+report printed the $69.68 as "net profit"; the transfers were never taken
+out of it, so the $109.44 "gross" quoted earlier never existed.) It is not
+a result: reading it against outside sources
 found four more holes, all fixed since (`docs/run-real1-2026-09-22.md`):
 KuCoin suspended COQ transfers during the run and the engine never
 re-checked; the drift model was conditioned on the 10 bps screening gap
 instead of the trade condition, so it charged almost nothing; transfers ate
-36% of gross ($2.50 to enable a $0.11 MOG trade); and unchanged book levels
+57% of gross ($2.50 to enable a $0.11 MOG trade); and unchanged book levels
 were forgotten after two minutes and eaten again. The numbers in
 `runs/full24` and `runs/long1` are pre-audit and wrong; keep all of them
 as evidence, quote none of them as results.
@@ -202,7 +205,8 @@ suspended). A second identical recording on another day confirms a pass;
 it is not needed to confirm a fail.
 
 **The ceiling, known now:** even if every real1 trade had been real, the
-day's gross was $109.44 across fourteen routes, and trade sizes were set
+day's gross was $69.68 across fourteen routes ($29.92 after $39.76 of
+transfers), and trade sizes were set
 by KuCoin's thin books ($43 median on POP), not by capital. More capital
 does not raise it; faster execution than 6-second REST polling would be a
 different system.

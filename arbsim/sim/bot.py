@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 import time
 import zlib
+from collections import deque
 from dataclasses import dataclass, field
 
 from ..config import Config
@@ -49,7 +50,7 @@ from .quoting import (
     Quote,
     breakeven_spread_bps,
     build_quote,
-    cex_depth_cap_usd,
+    cex_depth_caps_usd,
     choose_spread_bps,
     deviation_bps,
     dex_depth_cap_usd,
@@ -58,6 +59,36 @@ from .quoting import (
 )
 
 logger = logging.getLogger(__name__)
+
+OUTCOME_TOLERANCE_BPS = 0.01
+"""Float slack when a trade's implied gap is compared with the widest one
+seen, and nothing more.
+
+A trade taken exactly at its route's widest gap implies that gap to within
+about 1e-4 bps once both are on one basis (a buy on the exchange 250 bps
+under the pool: 256.41032 implied against 256.41026).  The 5 bps first
+used here was never measured and every case cited for it passed on the
+basis conversion alone (POP: 262.8 implied against 262.94)."""
+
+IMPACT_FORGET_HALF_LIVES = 10.0
+"""A pending swap is dropped once it has decayed this many half-lives
+(0.1% of its size left); before that it is only scaled down."""
+
+
+def _screen_gap_in_trade_basis(gap_bps: float, direction: Direction | None) -> float:
+    """A screened gap restated on the basis a trade of ``direction`` implies.
+
+    The screen divides every gap by the pool price; a buy-on-exchange cycle
+    spends its notional at the exchange ask, so its implied gap is divided
+    by the ask: ``g' = g / (1 - g)``.  The sell-on-exchange side is already
+    on the pool's basis.
+    """
+    if direction is not Direction.BUY_CEX_SELL_DEX:
+        return gap_bps
+    fraction = gap_bps / 10_000.0
+    if fraction >= 1.0:
+        return float("inf")
+    return fraction / (1.0 - fraction) * 10_000.0
 
 
 @dataclass
@@ -85,6 +116,10 @@ class TradeRecord:
     """What this trade would have booked under the assumptions the audit
     removed, so one run reports what each one was worth. See
     :meth:`RouteBot._counterfactual`."""
+    gas_source: str = "table"
+    """Where the gas this cycle paid came from: ``chain`` (read from
+    ``eth_gasPrice`` this run), ``table`` (``CHAIN_GAS_USD``, the fallback)
+    or ``config`` (``fees.gas_overrides``)."""
 
     def as_dict(self) -> dict:
         return {
@@ -101,6 +136,7 @@ class TradeRecord:
             "dex_drift_bps": round(self.dex_drift_bps, 3),
             "cex_drift_bps": round(self.cex_drift_bps, 3),
             "price_source": self.price_source,
+            "gas_source": self.gas_source,
             "aborted_reason": self.aborted_reason,
             "costs": self.costs,
             "flat_fee_profit_usd": self.counterfactual.get("flat_fee_profit_usd", self.profit_usd),
@@ -148,7 +184,10 @@ class BotStats:
     chain_confirmed_cycles: int = 0
     """Evaluations that ran on a chain-confirmed price rather than the feed."""
     declined_below_floor: int = 0
-    """Profitable cycles too small to be worth booking (``min_profit_usd``)."""
+    """Profitable cycles too small to be worth sending (``min_profit_usd``)."""
+    sent_below_floor: int = 0
+    """Cycles sent at or above the floor that landed below it once the pool
+    moved in flight. Booked whatever they made, losses included."""
     declined_participation: int = 0
     """Cycles skipped because the route had used up its share of the flow."""
     trimmed_to_participation: int = 0
@@ -166,7 +205,7 @@ class BotStats:
     drift_cost_usd: float = 0.0
     """Profit given back to adverse moves in flight."""
     drift_gain_usd: float = 0.0
-    """Profit received from favourable ones; drift is symmetric."""
+    """Profit received from favourable ones (a gap that kept widening)."""
     drift_gain_capped: int = 0
     """Favourable draws cut back to the widest gap the route has shown."""
     drift_gain_capped_usd: float = 0.0
@@ -189,7 +228,19 @@ class BotStats:
     book_trim_usd: float = 0.0
     """Crossing depth not traded because our own earlier fills had taken it."""
     impacted_trades: int = 0
-    """Trades priced against a pool still carrying our own earlier swap."""
+    """Booked trades priced against a pool still carrying our own earlier
+    swap: counted when the trade settles, from its "own impact" leg."""
+    impacted_cycles: int = 0
+    """Cycles priced against such a pool, whether or not they were then
+    sent. Counted apart because a cycle our impact pushed under the floor
+    is the mechanism working, not a trade (POP on the final recording:
+    26 trades, 7 of them impacted, 11 cycles priced so)."""
+    own_impact_reconciled: int = 0
+    """Times our pending swaps were dropped because the observed price had
+    moved past where they would have left it."""
+    own_impact_expired: int = 0
+    """Pending swaps dropped after decaying for ``IMPACT_FORGET_HALF_LIVES``
+    half-lives."""
     followup_observations: int = 0
     """Chain reads taken because the gap was open on the previous cycle."""
     rotations_refused: int = 0
@@ -205,7 +256,18 @@ class BotStats:
 class RouteBot:
     """Runs the Fig. 2 loop for one route against live market snapshots."""
 
-    def __init__(self, route: Route, config: Config) -> None:
+    def __init__(
+        self,
+        route: Route,
+        config: Config,
+        book_memories: dict[str, BookMemory] | None = None,
+        drift_pool: deque | None = None,
+    ) -> None:
+        """``book_memories`` and ``drift_pool`` are shared by the engine
+        across every route: one memory per exchange symbol, so two routes
+        on the same market cannot both eat one resting order, and one pool
+        of conditional drift samples for routes short of their own. A bot
+        built alone gets private ones."""
         self.route = route
         self.config = config
         self.inventory: Inventory = initial_inventory(route, config)
@@ -233,21 +295,71 @@ class RouteBot:
             # than hash(): Python randomises string hashing per process, so
             # a "seeded" model built on it would reproduce nothing.
             seed=config.execution.drift_seed ^ zlib.crc32(route.route_id.encode()),
+            pooled=drift_pool,
+            owner=route.route_id,
         )
         self._participation_budget_usd: float = 0.0
         self._participation_accrued_at: float = 0.0
-        self.book_memory = BookMemory(
-            ttl_seconds=config.execution.book_memory_seconds
+        self._book_memories: dict[str, BookMemory] = (
+            book_memories if book_memories is not None else {}
         )
-        self._pending_swaps: list[tuple[Side, float]] = []
+        self._pending_swaps: list[tuple] = []
+        """``(side, amount, placed_at)`` of our swaps still in the pool."""
         self._impact_anchor: tuple[float, float] | None = None
         """``(spot before, spot after)`` our pending swaps would leave the pool at."""
+        self._impact_anchor_pool: Pool | None = None
+        """The observed pool the anchor was taken from, to re-apply the
+        decayed swaps to when reconciling."""
         self.gap_open: bool = False
-        """Whether the last screen saw a gap wide enough to look at."""
+        """Whether the last chain-confirmed evaluation met the trade condition:
+        the candidate quote was marketable and the repeat guard passed."""
         self.gap_direction: int = 0
         """Which way the pool would move to close it: +1 up, -1 down."""
+        self.screen_direction: int = 0
+        """Which side the last screened edge favoured: +1 when the exchange
+        bid led (a sell at the exchange, walking the bids), -1 when the ask
+        did. Kept apart from ``gap_direction``, which belongs to the drift
+        model and is reset by every evaluation that does not meet the trade
+        condition; the report sizes an untraded route by the side it would
+        walk, and read from ``gap_direction`` that was nearly always zero,
+        so it fell back to the deeper side ($300 where the bids held
+        $20.30)."""
+        self.gas_source: str = (
+            "config"
+            if route.pool.chain_id.lower() in (config.fees.gas_overrides or {})
+            else "table"
+        )
+        """Where ``route.gas_usd`` came from; the engine sets ``chain`` once
+        it has read the chain's gas price."""
         self._low_since: dict[str, float] = {}
         """When each inventory bucket was first seen below its low mark."""
+
+    def memory_for(self, symbol: str) -> BookMemory:
+        """The book memory of one exchange market, shared with every route
+        the engine runs on it."""
+        memory = self._book_memories.get(symbol)
+        if memory is None:
+            memory = BookMemory(
+                ttl_seconds=self.config.execution.book_memory_seconds,
+                relocation_seconds=self.config.execution.book_memory_relocation_seconds,
+            )
+            self._book_memories[symbol] = memory
+        return memory
+
+    @property
+    def book_memories(self) -> dict[str, BookMemory]:
+        """Every market memory this route can see, by symbol: the engine's
+        shared dict, or the bot's own when it was built alone."""
+        return self._book_memories
+
+    @property
+    def book_memory(self) -> BookMemory:
+        """The memory of this route's token market."""
+        return self.memory_for(self.route.cex_symbol)
+
+    @book_memory.setter
+    def book_memory(self, memory: BookMemory) -> None:
+        self._book_memories[self.route.cex_symbol] = memory
 
     # -- data-quality guards ------------------------------------------------
 
@@ -308,7 +420,7 @@ class RouteBot:
             return False
         return True
 
-    def _apply_execution_drift(self, trip) -> None:
+    def _apply_execution_drift(self, trip, direction: Direction | None = None) -> None:
         """Displace the settled cycle by how far the pool moves in flight.
 
         Applied to ``usd_in`` -- the proceeds of the leg that executes on
@@ -317,12 +429,13 @@ class RouteBot:
         why an adverse move can turn a thin win into a loss rather than
         merely a smaller win.
 
-        A route with too little chain history drifts zero and trades as it
-        always did. That is a gap, not a safe default, so it is counted.
+        A route with no chain history at all, and a run with no follow-ups
+        on any route, drifts zero and trades as it always did. That is a
+        gap, not a safe default, so it is counted.
         """
         if not self.config.execution.model_drift:
             return
-        if not self.drift.ready:
+        if not self.drift.can_draw:
             self.stats.undrifted_trades += 1
             return
         displacement_bps = self.drift.draw_bps()
@@ -338,7 +451,7 @@ class RouteBot:
             # one booked 273.6 bps against an observed maximum of 254. The
             # venue could not have paid more than the widest gap seen, so
             # the gain is cut there; an adverse move stays whole.
-            ceiling = self._favourable_drift_ceiling_usd(trip)
+            ceiling = self._favourable_drift_ceiling_usd(trip, direction)
             if adjustment > ceiling:
                 capped_usd = adjustment - ceiling
                 adjustment = ceiling
@@ -365,13 +478,14 @@ class RouteBot:
         else:
             self.stats.drift_gain_usd += adjustment
 
-    def _favourable_drift_ceiling_usd(self, trip) -> float:
+    def _favourable_drift_ceiling_usd(self, trip, direction: Direction | None = None) -> float:
         """The most a favourable move may add before the gap it implies
         exceeds the widest one this route has observed.
 
         The same bound ``_outcome_is_believable`` applies to the decided
-        trade, solved for the drift term: with fewer than
-        ``min_edge_samples`` on record the absolute ceiling is all there is.
+        trade, solved for the drift term, on the same price basis but
+        without its tolerance: with fewer than ``min_edge_samples`` on
+        record the absolute ceiling is all there is.
         """
         strategy = self.config.strategy
         if trip.notional_usd <= 0:
@@ -383,13 +497,16 @@ class RouteBot:
         else:
             widest = min(
                 strategy.max_tradeable_edge_bps,
-                self.spread_samples.maximum * strategy.max_outcome_multiple,
+                _screen_gap_in_trade_basis(
+                    self.spread_samples.maximum * strategy.max_outcome_multiple,
+                    direction,
+                ),
             )
         cost_bps = trip.ledger.total_usd / trip.notional_usd * 10_000.0
         allowed_profit = trip.notional_usd * (widest - cost_bps) / 10_000.0
         return max(0.0, allowed_profit - trip.profit_usd)
 
-    def _outcome_is_believable(self, trip) -> bool:
+    def _outcome_is_believable(self, trip, direction: Direction | None = None) -> bool:
         """Refuse a win implying a gap wider than any this route has shown.
 
         A trade captures a gross gap and pays costs out of it, so the gap it
@@ -412,6 +529,18 @@ class RouteBot:
 
         Costs are taken from the ledger rather than re-modelled, so the
         implied gap is what the cycle actually paid, not what it expected.
+
+        Both sides of the comparison are put on one price basis first. The
+        screen records a buy-on-exchange gap as ``1 - ask/pool``; the trade
+        implies ``pool/ask - 1``, larger by about ``g**2`` for a gap ``g``,
+        so a buy-on-exchange trade at its route's widest gap was refused as
+        implausible while the same gap on the sell side was booked (ask 250
+        bps under the pool: screen 250.0, implied 256.4).  The conversion
+        alone accounts for every case the audit found (POP's 262.8 against
+        a converted 262.94), so only float slack is added on top
+        (``OUTCOME_TOLERANCE_BPS``): the 5 bps used at first widened a guard
+        against unevidenced wins by an unmeasured amount on both sides,
+        including the sell side, which never had a basis gap.
         """
         strategy = self.config.strategy
         realised = trip.realised_spread_bps
@@ -426,7 +555,10 @@ class RouteBot:
 
         cost_bps = trip.ledger.total_usd / trip.notional_usd * 10_000.0
         implied_gross = realised + cost_bps
-        return implied_gross <= observed_max * strategy.max_outcome_multiple
+        ceiling = _screen_gap_in_trade_basis(
+            observed_max * strategy.max_outcome_multiple, direction
+        )
+        return implied_gross <= ceiling + OUTCOME_TOLERANCE_BPS
 
     def _edge_is_plausible(self, edge_bps: float) -> bool:
         """Reject gaps too large to be a real, capturable opportunity."""
@@ -675,9 +807,7 @@ class RouteBot:
         sell_cex_edge = (top_bid / reference - 1.0) * 10_000.0
         buy_cex_edge = (1.0 - top_ask / reference) * 10_000.0
         edge = max(sell_cex_edge, buy_cex_edge)
-        # The CEX bid above the pool closes by the pool rising; the CEX
-        # ask below it, by the pool falling.
-        self.gap_direction = 1 if sell_cex_edge >= buy_cex_edge else -1
+        self.screen_direction = 1 if sell_cex_edge >= buy_cex_edge else -1
         self.stats.best_edge_bps = max(self.stats.best_edge_bps, edge)
         self.spread_samples.add(edge)
 
@@ -685,18 +815,16 @@ class RouteBot:
             return RouteSignal(self.route.route_id, False, "implausible edge")
 
         threshold = self._screening_threshold(pool, reference)
-        # The drift model's conditioning event must be the trade's own
-        # condition, not the screen's. Conditioned on a 10 bps screening
-        # gap, the follow-up sample was mostly noise around zero and every
-        # route reported a typical closing move of 0.00 while the 1-second
-        # measurement showed AKE reversing 135 bps within 2 s of a real
-        # opportunity. A gap counts as open here only when it clears the
-        # taker spread at the nominal size.
-        self.gap_open = edge >= self._taker_spread_bps(pool, reference)
-        if edge < threshold:
-            # The gap has closed. Whatever our earlier swap would have done
-            # to the pool, the market has moved on from it.
-            self._clear_own_impact()
+        # Two things the screen used to decide are no longer decided here,
+        # because it sees the feed, which runs about 30 s behind the chain.
+        # Whether the drift model's gap is open is the trade's own
+        # condition on the chain-confirmed price (see ``evaluate``): a gap
+        # only the chain showed opened no sample, and a gap only the stale
+        # feed showed opened a sample of zero. And a gap that looks closed
+        # on the feed no longer forgets our own swap: if the pool itself
+        # moved to close it, ``_reconcile_own_impact`` sees that on the
+        # chain; if the exchange moved instead, our swap is still in the
+        # pool.
         if edge >= threshold:
             if not self._reference_has_moved(reference):
                 return RouteSignal(self.route.route_id, False, "stale repeat", edge)
@@ -722,32 +850,6 @@ class RouteBot:
 
         self._place(pool, bridge_price_usd, reference, now)
         return RouteSignal(self.route.route_id, False, "quoted", edge)
-
-    def _taker_spread_bps(self, pool: Pool, reference: float) -> float:
-        """The spread a taker cycle at the nominal size needs to clear cost.
-
-        Cheap enough for every route every tick: one slippage evaluation
-        and, on a triangular route, one probe of the last known book.
-        """
-        from ..core.amm import Side, slippage_exact
-
-        notional = self.config.capital.resolved_max_trade_usd()
-        quantity = notional / reference if reference > 0 else 0.0
-        dex_slippage = (
-            slippage_exact(pool, quantity, Side.SELL_BASE) if quantity > 0 else 0.0
-        )
-        cex_slippage = 0.0
-        if (
-            self.route.strategy is Strategy.TRIANGULAR
-            and self.last_book is not None
-            and quantity > 0
-        ):
-            probe = self.last_book.sell_base(quantity)
-            if not probe.is_empty:
-                cex_slippage = abs(probe.slippage)
-        return choose_spread_bps(
-            self.route, self.config, notional, dex_slippage, cex_slippage, style="taker"
-        )
 
     def _screening_threshold(self, pool: Pool, reference: float) -> float:
         """Edge that justifies spending a request on full depth.
@@ -779,33 +881,40 @@ class RouteBot:
         """
         self.last_book = token_book
         self.price_source = price_source
+        # Open only if this evaluation's own chain-confirmed candidate turns
+        # out marketable (``_note_trade_condition``).
+        self.gap_open = False
+        self.gap_direction = 0
         if price_source == "chain":
             self.stats.chain_confirmed_cycles += 1
             # Only the chain series describes how the pool really moves.
             # Feeding it the feed would measure the feed's refresh cadence
             # instead, which is the mistake that made a stale snapshot look
             # like a 128 bps model error. ``spot_price`` rather than a
-            # DexPool field: what arrives here is the AMM snapshot.
-            self.drift.observe(
-                now,
-                spot_price(pool),
-                gap_open=self.gap_open,
-                closing_direction=self.gap_direction,
-            )
+            # DexPool field: what arrives here is the AMM snapshot. This
+            # closes any sample opened last cycle; whether a new one opens
+            # is decided below, once the trade condition is known.
+            self.drift.observe(now, spot_price(pool))
 
         # The book we price against is the venue's snapshot less whatever
-        # our own earlier fills took from it. A snapshot whose sequence has
-        # not moved since our last fill is the very book we already traded
-        # against, and is refused outright. The raw snapshots are kept for
-        # the record and for remembering what this cycle takes.
+        # our own earlier fills took from it -- ours meaning every route's
+        # on this market, since the memory is shared. A snapshot whose
+        # sequence has not moved since this route's last fill is the very
+        # book it already traded against, and is refused outright; another
+        # route that filled there prices it reduced instead. The raw
+        # snapshots are kept for the record and for remembering what this
+        # cycle takes.
         raw_token_book, raw_bridge_book = token_book, bridge_book
         if self.config.execution.model_book_memory:
-            if self.book_memory.unchanged_since_fill(token_book):
+            token_memory = self.memory_for(token_book.symbol)
+            if token_memory.unchanged_since_fill(token_book, self.route.route_id):
                 self.stats.declined_book_unchanged += 1
                 return []
-            token_book = self.book_memory.effective(token_book, now)
+            token_book = token_memory.effective(token_book, now)
             if bridge_book is not None:
-                bridge_book = self.book_memory.effective(bridge_book, now)
+                bridge_book = self.memory_for(bridge_book.symbol).effective(
+                    bridge_book, now
+                )
         self.last_book = token_book
 
         view = MarketView(
@@ -828,12 +937,13 @@ class RouteBot:
         # Everything above judged the observed pool, and so does the drift
         # observer and the repeat guard: our own impact must never leak into
         # what the chain is taken to have said. It only enters at execution.
-        self._reconcile_own_impact(pool)
+        self._decay_own_impact(now)
+        self._reconcile_own_impact(pool, now)
 
         dex_depth = dex_depth_cap_usd(
             pool, reference, self.config.strategy.max_dex_slippage
         )
-        cex_depth = cex_depth_cap_usd(
+        cex_depth = cex_depth_caps_usd(
             token_book, self.config.strategy.max_cex_slippage
         )
         sizes = compute_quote_sizes(
@@ -890,7 +1000,7 @@ class RouteBot:
                 self.inventory,
                 self.config,
                 dex_depth,
-                cex_depth_cap_usd(raw_token_book, self.config.strategy.max_cex_slippage),
+                cex_depth_caps_usd(raw_token_book, self.config.strategy.max_cex_slippage),
             )
             raw_candidate = build_quote(
                 route=self.route,
@@ -910,6 +1020,7 @@ class RouteBot:
             bid_marketable = False
         if ask_marketable and not self._reference_has_moved(reference):
             ask_marketable = False
+        self._note_trade_condition(pool, now, bid_marketable, ask_marketable)
         if bid_marketable or ask_marketable:
             record = self._execute_taker(
                 view,
@@ -928,10 +1039,13 @@ class RouteBot:
             self.quote = None
             return records
 
-        # Nothing crosses at a price that pays: the gap the screen saw is
-        # not there in the depth, so our earlier swap is no longer holding
-        # a price open against it.
-        self._clear_own_impact()
+        # Nothing crosses at a price that pays. That says nothing about our
+        # earlier swap: it used to be forgotten here, including when the
+        # repeat guard had fired because the pool had *not* moved -- the
+        # one case where the swap is certainly still in it -- and the next
+        # trade was priced on a pool that never carried it (+$1.24 on a
+        # $257 trade into a $100k-a-side pool). It leaves only through
+        # ``_reconcile_own_impact`` or by decaying.
 
         if self.config.strategy.taker_only or not self._edge_has_been_demonstrated(
             view.pool, reference
@@ -977,14 +1091,35 @@ class RouteBot:
         the drift model would only ever see gaps that stayed open long
         enough to be flagged twice, which is exactly the sample that makes
         closing look rare.
+
+        A follow-up read only closes the sample the last evaluation opened;
+        it cannot open one, since without a book there is no trade
+        condition to test.
         """
         self.stats.followup_observations += 1
-        self.drift.observe(
-            now,
-            spot_price(pool),
-            gap_open=self.gap_open,
-            closing_direction=self.gap_direction,
-        )
+        self.drift.observe(now, spot_price(pool))
+        self.gap_open = False
+        self.gap_direction = 0
+
+    def _note_trade_condition(
+        self, pool: Pool, now: float, bid_marketable: bool, ask_marketable: bool
+    ) -> None:
+        """Open a drift sample when the chain-confirmed candidate is tradeable.
+
+        This is the event the drift draw is used for -- a taker cycle sent
+        into an open gap -- so it is the event the sample is conditioned
+        on, and the engine reads the pool again next cycle because of it.
+        Only a chain-confirmed price counts: the feed's lag is what made
+        the old trigger fire on gaps the chain had already closed.
+
+        A bid that crosses means the exchange ask sits below the pool, which
+        closes by the pool falling; an ask that crosses, by the pool rising.
+        """
+        if self.price_source != "chain" or not (bid_marketable or ask_marketable):
+            return
+        self.gap_open = True
+        self.gap_direction = -1 if bid_marketable else 1
+        self.drift.open_gap(now, spot_price(pool), self.gap_direction)
 
     # -- internals ----------------------------------------------------------
 
@@ -1079,7 +1214,7 @@ class RouteBot:
         unprofitable.
         """
         cex_depth = (
-            cex_depth_cap_usd(self.last_book, self.config.strategy.max_cex_slippage)
+            cex_depth_caps_usd(self.last_book, self.config.strategy.max_cex_slippage)
             if self.last_book is not None
             else float("inf")
         )
@@ -1187,7 +1322,7 @@ class RouteBot:
 
         # A filled bid is sold on chain, a filled ask bought back on chain.
         dex_side = Side.SELL_BASE if side == "bid" else Side.BUY_BASE
-        pricing = self._pricing_pool(view.pool, dex_side)
+        pricing = self._pricing_pool(view.pool, dex_side, now)
         trip = execute_maker_cycle(
             view.with_pool(pricing), side, notional, fill_price, self.config
         )
@@ -1285,7 +1420,7 @@ class RouteBot:
         dex_side = (
             Side.SELL_BASE if direction is Direction.BUY_CEX_SELL_DEX else Side.BUY_BASE
         )
-        pricing = self._pricing_pool(view.pool, dex_side)
+        pricing = self._pricing_pool(view.pool, dex_side, now)
         trip = execute_taker_cycle(
             view.with_pool(pricing), direction, notional, self.config
         )
@@ -1295,8 +1430,16 @@ class RouteBot:
         # the reserves, the CEX fill from the book, and gas is fixed. So a
         # cycle that prices out negative here is simply not sent. This is a
         # decision, not a suppressed loss -- the loss only exists if we act.
-        if trip.profit_usd < self.config.capital.min_profit_usd:
+        #
+        # The floor applies here, to the decision, and nowhere else. A cycle
+        # sent at or above it is booked whatever the pool does in flight:
+        # erasing one that drifted into (0, floor) erased its fills and its
+        # swap too, and the next cycle ate the same resting order again.
+        if trip.profit_usd <= 0.0:
             self.stats.declined_unprofitable_taker += 1
+            return None
+        if trip.profit_usd < self.config.capital.min_profit_usd:
+            self.stats.declined_below_floor += 1
             return None
         # A win too large to believe is bad data, exactly as a gap too large
         # to believe is. The screening ceiling only sees the edge we measure
@@ -1304,7 +1447,7 @@ class RouteBot:
         # $496.69 -- 78% of a run -- on a pool whose own capacity model said
         # zero. Refusing an implausible *outcome* closes the side of that
         # guard which was open.
-        if not self._outcome_is_believable(trip):
+        if not self._outcome_is_believable(trip, direction):
             self.stats.rejected_implausible_outcome += 1
             logger.debug(
                 "%s: implausible outcome %.0f bps not booked",
@@ -1317,7 +1460,7 @@ class RouteBot:
         # engine could not previously represent -- the pool moving while
         # the transaction is in flight, which is how a decided win becomes
         # a loss. The decision stands; only the outcome is displaced.
-        self._apply_execution_drift(trip)
+        self._apply_execution_drift(trip, direction)
         self.stats.taker_executions += 1
         record = self._settle(
             trip,
@@ -1388,28 +1531,74 @@ class RouteBot:
                     book = bridge_book
                 else:
                     continue
-                self.book_memory.record(
-                    taken.symbol, taken.book_side, taken.fill, now, book
+                self.memory_for(taken.symbol).record(
+                    taken.symbol, taken.book_side, taken.fill, now, book,
+                    owner=self.route.route_id,
                 )
         if self.config.execution.model_own_impact and trip.dex_swap is not None:
-            self._pending_swaps.append(trip.dex_swap)
-            self._update_impact_anchor(observed_pool)
+            side, amount = trip.dex_swap[0], trip.dex_swap[1]
+            self._pending_swaps.append((side, amount, now))
+            self._update_impact_anchor(observed_pool, now)
 
-    def _pricing_pool(self, observed: Pool, dex_side: Side) -> Pool:
+    def _pending_amounts(self, now: float | None) -> list[tuple[Side, float]]:
+        """Our pending swaps at the size they still hold in the pool.
+
+        Each decays with ``own_impact.half_life_seconds`` from when it was
+        placed: other traders' moves on these pools kept 51-90% of their
+        size after 300 s, and ours is no different in kind, so the default
+        is the slowest of those (see ``OwnImpactConfig``). An entry
+        without a timestamp, or a call without ``now``, is taken whole.
+        """
+        half_life = self.config.own_impact.half_life_seconds
+        amounts: list[tuple[Side, float]] = []
+        for entry in self._pending_swaps:
+            side, amount = entry[0], entry[1]
+            placed = entry[2] if len(entry) > 2 else None
+            if now is not None and placed is not None and half_life > 0:
+                amount *= 0.5 ** (max(0.0, now - placed) / half_life)
+            amounts.append((side, amount))
+        return amounts
+
+    def _apply_pending(self, pool: Pool, now: float | None) -> Pool:
+        moved = pool
+        for side, amount in self._pending_amounts(now):
+            if amount > 0:
+                moved, _ = apply_swap(moved, amount, side)
+        return moved
+
+    def _decay_own_impact(self, now: float) -> None:
+        """Drop pending swaps that have decayed to nothing."""
+        half_life = self.config.own_impact.half_life_seconds
+        if not self._pending_swaps or half_life <= 0:
+            return
+        horizon = IMPACT_FORGET_HALF_LIVES * half_life
+        kept = [
+            entry
+            for entry in self._pending_swaps
+            if len(entry) < 3 or now - entry[2] <= horizon
+        ]
+        expired = len(self._pending_swaps) - len(kept)
+        if not expired:
+            return
+        self.stats.own_impact_expired += expired
+        if kept:
+            self._pending_swaps[:] = kept
+        else:
+            self._clear_own_impact()
+
+    def _pricing_pool(self, observed: Pool, dex_side: Side, now: float | None = None) -> Pool:
         """The pool this cycle's DEX leg is priced against.
 
         Our earlier swaps stay in the pool until real flow has done the
-        same job (:meth:`_reconcile_own_impact`).  They are applied only
-        where they make this cycle's price worse: a swap we sold into
-        cannot make a later buy cheaper, because a fill that never happened
-        must not manufacture an edge in the other direction.
+        same job (:meth:`_reconcile_own_impact`), fading with time.  They
+        are applied only where they make this cycle's price worse: a swap
+        we sold into cannot make a later buy cheaper, because a fill that
+        never happened must not manufacture an edge in the other direction.
         """
         if not self.config.execution.model_own_impact or not self._pending_swaps:
             return observed
-        moved = observed
         try:
-            for side, amount in self._pending_swaps:
-                moved, _ = apply_swap(moved, amount, side)
+            moved = self._apply_pending(observed, now)
         except ValueError:
             return observed
         before, after = spot_price(observed), spot_price(moved)
@@ -1423,40 +1612,47 @@ class RouteBot:
             return
         bps = (spot_price(pricing) / spot_price(observed) - 1.0) * 10_000.0
         trip.legs.append({"leg": "own impact", "bps": round(bps, 3)})
-        self.stats.impacted_trades += 1
+        self.stats.impacted_cycles += 1
 
-    def _update_impact_anchor(self, observed: Pool) -> None:
-        moved = observed
+    def _update_impact_anchor(self, observed: Pool, now: float | None = None) -> None:
         try:
-            for side, amount in self._pending_swaps:
-                moved, _ = apply_swap(moved, amount, side)
+            moved = self._apply_pending(observed, now)
         except ValueError:
             self._clear_own_impact()
             return
         self._impact_anchor = (spot_price(observed), spot_price(moved))
+        self._impact_anchor_pool = observed
 
-    def _reconcile_own_impact(self, observed: Pool) -> None:
+    def _reconcile_own_impact(self, observed: Pool, now: float | None = None) -> None:
         """Forget our pending swaps once the market has moved past them.
 
         When the observed price has travelled, in the direction our swaps
-        pushed, at least as far as they would have pushed it, other flow has
-        done what our trade would have done -- the substitute-flow
-        assumption -- and carrying the impact further would double it.
+        pushed, at least as far as they would (still, after decay) have
+        pushed it, other flow has done what our trade would have done -- the
+        substitute-flow assumption -- and carrying the impact further would
+        double it.  This and decay are the only ways a pending swap leaves.
         """
         if not self._pending_swaps or self._impact_anchor is None:
             return
         before, after = self._impact_anchor
+        if now is not None and self._impact_anchor_pool is not None:
+            try:
+                after = spot_price(self._apply_pending(self._impact_anchor_pool, now))
+            except ValueError:
+                pass
         spot = spot_price(observed)
-        if after == before:
-            self._clear_own_impact()
-        elif after < before and spot <= after:
-            self._clear_own_impact()
-        elif after > before and spot >= after:
+        if (
+            after == before
+            or (after < before and spot <= after)
+            or (after > before and spot >= after)
+        ):
+            self.stats.own_impact_reconciled += 1
             self._clear_own_impact()
 
     def _clear_own_impact(self) -> None:
         self._pending_swaps.clear()
         self._impact_anchor = None
+        self._impact_anchor_pool = None
 
     def _settle(
         self,
@@ -1474,14 +1670,17 @@ class RouteBot:
             logger.debug("cycle aborted for %s: %s", self.route.route_id, trip.aborted_reason)
             return None
 
-        # An economically trivial win is not a win. Below the floor a real
-        # system would not spend the transaction, and counting it would pad
-        # the trade count with noise. Losses are always booked -- declining
-        # to record them would flatter the result.
-        floor = self.config.capital.min_profit_usd
-        if 0.0 < trip.profit_usd < floor:
-            self.stats.declined_below_floor += 1
-            return None
+        # A cycle that reaches here happened: a taker was sent (the floor
+        # applied to that decision, in ``_execute_taker``) or a resting
+        # order was filled. What it made after the pool moved in flight is
+        # its outcome, not a second decision, so it is booked whatever it
+        # is. Refusing a sent cycle that drifted into (0, floor) erased its
+        # fills, its swap and its inventory spend with it -- five cycles in
+        # runs/real1 -- and the next cycle ate the same order again.
+        if trip.profit_usd < self.config.capital.min_profit_usd:
+            self.stats.sent_below_floor += 1
+        if any(leg.get("leg") == "own impact" for leg in trip.legs):
+            self.stats.impacted_trades += 1
 
         self.ledger.merge(trip.ledger)
         self.realised_profit_usd += trip.profit_usd
@@ -1524,6 +1723,7 @@ class RouteBot:
             legs=trip.legs,
             price_source=self.price_source,
             counterfactual=self._counterfactual(trip),
+            gas_source=self.gas_source,
         )
         self.trades.append(record)
         self._rebalance(now, reference, bridge_price_usd)

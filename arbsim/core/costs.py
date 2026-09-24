@@ -304,13 +304,20 @@ DEFAULT_DEX_FEE = 0.0030
 # The paper stresses that this term alone can decide a strategy: Ethereum
 # swaps ranged from $5 to $85 over its sample, while Solana rarely exceeded
 # 10 cents.  Values are overridable from config.
+#
+# This is now only the fallback: the engine reads ``eth_gasPrice`` per chain
+# and prices it (``gas_usd_from_price``).  The table was 5-26 times above a
+# swap's real cost when that was checked on 2026-09-23 -- BSC at 0.05 gwei x
+# ~150k gas x BNB ~$766 is ~$0.006 against $0.15 here -- so the four chains
+# measured that day carry the measured value (RPC reads of eth_gasPrice at
+# 150k gas, native token at its KuCoin price); the rest are unmeasured.
 CHAIN_GAS_USD: dict[str, float] = {
-    "ethereum": 2.50,
-    "bsc": 0.15,
+    "ethereum": 0.05,  # measured 2026-09-23 (was 2.50)
+    "bsc": 0.006,  # measured 2026-09-23 (was 0.15)
     "polygon": 0.02,
-    "arbitrum": 0.05,
+    "arbitrum": 0.031,  # measured 2026-09-23 (was 0.05)
     "optimism": 0.03,
-    "base": 0.02,
+    "base": 0.023,  # measured 2026-09-23 (was 0.02)
     "avalanche": 0.05,
     "solana": 0.02,
     "sei": 0.02,
@@ -333,6 +340,47 @@ CHAIN_GAS_USD: dict[str, float] = {
     "worldchain": 0.02,
 }
 DEFAULT_CHAIN_GAS_USD = 0.50
+
+SWAP_GAS_UNITS = 150_000
+"""Gas one DEX swap uses, to turn a gas price into a cost.
+
+A V2 ``swapExactTokensForTokens`` of one hop runs about 100-130k gas and a
+V3 ``exactInputSingle`` about 110-160k depending on ticks crossed; 150k is
+the upper middle, so the cost errs slightly high.  On rollups (Arbitrum,
+Base, Optimism) ``eth_gasPrice`` prices only L2 execution, not the L1 data
+fee; since blobs that fee is a fraction of a cent for a swap, and it is
+not included."""
+
+CHAIN_NATIVE_SYMBOL: dict[str, str] = {
+    "ethereum": "ETH",
+    "bsc": "BNB",
+    "arbitrum": "ETH",
+    "base": "ETH",
+    "optimism": "ETH",
+    "linea": "ETH",
+    "scroll": "ETH",
+    "zksync": "ETH",
+    "blast": "ETH",
+    "unichain": "ETH",
+    "polygon": "POL",
+    "avalanche": "AVAX",
+    "mantle": "MNT",
+    "celo": "CELO",
+    "cronos": "CRO",
+}
+"""The asset each EVM chain charges gas in, as KuCoin lists it against USDT."""
+
+
+def gas_usd_from_price(
+    gas_price_wei: int | float,
+    native_price_usd: float,
+    gas_units: int | float = SWAP_GAS_UNITS,
+) -> float:
+    """USD cost of one swap at ``gas_price_wei`` with the native token at
+    ``native_price_usd``."""
+    if gas_price_wei <= 0 or native_price_usd <= 0 or gas_units <= 0:
+        return 0.0
+    return float(gas_price_wei) * float(gas_units) / 1e18 * native_price_usd
 
 
 def dex_fee_for(dex_id: str, labels: list[str] | None = None) -> float:

@@ -344,12 +344,23 @@ class TestParticipationBudget:
         assert later - earned < earned * 0.01
 
     def test_budget_depletes_as_the_route_trades(self):
-        import time
+        """Spending the whole budget leaves none at the same moment.
 
+        Both reads use one clock value: the budget accrues continuously, so
+        two ``time.time()`` calls a few microseconds apart earned a few
+        cents in between and failed about one full run in three.
+        """
         bot = self._bot()
-        before = bot.participation_budget_usd(time.time())
+        now = bot.started_at + 1200
+        before = bot.participation_budget_usd(now)
+        assert before > 0
         bot.traded_notional_usd = before
-        assert bot.participation_budget_usd(time.time()) == pytest.approx(0.0)
+        assert bot.participation_budget_usd(now) == pytest.approx(0.0, abs=1e-9)
+        # And it earns again only as time passes: a minute of a
+        # $102,185/day market at 10% is about $7.10.
+        assert bot.participation_budget_usd(now + 60) == pytest.approx(
+            102_185.0 * 60 / 86_400 * 0.10, rel=1e-6
+        )
 
     def test_a_trade_is_trimmed_rather_than_refused(self):
         """Take the size the market supports instead of standing aside."""

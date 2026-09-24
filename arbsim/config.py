@@ -620,12 +620,32 @@ class ExecutionConfig:
     """
 
     book_memory_seconds: float = 120.0
-    """How long a level we took from stays reduced, if it stays in the book.
+    """How long before a level we took from is classified as held or refilled.
 
-    An assumption about how fast makers re-post at a price they were just
-    hit at. The run counts what happened to every remembered level -- gone,
-    refilled, or expired unchanged -- so the number can be checked.
+    It no longer decides how long the level stays reduced: a consumed
+    level stays reduced by what we took for as long as it stands, whatever
+    it does, and only growth beyond the size we saw counts as new
+    liquidity. Forgetting a level once the window passed handed back
+    everything we had taken (the 2026-09-24 audit: $259.43 taken where
+    $2.06 remained). The window only sets when the run starts counting
+    what the books did -- gone, refilled, held unchanged or moved -- so the
+    report can say whether they churn, sit or move.
     """
+
+    # --- book memory: moved orders (2026-09-24 engine audit) ---
+    book_memory_relocation_seconds: float = 300.0
+    """How long a consumed level that left the book can reappear elsewhere
+    as the same order.
+
+    A level of exactly the size it last showed, newly appearing at another
+    price on the same side inside this window, is taken to be our order
+    moved by its owner, and what we took from it is subtracted there. The
+    2026-09-23 re-scan found one bot's $2-9 POP ask walked down a dead book
+    and eaten 86 times in half an hour by a memory keyed on price alone;
+    300 s is the window the block and 1-second analysers bracket with
+    (``RELOCATION_WINDOW_S``). Zero forgets a level the moment it leaves.
+    """
+    # --- end book memory: moved orders ---
 
     model_own_impact: bool = True
     """Carry our own swap's price impact into the next cycle's pool.
@@ -672,7 +692,7 @@ class RotationConfig:
     min_net_earnings_multiple: float = 2.0
     """A route pays for a transfer only out of what it has already netted.
 
-    The 24-hour run spent $39.76 on 73 transfers against $109.44 of gross
+    The 24-hour run spent $39.76 on 73 transfers against $69.68 of gross
     trading profit, including a $2.50 Ethereum deposit to enable a single
     $0.11 MOG trade. A transfer is now requested only when the route's
     realised profit, net of earlier transfers, is at least this many
@@ -699,6 +719,55 @@ class RotationConfig:
     default_deposit_delay_seconds: float = 600.0
 
 
+# -- added 2026-09-24 with the engine audit's drift/impact/gas fixes --------
+
+
+@dataclass
+class OwnImpactConfig:
+    """How long our own swap stays in the pool the next cycle is priced on.
+
+    Until the audit, a pending swap was forgotten on any evaluation that
+    did not trade -- including the one where the repeat guard fired because
+    the pool had *not* moved, which is exactly when our swap would still be
+    in it.  It now leaves only when the observed price has travelled past
+    it (other flow did the same job) or by decaying with time.
+    """
+
+    half_life_seconds: float = 2_000.0
+    """Half-life of a pending swap's size, in seconds; 0 disables decay.
+
+    Measured retention of other traders' pool moves on these pools is
+    51-75% at 300 s on POP (a half-life of about 310-720 s) and 70-90% on
+    HANA and UB (about 580-1,970 s).  A faster decay takes our swap out of
+    the pool sooner, so the next cycle is priced on a pool that carries
+    less of it: that is the flattering direction, and the 300 s used at
+    first faded faster than any measured route.  2,000 s sits just past the
+    slowest measurement.  It decides the sign where impact matters: the
+    re-scan's HANA was +$6.67 at a 120 s recovery and -$28.99 at 600 s,
+    UB +$9.68 against -$0.47.  A swap still leaves at once when the
+    observed price moves past it.
+    """
+
+
+@dataclass
+class GasConfig:
+    """Where the per-swap gas cost comes from.
+
+    ``CHAIN_GAS_USD`` was a static table 5-26 times above what a swap cost
+    on 2026-09-23 (BSC: 0.05 gwei x ~150k gas x $766 BNB = ~$0.006 against
+    $0.15 in the table).  The engine now reads ``eth_gasPrice`` per chain
+    and prices it with the native token's KuCoin ticker; the table, updated
+    to the measured values, is the fallback when a read fails.  A chain in
+    ``fees.gas_overrides`` keeps its configured value and is not read.
+    """
+
+    read_from_chain: bool = True
+    refresh_seconds: float = 600.0
+    """How often the gas price is read again while the run is on."""
+    swap_gas_units: int = 150_000
+    """Gas one DEX swap uses; see ``arbsim.core.costs.SWAP_GAS_UNITS``."""
+
+
 @dataclass
 class Config:
     """Root configuration object."""
@@ -711,6 +780,8 @@ class Config:
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
     rotation: RotationConfig = field(default_factory=RotationConfig)
+    own_impact: OwnImpactConfig = field(default_factory=OwnImpactConfig)
+    gas: GasConfig = field(default_factory=GasConfig)
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> Config:
