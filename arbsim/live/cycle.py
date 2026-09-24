@@ -154,6 +154,12 @@ class CycleOutcome:
     """
 
     direction: str = ""
+    chain: str = ""
+    cex_symbol: str = ""
+    base_token: str = ""
+    """The traded token's contract; with the chain and the symbol, what an
+    unwind needs to name both venues without reading the note's prose."""
+    quote_token: str = ""
     dex: SwapResult | None = None
     cex_order_id: str = ""
     cex_client_oid: str = ""
@@ -173,6 +179,9 @@ class CycleOutcome:
     pnl_usd: float | None = None
     complete: bool = False
     exposed: bool = False
+    hedge_unknown: bool = False
+    """The hedge may or may not exist: it must be looked up by its clientOid
+    before anything else is sent, never re-placed on a guess."""
     exposure_note: str = ""
     reason: str = ""
     started_at: float = field(default_factory=time.time)
@@ -180,8 +189,13 @@ class CycleOutcome:
     def as_dict(self) -> dict:
         return {
             "direction": self.direction,
+            "chain": self.chain,
+            "cex_symbol": self.cex_symbol,
+            "base_token": self.base_token,
+            "quote_token": self.quote_token,
             "dex_tx": self.dex.tx_hash if self.dex else "",
             "dex_nonce": self.dex.nonce if self.dex else None,
+            "dex_fees": dict(self.dex.fees) if self.dex else {},
             "dex_succeeded": bool(self.dex and self.dex.succeeded),
             "dex_unknown": bool(self.dex and self.dex.unknown),
             "dex_simulated_out": str(self.dex.simulated_out_raw) if self.dex else "",
@@ -201,6 +215,7 @@ class CycleOutcome:
             "pnl_usd": self.pnl_usd,
             "complete": self.complete,
             "exposed": self.exposed,
+            "hedge_unknown": self.hedge_unknown,
             "exposure_note": self.exposure_note,
             "reason": self.reason,
             "started_at": self.started_at,
@@ -273,11 +288,13 @@ class CycleRunner:
         token and the exchange's quote currency at least.  ``notional_usd``
         is the caller's own figure, passed through to the trader.
         """
-        outcome = CycleOutcome(direction=direction)
+        outcome = CycleOutcome(direction=direction, chain=plan.chain, cex_symbol=cex_symbol)
 
         if direction not in (Direction.BUY_DEX_SELL_CEX, Direction.BUY_CEX_SELL_DEX):
             raise UnsafePlan(f"unknown direction {direction!r}")
         buys_on_dex = direction == Direction.BUY_DEX_SELL_CEX
+        outcome.base_token = plan.base_token
+        outcome.quote_token = plan.quote_token
         if plan.buys_base != buys_on_dex:
             raise UnsafePlan(
                 f"a {direction} cycle needs a swap that "
@@ -668,6 +685,7 @@ class CycleRunner:
     ) -> CycleOutcome:
         """Record exactly what is held, and stop for a human."""
         outcome.exposed = True
+        outcome.hedge_unknown = unknown
         tx = outcome.dex.tx_hash if outcome.dex else ""
         if outcome.delivered_raw is not None and outcome.delivered_raw <= 0 and not outcome.hedge_size:
             outcome.exposure_note = (

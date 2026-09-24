@@ -621,6 +621,28 @@ class KuCoinTrader:
                 balances[currency] = balances.get(currency, Decimal(0)) + available
         return balances
 
+    async def open_orders(self, symbol: str | None = None) -> list[dict]:
+        """Orders still active on the classic account, newest first.
+
+        A signed GET, so it goes out armed or not.  This trader only ever
+        places immediate-or-cancel orders, so anything listed here is either
+        one of ours caught in the moment before it finishes or an order
+        placed by someone else with the same key -- both a reason to stop
+        and look before sending another.
+        """
+        endpoint = "/api/v1/orders?status=active"
+        if symbol is not None:
+            key = symbol.upper()
+            if not _SYMBOL.match(key):
+                raise OrderRejected(f"not a KuCoin symbol: {symbol!r}")
+            endpoint += f"&symbol={key}"
+        payload = await self._get_signed(endpoint)
+        data = payload.get("data")
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            raise OrderRejected(f"unreadable open-order list {data!r}")
+        return [item for item in items if isinstance(item, dict)]
+
     async def accounts(self) -> dict[str, float]:
         """Available balance per currency in the classic trading account."""
         return {currency: float(amount) for currency, amount in (await self.balances()).items()}
