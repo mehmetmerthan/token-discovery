@@ -60,15 +60,15 @@ from .quoting import (
 
 logger = logging.getLogger(__name__)
 
-OUTCOME_TOLERANCE_BPS = 5.0
-"""Slack when a trade's implied gap is compared with the widest one seen.
+OUTCOME_TOLERANCE_BPS = 0.01
+"""Float slack when a trade's implied gap is compared with the widest one
+seen, and nothing more.
 
-The screen samples the gap from top of book at the feed's price and the
-trade implies it from the cycle's own legs; after both are put on the same
-basis they still differ by a few bps of rounding, level walking and the
-bridge mid.  Without slack a trade taken exactly at the route's widest gap
-was refused by a hair (POP: 11 cycles on the final recording, implied 262.8
-against 256.2 recorded)."""
+A trade taken exactly at its route's widest gap implies that gap to within
+about 1e-4 bps once both are on one basis (a buy on the exchange 250 bps
+under the pool: 256.41032 implied against 256.41026).  The 5 bps first
+used here was never measured and every case cited for it passed on the
+basis conversion alone (POP: 262.8 implied against 262.94)."""
 
 IMPACT_FORGET_HALF_LIVES = 10.0
 """A pending swap is dropped once it has decayed this many half-lives
@@ -228,7 +228,13 @@ class BotStats:
     book_trim_usd: float = 0.0
     """Crossing depth not traded because our own earlier fills had taken it."""
     impacted_trades: int = 0
-    """Trades priced against a pool still carrying our own earlier swap."""
+    """Booked trades priced against a pool still carrying our own earlier
+    swap: counted when the trade settles, from its "own impact" leg."""
+    impacted_cycles: int = 0
+    """Cycles priced against such a pool, whether or not they were then
+    sent. Counted apart because a cycle our impact pushed under the floor
+    is the mechanism working, not a trade (POP on the final recording:
+    26 trades, 7 of them impacted, 11 cycles priced so)."""
     own_impact_reconciled: int = 0
     """Times our pending swaps were dropped because the observed price had
     moved past where they would have left it."""
@@ -309,6 +315,15 @@ class RouteBot:
         the candidate quote was marketable and the repeat guard passed."""
         self.gap_direction: int = 0
         """Which way the pool would move to close it: +1 up, -1 down."""
+        self.screen_direction: int = 0
+        """Which side the last screened edge favoured: +1 when the exchange
+        bid led (a sell at the exchange, walking the bids), -1 when the ask
+        did. Kept apart from ``gap_direction``, which belongs to the drift
+        model and is reset by every evaluation that does not meet the trade
+        condition; the report sizes an untraded route by the side it would
+        walk, and read from ``gap_direction`` that was nearly always zero,
+        so it fell back to the deeper side ($300 where the bids held
+        $20.30)."""
         self.gas_source: str = (
             "config"
             if route.pool.chain_id.lower() in (config.fees.gas_overrides or {})
@@ -520,7 +535,12 @@ class RouteBot:
         implies ``pool/ask - 1``, larger by about ``g**2`` for a gap ``g``,
         so a buy-on-exchange trade at its route's widest gap was refused as
         implausible while the same gap on the sell side was booked (ask 250
-        bps under the pool: screen 250.0, implied 256.4).
+        bps under the pool: screen 250.0, implied 256.4).  The conversion
+        alone accounts for every case the audit found (POP's 262.8 against
+        a converted 262.94), so only float slack is added on top
+        (``OUTCOME_TOLERANCE_BPS``): the 5 bps used at first widened a guard
+        against unevidenced wins by an unmeasured amount on both sides,
+        including the sell side, which never had a basis gap.
         """
         strategy = self.config.strategy
         realised = trip.realised_spread_bps
@@ -787,6 +807,7 @@ class RouteBot:
         sell_cex_edge = (top_bid / reference - 1.0) * 10_000.0
         buy_cex_edge = (1.0 - top_ask / reference) * 10_000.0
         edge = max(sell_cex_edge, buy_cex_edge)
+        self.screen_direction = 1 if sell_cex_edge >= buy_cex_edge else -1
         self.stats.best_edge_bps = max(self.stats.best_edge_bps, edge)
         self.spread_samples.add(edge)
 
@@ -878,14 +899,15 @@ class RouteBot:
         # The book we price against is the venue's snapshot less whatever
         # our own earlier fills took from it -- ours meaning every route's
         # on this market, since the memory is shared. A snapshot whose
-        # sequence has not moved since our last fill is the very book we
-        # already traded against, and is refused outright. The raw
+        # sequence has not moved since this route's last fill is the very
+        # book it already traded against, and is refused outright; another
+        # route that filled there prices it reduced instead. The raw
         # snapshots are kept for the record and for remembering what this
         # cycle takes.
         raw_token_book, raw_bridge_book = token_book, bridge_book
         if self.config.execution.model_book_memory:
             token_memory = self.memory_for(token_book.symbol)
-            if token_memory.unchanged_since_fill(token_book):
+            if token_memory.unchanged_since_fill(token_book, self.route.route_id):
                 self.stats.declined_book_unchanged += 1
                 return []
             token_book = token_memory.effective(token_book, now)
@@ -1510,7 +1532,8 @@ class RouteBot:
                 else:
                     continue
                 self.memory_for(taken.symbol).record(
-                    taken.symbol, taken.book_side, taken.fill, now, book
+                    taken.symbol, taken.book_side, taken.fill, now, book,
+                    owner=self.route.route_id,
                 )
         if self.config.execution.model_own_impact and trip.dex_swap is not None:
             side, amount = trip.dex_swap[0], trip.dex_swap[1]
@@ -1522,7 +1545,8 @@ class RouteBot:
 
         Each decays with ``own_impact.half_life_seconds`` from when it was
         placed: other traders' moves on these pools kept 51-90% of their
-        size after 300 s, and ours is no different in kind. An entry
+        size after 300 s, and ours is no different in kind, so the default
+        is the slowest of those (see ``OwnImpactConfig``). An entry
         without a timestamp, or a call without ``now``, is taken whole.
         """
         half_life = self.config.own_impact.half_life_seconds
@@ -1588,7 +1612,7 @@ class RouteBot:
             return
         bps = (spot_price(pricing) / spot_price(observed) - 1.0) * 10_000.0
         trip.legs.append({"leg": "own impact", "bps": round(bps, 3)})
-        self.stats.impacted_trades += 1
+        self.stats.impacted_cycles += 1
 
     def _update_impact_anchor(self, observed: Pool, now: float | None = None) -> None:
         try:
@@ -1655,6 +1679,8 @@ class RouteBot:
         # runs/real1 -- and the next cycle ate the same order again.
         if trip.profit_usd < self.config.capital.min_profit_usd:
             self.stats.sent_below_floor += 1
+        if any(leg.get("leg") == "own impact" for leg in trip.legs):
+            self.stats.impacted_trades += 1
 
         self.ledger.merge(trip.ledger)
         self.realised_profit_usd += trip.profit_usd

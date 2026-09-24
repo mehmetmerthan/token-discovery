@@ -39,6 +39,11 @@ from .drift import MAX_POOLED_SAMPLES
 
 logger = logging.getLogger(__name__)
 
+GAS_STALE_REFRESHES = 3
+"""How many refresh intervals a chain's last good gas reading may stand in
+for failed re-reads (30 minutes at the default 600 s) before the static
+table is used."""
+
 
 @dataclass
 class TickReport:
@@ -317,9 +322,18 @@ class SimulationEngine:
         economic trade (``economic_notional_floor``), so an assumed value
         here decides which trades exist. The cost is ``eth_gasPrice`` x
         ``gas.swap_gas_units`` x the native token's KuCoin mid, which the
-        tick already fetched. A chain whose read fails, or whose native
-        token has no ticker, falls back to the table and is labelled so; a
-        chain in ``fees.gas_overrides`` keeps the configured value.
+        tick already fetched. A chain in ``fees.gas_overrides`` keeps the
+        configured value.
+
+        A chain whose read fails keeps its last good reading, labelled
+        ``chain-stale`` with the time it was taken, for up to
+        ``GAS_STALE_REFRESHES`` refreshes, re-priced at the current native
+        price when there is one; only then, or with no reading at all, does
+        it fall back to the table. Falling straight back threw away a
+        measurement for an assumption: an Ethereum swap read at $1.20 went
+        to the table's $0.05 for ten minutes on one failed call, 24 times
+        cheaper, and the table is the flattering side whenever the chain
+        runs above it.
         """
         settings = self.config.gas
         if not settings.read_from_chain or self.rpc is None:
@@ -362,24 +376,47 @@ class SimulationEngine:
                 }
             else:
                 self.gas_read_failures += 1
+                reading = self._stale_gas_reading(chain, now, native)
                 logger.warning(
-                    "%s gas read failed (%s); using the table",
+                    "%s gas read failed (%s); using %s",
                     chain,
                     answer if isinstance(answer, BaseException) else "no native price",
+                    "the last reading" if reading else "the table",
                 )
-                reading = {
-                    "gas_usd": gas_for(chain),
-                    "gas_price_gwei": None,
-                    "native_usd": native or None,
-                    "source": "table",
-                    "at": now,
-                }
+                if reading is None:
+                    reading = {
+                        "gas_usd": gas_for(chain),
+                        "gas_price_gwei": None,
+                        "native_usd": native or None,
+                        "source": "table",
+                        "at": now,
+                    }
             self.gas_readings[chain] = reading
             for route_id, route in self.routes.items():
                 if route.pool.chain_id.lower() != chain:
                     continue
                 route.gas_usd = reading["gas_usd"]
                 self.bots[route_id].gas_source = reading["source"]
+
+    def _stale_gas_reading(self, chain: str, now: float, native: float) -> dict | None:
+        """The last chain reading, if it is recent enough to stand in."""
+        last = self.gas_readings.get(chain)
+        if not last or last.get("source") not in ("chain", "chain-stale"):
+            return None
+        refresh = max(self.config.gas.refresh_seconds, 1.0)
+        if now - last.get("at", now) > GAS_STALE_REFRESHES * refresh:
+            return None
+        gwei = last.get("gas_price_gwei")
+        usd = last["gas_usd"]
+        if gwei and native > 0:
+            usd = gas_usd_from_price(gwei * 1e9, native, self.config.gas.swap_gas_units)
+        return {
+            "gas_usd": usd,
+            "gas_price_gwei": gwei,
+            "native_usd": native or last.get("native_usd"),
+            "source": "chain-stale",
+            "at": last.get("at", now),
+        }
 
     async def _confirm_on_chain(
         self, route_ids: list[str], limit: int | None = None

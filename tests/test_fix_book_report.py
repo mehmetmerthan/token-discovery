@@ -304,6 +304,33 @@ class TestDepthFromTheTouch:
         taker.trades[0] = _trade(taker.route, side="buy_dex_sell_cex")
         assert _route_capacity(taker, config, nominal) == pytest.approx(nominal)
 
+    def test_an_untraded_route_is_sized_by_the_side_it_screened(self):
+        """Review of 2026-09-24: after the drift merge the fallback read
+        ``gap_direction``, which evaluation resets, so a route that screened
+        a sell-side gap five times and never traded was sized by the asks
+        ($300) where the bids it would walk hold $20.30."""
+        bot = _depth_bot()
+        pool = make_pool(price_native=2.0, price_usd=2.0, reserve_base=50_000_000.0).to_pool()
+        now = time.time()
+        for step in range(5):
+            bot.screen(pool, top_bid=2.03, top_ask=2.06, bridge_price_usd=1.0, now=now + 6 * step)
+        bot.last_book = OrderBook(
+            symbol="TKN-USDT",
+            bids=(Level(2.03, 10.0), Level(1.50, 100_000.0)),
+            asks=(Level(2.06, 10_000.0),),
+            timestamp_ms=1,
+            sequence=0,
+        )
+        config = bot.config
+        nominal = config.capital.resolved_max_trade_usd()
+        assert not bot.trades and bot.gap_direction == 0
+        assert bot.screen_direction == 1
+        assert _route_capacity(bot, config, nominal) == pytest.approx(2.03 * 10.0)
+        for step in range(5, 8):
+            bot.screen(pool, top_bid=1.94, top_ask=1.97, bridge_price_usd=1.0, now=now + 6 * step)
+        assert bot.screen_direction == -1
+        assert _route_capacity(bot, config, nominal) == pytest.approx(nominal)
+
 
 # --- 5. book memory: moved orders and growth after the window ----------------
 
@@ -352,7 +379,7 @@ class TestMovedOrder:
                              ended_at=now + 6, config=bot.config),
             bot.config,
         ))
-        assert "(moved: 1 gone levels back" in text
+        assert "(moved: 1 of them found again at the same size, still taken, over 1 moves" in text
 
     def test_an_order_walked_down_the_book_is_followed(self):
         """The re-scan: one POP ask walked down a tick every ten seconds."""
@@ -363,7 +390,56 @@ class TestMovedOrder:
             price = round(2.059 - 0.001 * step, 6)
             effective = memory.effective(_bid_book(price, 125.0), now=10.0 * step)
             assert effective.best_bid == pytest.approx(1.90)
-        assert memory.relocated == 8
+        # One level taken, one level moved: eight hops are counted apart.
+        assert memory.gone == 1
+        assert memory.relocated == 1
+        assert memory.relocation_hops == 8
+
+    def test_a_same_size_grid_reads_as_one_level_not_a_hundred(self):
+        """Review of 2026-09-24: one 100-token level taken from a maker's
+        same-size grid re-quoted for 600 s read 'gone 100, moved 100'."""
+        def grid(top):
+            return OrderBook(
+                symbol="TKN-USDT",
+                bids=tuple(Level(round(top - 0.001 * i, 6), 100.0) for i in range(5)),
+                asks=(Level(2.2, 1_000.0),),
+                timestamp_ms=1,
+                sequence=0,
+            )
+        memory = BookMemory(ttl_seconds=120.0, relocation_seconds=300.0)
+        book = grid(2.050)
+        memory.record("TKN-USDT", "bids", book.sell_base(100.0), now=0.0, book=book)
+        top = 2.050
+        for step in range(1, 101):
+            top = round(top + (0.006 if (step // 10) % 2 == 0 else -0.006), 6)
+            effective = memory.effective(grid(top), now=6.0 * step)
+        assert memory.gone == 1 and memory.relocated == 1
+        assert memory.relocation_hops == 100
+        assert sum(level.size for level in effective.bids) == pytest.approx(400.0)
+
+    def test_an_order_that_blinks_out_and_returns_in_place_is_the_same_order(self):
+        """Review of 2026-09-24, case 1: 125 @ 2.059 taken, one snapshot
+        without it, then 125 @ 2.059 again. The analysers' signature rule
+        refuses it; the engine skipped the entry's own price and ate it."""
+        memory = BookMemory(ttl_seconds=120.0, relocation_seconds=300.0)
+        book = _bid_book(2.059, 125.0)
+        memory.record("TKN-USDT", "bids", book.sell_base(125.0), now=0.0, book=book)
+        gone = OrderBook("TKN-USDT", (Level(1.90, 100_000.0),), book.asks, 1, 0)
+        memory.effective(gone, now=6.0)
+        back = memory.effective(_bid_book(2.059, 125.0), now=12.0)
+        assert back.best_bid == pytest.approx(1.90)
+        assert memory.gone == 1 and memory.relocated == 1
+
+    def test_an_order_that_moves_onto_a_price_just_vacated_is_found(self):
+        """Case 2: 40 @ 2.058 leaves and our 125 moves there in the same
+        interval. The price was in the previous snapshot, but not at that
+        size, so the level is new."""
+        memory = BookMemory(ttl_seconds=120.0, relocation_seconds=300.0)
+        book = _bid_book(2.059, 125.0, extra=(Level(2.058, 40.0),))
+        memory.record("TKN-USDT", "bids", book.sell_base(125.0), now=0.0, book=book)
+        moved = memory.effective(_bid_book(2.058, 125.0), now=6.0)
+        assert moved.best_bid == pytest.approx(1.90)
+        assert memory.relocated == 1
 
     def test_a_partial_take_follows_the_order(self):
         memory = BookMemory()

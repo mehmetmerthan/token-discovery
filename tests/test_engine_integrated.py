@@ -109,6 +109,26 @@ class TestEveryCounterIsPrinted:
         assert "drift drawn from other routes' follow-ups     11" in text
         assert "drift charged adverse, no follow-ups yet      13" in text
 
+    def test_own_samples_and_priced_cycles_are_printed(self):
+        """Review of 2026-09-24: the follow-up line was labelled as the
+        drift model's samples (2, where POP alone had 11), no route's own
+        sample count was printed, and the impact line counted cycles that
+        were never sent as trades."""
+        config = _config()
+        config.rpc.enabled = True
+        summary = _summary_with(
+            config, trades=1, conditional_drift_samples=11, conditional_drift_draws=4,
+            impacted_trades=7, impacted_cycles=11,
+        )
+        summary.confirmation = {"enabled": True, "followup_confirmations": 2}
+        text = render_summary(summary)
+        assert "(drift samples, all routes: 11;" in text
+        assert "the drift model's samples" not in text
+        assert "OWN-N" in text
+        assert "trades priced with our own swap in pool        7" in text
+        assert "(cycles priced so, sent or not: 11)" in text
+        assert "(route had none of its own)" in text
+
     def test_the_coin_flip_line_is_gone(self):
         """It counted draws of a model that no longer exists: always 0."""
         text = render_summary(_summary_with(_config(), conditional_drift_draws=2))
@@ -136,6 +156,7 @@ class TestEveryCounterIsPrinted:
         written = write_outputs(summary, result, tmp_path)
         routes_csv = written["routes"].read_text(encoding="utf-8")
         assert "gas_source" in routes_csv.splitlines()[0]
+        assert "drift_own_samples" in routes_csv.splitlines()[0]
         assert ",chain," in routes_csv.splitlines()[1]
 
 
@@ -186,8 +207,8 @@ class TestEngineCountersReachTheReport:
         text = render_summary(summary)
         assert "follow-up reads of an open gap             17" in text
         assert "exchange transfer status changes            2" in text
-        assert "gas reads failed, table used instead        1" in text
-        assert "routes by gas source                 chain 1, table 0, config 0" in text
+        assert "gas reads failed                            1" in text
+        assert "routes by gas source                 chain 1, chain-stale 0, table 0, config 0" in text
         assert "base         $  0.0231  from chain" in text
         assert "bsc          $  0.0060  from table" in text
 
@@ -212,20 +233,21 @@ class TestBookLevelsCountedPerMarket:
         assert a.book_memory is b.book_memory
         memory = a.book_memory
         memory.gone, memory.refilled, memory.held_unchanged, memory.relocated = 6, 2, 3, 4
+        memory.relocation_hops = 9
         now = time.time()
         result = SimulationResult(
             bots={a.route.route_id: a, b.route.route_id: b}, started_at=now, ended_at=now + 60
         )
         summary = summarise(result, config)
         assert summary.book_level_totals() == {
-            "gone": 6, "refilled": 2, "held": 3, "relocated": 4,
+            "gone": 6, "refilled": 2, "held": 3, "relocated": 4, "moves": 9,
         }
         assert summary.book_markets == {
-            "TKN-USDT": {"gone": 6, "refilled": 2, "held": 3, "relocated": 4}
+            "TKN-USDT": {"gone": 6, "refilled": 2, "held": 3, "relocated": 4, "moves": 9}
         }
         text = render_summary(summary)
         assert "levels we took: gone / refilled / held         6 / 2 / 3" in text
-        assert "(moved: 4 gone levels" in text
+        assert "(moved: 4 of them found again at the same size, still taken, over 9 moves" in text
         assert summary.as_dict()["book_levels"]["gone"] == 6
 
     def test_a_bridge_market_is_counted_too(self):

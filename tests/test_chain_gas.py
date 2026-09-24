@@ -110,6 +110,31 @@ class TestTheEngineReadsIt:
         assert engine.bots[route.route_id].gas_source == "table"
         assert engine.gas_read_failures == 1
 
+    def test_a_failed_re_read_keeps_the_last_chain_reading(self):
+        """Review of 2026-09-24: an Ethereum read at $1.20 a swap went to the
+        table's $0.05 on one failed call. The last reading now stands in,
+        labelled stale, re-priced at the current native price, for up to
+        three refreshes; after that the table is used."""
+        from arbsim.sim.engine import GAS_STALE_REFRESHES
+
+        rpc = _rpc(gas_wei=2_000_000_000)  # 2 gwei
+        engine, route = _engine(rpc)
+        refresh = engine.config.gas.refresh_seconds
+        asyncio.run(engine._refresh_gas(1_000.0, {"ETH": 4_000.0}))
+        good = 2_000_000_000 * 150_000 / 1e18 * 4_000.0
+        assert route.gas_usd == pytest.approx(good)
+        rpc.fail = True
+        asyncio.run(engine._refresh_gas(1_000.0 + refresh + 1.0, {"ETH": 4_400.0}))
+        assert engine.gas_readings["base"]["source"] == "chain-stale"
+        assert engine.bots[route.route_id].gas_source == "chain-stale"
+        assert route.gas_usd == pytest.approx(good * 1.1)
+        assert engine.gas_readings["base"]["at"] == pytest.approx(1_000.0)
+        late = 1_000.0 + GAS_STALE_REFRESHES * refresh + 2.0
+        asyncio.run(engine._refresh_gas(late, {"ETH": 4_400.0}))
+        assert engine.gas_readings["base"]["source"] == "table"
+        assert route.gas_usd == pytest.approx(CHAIN_GAS_USD["base"])
+        assert engine.gas_read_failures == 2
+
     def test_no_native_price_falls_back_to_the_table(self):
         rpc = _rpc(gas_wei=10_000_000)
         engine, route = _engine(rpc, eth_mid=0.0)

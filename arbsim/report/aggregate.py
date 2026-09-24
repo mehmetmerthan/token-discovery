@@ -119,6 +119,7 @@ class RouteSummary:
     declined_book_consumed: int = 0
     book_trim_usd: float = 0.0
     impacted_trades: int = 0
+    impacted_cycles: int = 0
     own_impact_reconciled: int = 0
     own_impact_expired: int = 0
     book_market: str = ""
@@ -130,6 +131,9 @@ class RouteSummary:
     book_levels_refilled: int = 0
     book_levels_expired_unchanged: int = 0
     book_levels_relocated: int = 0
+    book_level_moves: int = 0
+    """Times the relocated levels were found again, every move counted:
+    one order followed along a re-quoted grid is one level and many moves."""
     conditional_drift_draws: int = 0
     pooled_drift_draws: int = 0
     """Draws from every route's follow-ups, for want of the route's own."""
@@ -284,6 +288,7 @@ class RouteSummary:
             "declined_book_consumed": self.declined_book_consumed,
             "book_trim_usd": round(self.book_trim_usd, 2),
             "impacted_trades": self.impacted_trades,
+            "impacted_cycles": self.impacted_cycles,
             "own_impact_reconciled": self.own_impact_reconciled,
             "own_impact_expired": self.own_impact_expired,
             "book_market": self.book_market,
@@ -291,6 +296,7 @@ class RouteSummary:
             "book_levels_refilled": self.book_levels_refilled,
             "book_levels_expired_unchanged": self.book_levels_expired_unchanged,
             "book_levels_relocated": self.book_levels_relocated,
+            "book_level_moves": self.book_level_moves,
             "conditional_drift_draws": self.conditional_drift_draws,
             "pooled_drift_draws": self.pooled_drift_draws,
             "adverse_drift_draws": self.adverse_drift_draws,
@@ -376,6 +382,11 @@ class TokenSummary:
     @property
     def pooled_drift_draws(self) -> int:
         return sum(route.pooled_drift_draws for route in self.routes)
+
+    @property
+    def conditional_drift_samples(self) -> int:
+        """Open-gap follow-ups the token's routes collected of their own."""
+        return sum(route.conditional_drift_samples for route in self.routes)
 
     @property
     def adverse_drift_draws(self) -> int:
@@ -620,7 +631,9 @@ class RunSummary:
     confirmation: dict = field(default_factory=dict)
     book_markets: dict[str, dict[str, int]] = field(default_factory=dict)
     """Per exchange market, what the levels our fills took did next:
-    ``gone``, ``refilled``, ``held`` unchanged, ``relocated``. Read once
+    ``gone``, ``refilled``, ``held`` unchanged, ``relocated`` (each a
+    count of levels we took), and ``moves`` (every time a relocated level
+    was found again). Read once
     per market from the memories the routes share, token and bridge books
     alike, because the per-route figures repeat the market's."""
 
@@ -632,14 +645,14 @@ class RunSummary:
         (a report rebuilt from a saved run) fall back to the routes, one
         figure per ``book_market``.
         """
-        keys = ("gone", "refilled", "held", "relocated")
+        keys = ("gone", "refilled", "held", "relocated", "moves")
         totals = dict.fromkeys(keys, 0)
         if self.book_markets:
             for counts in self.book_markets.values():
                 for key in keys:
                     totals[key] += counts.get(key, 0)
             return totals
-        per_market: dict[str, tuple[int, int, int, int]] = {}
+        per_market: dict[str, tuple[int, ...]] = {}
         for token in self.tokens:
             for index, route in enumerate(token.routes):
                 market = route.book_market or f"{token.token}#{index}"
@@ -648,6 +661,7 @@ class RunSummary:
                     route.book_levels_refilled,
                     route.book_levels_expired_unchanged,
                     route.book_levels_relocated,
+                    route.book_level_moves,
                 )
                 per_market[market] = tuple(
                     map(max, per_market.get(market, counts), counts)
@@ -761,12 +775,13 @@ def _book_markets(bots) -> dict[str, dict[str, int]]:
                 continue
             seen.add(id(memory))
             counts = markets.setdefault(
-                symbol, {"gone": 0, "refilled": 0, "held": 0, "relocated": 0}
+                symbol, {"gone": 0, "refilled": 0, "held": 0, "relocated": 0, "moves": 0}
             )
             counts["gone"] += memory.gone
             counts["refilled"] += memory.refilled
             counts["held"] += memory.held_unchanged
             counts["relocated"] += memory.relocated
+            counts["moves"] += getattr(memory, "relocation_hops", 0)
     return {
         symbol: counts
         for symbol, counts in sorted(markets.items())
@@ -812,6 +827,7 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.declined_book_consumed = bot.stats.declined_book_consumed
     summary.book_trim_usd = bot.stats.book_trim_usd
     summary.impacted_trades = bot.stats.impacted_trades
+    summary.impacted_cycles = bot.stats.impacted_cycles
     summary.own_impact_reconciled = bot.stats.own_impact_reconciled
     summary.own_impact_expired = bot.stats.own_impact_expired
     summary.book_market = route.cex_symbol
@@ -819,6 +835,7 @@ def _summarise_route(bot: RouteBot, config: Config) -> RouteSummary:
     summary.book_levels_refilled = bot.book_memory.refilled
     summary.book_levels_expired_unchanged = bot.book_memory.held_unchanged
     summary.book_levels_relocated = bot.book_memory.relocated
+    summary.book_level_moves = bot.book_memory.relocation_hops
     summary.conditional_drift_draws = bot.drift.conditional_draws
     summary.pooled_drift_draws = bot.drift.pooled_draws
     summary.adverse_drift_draws = bot.drift.adverse_draws
@@ -974,8 +991,9 @@ def _walked_side(bot: RouteBot) -> str | None:
 
     The side most of its trades took (``bid`` buys at the exchange, ``ask``
     sells there; a taker trade records its direction instead), else the
-    direction of the last gap it screened; ``None`` when neither says, and
-    the deeper side is then the capacity.
+    direction of the last edge it screened (``screen_direction``, not the
+    drift model's ``gap_direction``, which evaluation resets); ``None`` when
+    neither says, and the deeper side is then the capacity.
     """
     buys = {"bid", Direction.BUY_CEX_SELL_DEX.value}
     sells = {"ask", Direction.BUY_DEX_SELL_CEX.value}
@@ -983,7 +1001,7 @@ def _walked_side(bot: RouteBot) -> str | None:
     asks = sum(1 for trade in bot.trades if trade.side in sells)
     if bids != asks:
         return "bid" if bids > asks else "ask"
-    direction = getattr(bot, "gap_direction", 0)
+    direction = getattr(bot, "screen_direction", 0)
     if direction > 0:
         return "ask"
     if direction < 0:

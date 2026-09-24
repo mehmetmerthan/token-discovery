@@ -131,6 +131,27 @@ class TestInTheBot:
         assert with_impact.stats.impacted_trades == 1
         assert any(leg["leg"] == "own impact" for leg in two[0].legs)
 
+    def test_a_cycle_priced_with_our_swap_but_not_sent_is_not_a_trade(self):
+        """Review of 2026-09-24: the count was taken when the cycle was
+        priced, before the floor decided whether to send it, so a declined
+        cycle read as a trade (POP: 26 trades, 7 with an own-impact leg,
+        counter 11). Trades are now counted as they settle; priced cycles
+        are counted apart."""
+        bot, first, _ = self._two_trades(True)
+        assert len(first) == 1
+        bot.config.capital.min_profit_usd = 1_000_000.0
+        third = bot.evaluate(
+            _shallow(2.0 * 0.9988).to_pool(), _book(), None, 1.0, time.time() + 12.0
+        )
+        assert third == []
+        booked_with_impact = sum(
+            1
+            for trade in bot.trades
+            if any(leg["leg"] == "own impact" for leg in trade.legs)
+        )
+        assert bot.stats.impacted_trades == booked_with_impact == 1
+        assert bot.stats.impacted_cycles == 2
+
     def test_the_repeat_guard_and_drift_see_the_observed_pool(self):
         bot = RouteBot(make_route(pool=_shallow()), _config())
         now = time.time()

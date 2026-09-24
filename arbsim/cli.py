@@ -530,6 +530,11 @@ def _confirmation_stats(config: Config, engine, rpc) -> dict:
                     else round(reading["gas_price_gwei"], 6)
                 ),
                 "native_usd": reading.get("native_usd"),
+                "age_seconds": (
+                    round(getattr(engine, "_gas_checked_at", reading["at"]) - reading["at"], 1)
+                    if reading.get("source") == "chain-stale" and "at" in reading
+                    else None
+                ),
             }
             for chain, reading in sorted(engine.gas_readings.items())
         },

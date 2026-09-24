@@ -157,18 +157,49 @@ class TestNoCoinFlip:
         assert all(draw == pytest.approx(-90.0, rel=1e-6) for draw in draws)
         assert fresh.pooled_draws == 20 and fresh.adverse_draws == 0
 
+    def test_the_route_that_owns_the_reversals_is_charged_them(self):
+        """Review of 2026-09-24: AKE collects 3-7 follow-ups in twelve hours,
+        never the eight the old rule waited for, so it drew from a pool of
+        mostly non-reversing routes and was booked a winner in half the
+        seeds. With four of its own at 100 bps it now pays 100 bps on every
+        draw, whatever POP's forty zeros say."""
+        shared: deque = deque(maxlen=4096)
+        for _ in range(40):
+            shared.append((0.0, 2.0, "POP"))
+        ake = ExecutionDrift(latency_seconds=2.0, seed=4, pooled=shared, owner="AKE")
+        for index in range(4):
+            ake.observe(6.0 * index, 1.0, gap_open=True, closing_direction=1)
+            ake.observe(6.0 * index + 2.0, 1.01)
+        assert ake.conditional_count == 4 < MIN_SAMPLES
+        draws = [ake.draw_bps() for _ in range(400)]
+        assert all(draw == pytest.approx(-100.0, rel=1e-6) for draw in draws)
+        assert ake.conditional_draws == 400 and ake.pooled_draws == 0
+        assert ake.typical_closing_bps() == pytest.approx(100.0, rel=1e-6)
+
+    def test_a_single_own_follow_up_outranks_the_pool(self):
+        shared: deque = deque(maxlen=4096)
+        for _ in range(40):
+            shared.append((0.0, 2.0, "POP"))
+        mubarak = ExecutionDrift(latency_seconds=2.0, seed=7, pooled=shared, owner="MUBARAK")
+        mubarak.observe(0.0, 1.0, gap_open=True, closing_direction=1)
+        mubarak.observe(2.0, 1.0075)
+        assert all(mubarak.draw_bps() == pytest.approx(-75.0, rel=1e-6) for _ in range(50))
+        assert mubarak.pooled_draws == 0
+
     def test_one_busy_route_cannot_drown_the_pool(self):
         """POP's standing gap gave 36 of 45 pooled samples at ~0 bps on the
-        final recording; drawn unweighted, AKE (112 bps reversals) was
-        charged nothing. A route is picked first, then its sample."""
+        final recording. A route with none of its own picks a route first,
+        then its sample, so AKE's four reversals weigh as much as POP's
+        forty zeros."""
         shared: deque = deque(maxlen=4096)
         for _ in range(40):
             shared.append((0.0, 2.0, "POP"))
         for _ in range(4):
             shared.append((100.0, 2.0, "AKE"))
-        fresh = ExecutionDrift(latency_seconds=2.0, seed=4, pooled=shared, owner="MUBARAK")
+        fresh = ExecutionDrift(latency_seconds=2.0, seed=4, pooled=shared, owner="TOKEN")
         for index in range(MIN_SAMPLES + 1):
             fresh.observe(float(index), 1.0)
+        assert fresh.conditional_count == 0
         draws = [fresh.draw_bps() for _ in range(400)]
         reversals = sum(1 for draw in draws if draw == pytest.approx(-100.0))
         assert 0.4 < reversals / len(draws) < 0.6
@@ -317,8 +348,15 @@ class TestOwnImpactDecays:
         assert len(bot._pending_swaps) == 1
 
     def test_the_half_life_is_configured(self):
-        assert Config().own_impact.half_life_seconds == 300.0
-        assert Config.load("config.yaml").own_impact.half_life_seconds == 300.0
+        assert Config().own_impact.half_life_seconds == 2_000.0
+        assert Config.load("config.yaml").own_impact.half_life_seconds == 2_000.0
+
+    def test_the_default_decays_no_faster_than_any_measured_pool(self):
+        """Review of 2026-09-24: the slowest measured pool kept 90% of a
+        move at 300 s. Our swap must keep at least that much, or the next
+        cycle is priced on a pool that has forgotten it too soon."""
+        half_life = Config().own_impact.half_life_seconds
+        assert 0.5 ** (300.0 / half_life) >= 0.90
 
 
 # -- 3. the floor decides whether to send, not whether to book -------------
@@ -457,10 +495,20 @@ class TestBelievability:
         bot.spread_samples.add(250.0)
         buy = Direction.BUY_CEX_SELL_DEX
         widest = _screen_gap_in_trade_basis(250.0, buy)
-        assert bot._outcome_is_believable(self._trip(widest + OUTCOME_TOLERANCE_BPS - 0.5), buy)
-        assert not bot._outcome_is_believable(self._trip(widest + OUTCOME_TOLERANCE_BPS + 0.5), buy)
+        assert bot._outcome_is_believable(self._trip(widest - 0.1), buy)
+        assert not bot._outcome_is_believable(self._trip(widest + 0.5), buy)
         sell = Direction.BUY_DEX_SELL_CEX
-        assert not bot._outcome_is_believable(self._trip(250.0 + OUTCOME_TOLERANCE_BPS + 0.5), sell)
+        assert bot._outcome_is_believable(self._trip(249.9), sell)
+        assert not bot._outcome_is_believable(self._trip(250.5), sell)
+
+    def test_the_audits_cases_pass_on_the_conversion_alone(self):
+        """Review of 2026-09-24: the 5 bps slack was never needed. POP's
+        widest screen 256.2 converts to 262.94 against 262.8 implied; 360.0
+        to 373.44 against 373.2; 250.0 to 256.41 against 256.4."""
+        buy = Direction.BUY_CEX_SELL_DEX
+        for screened, implied in ((256.2, 262.8), (360.0, 373.2), (250.0, 256.4)):
+            assert implied <= _screen_gap_in_trade_basis(screened, buy)
+        assert OUTCOME_TOLERANCE_BPS <= 0.01
 
 
 # -- 5. one book memory per market, shared by every route on it ------------
@@ -536,3 +584,45 @@ class TestSharedBookMemory:
         booked = sum(trade.notional_usd for trade in result.trades)
         assert len(result.trades) == 1
         assert booked <= 2.059 * 125.0 + 1e-6
+
+    def test_with_a_sequenced_book_the_second_route_prices_the_reduced_book(self):
+        """Review of 2026-09-24: every KuCoin snapshot carries a sequence,
+        and the refusal keyed by market alone turned the second route away
+        in any tick the first had filled, so the reduced book the docstrings
+        describe was priced only in tests with sequence 0. Refused per route,
+        route B takes what route A left and nothing A took."""
+        config = Config()
+        config.runtime.duration_seconds = 0.35
+        config.runtime.poll_interval_seconds = 0.1
+        config.capital.max_participation_rate = 0.0
+        config.rotation.enabled = False
+        routes = []
+        for address in ("0xPOOLA", "0xPOOLB"):
+            pool = make_pool(
+                price_native=2.0, price_usd=2.0, reserve_base=5_000_000.0,
+                chain_id="base", base_address="0xbase", quote_address="0xquote",
+            )
+            pool.pair_address = address
+            routes.append(make_route(pool=pool))
+        book = OrderBook(
+            symbol="TKN-USDT",
+            bids=(Level(2.059, 125.0), Level(2.055, 2_000.0), Level(1.90, 100_000.0)),
+            asks=(Level(2.07, 1_000.0), Level(2.10, 1_000.0)),
+            timestamp_ms=1,
+            sequence=12_345,
+        )
+        kucoin = MutableKuCoin({"TKN-USDT": {"buy": "2.059", "sell": "2.07"}}, {"TKN-USDT": book})
+        rpc = StubRpc(
+            {
+                "base:0xpoola": chain_price("0xPOOLA", 2.0),
+                "base:0xpoolb": chain_price("0xPOOLB", 2.0),
+            }
+        )
+        engine = SimulationEngine(
+            routes=routes, kucoin=kucoin, dexscreener=StubDex(), config=config, rpc=rpc
+        )
+        result = asyncio.run(engine.run())
+        assert {trade.route_id for trade in result.trades} == {r.route_id for r in routes}
+        assert len(result.trades) == 2
+        booked = sum(trade.notional_usd for trade in result.trades)
+        assert booked <= 2.059 * 125.0 + 2.055 * 2_000.0 + 1e-6

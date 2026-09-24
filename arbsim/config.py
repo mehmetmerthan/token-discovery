@@ -692,7 +692,7 @@ class RotationConfig:
     min_net_earnings_multiple: float = 2.0
     """A route pays for a transfer only out of what it has already netted.
 
-    The 24-hour run spent $39.76 on 73 transfers against $109.44 of gross
+    The 24-hour run spent $39.76 on 73 transfers against $69.68 of gross
     trading profit, including a $2.50 Ethereum deposit to enable a single
     $0.11 MOG trade. A transfer is now requested only when the route's
     realised profit, net of earlier transfers, is at least this many
@@ -733,12 +733,19 @@ class OwnImpactConfig:
     it (other flow did the same job) or by decaying with time.
     """
 
-    half_life_seconds: float = 300.0
+    half_life_seconds: float = 2_000.0
     """Half-life of a pending swap's size, in seconds; 0 disables decay.
 
     Measured retention of other traders' pool moves on these pools is
-    51-90% at 300 s, so 300 s is the short end of what was seen: the
-    impact fades no slower than the market's own moves do.
+    51-75% at 300 s on POP (a half-life of about 310-720 s) and 70-90% on
+    HANA and UB (about 580-1,970 s).  A faster decay takes our swap out of
+    the pool sooner, so the next cycle is priced on a pool that carries
+    less of it: that is the flattering direction, and the 300 s used at
+    first faded faster than any measured route.  2,000 s sits just past the
+    slowest measurement.  It decides the sign where impact matters: the
+    re-scan's HANA was +$6.67 at a 120 s recovery and -$28.99 at 600 s,
+    UB +$9.68 against -$0.47.  A swap still leaves at once when the
+    observed price moves past it.
     """
 
 

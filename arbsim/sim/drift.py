@@ -43,9 +43,9 @@ searcher who beats us takes the gap and leaves us the worse side -- and
 that claim now has its own evidence channel: when a route's gap was open
 on one chain read, the engine reads the pool again on the next cycle
 whether or not the screen still flags it, and records how far the price
-moved *toward closing the gap*.  Once a route has enough of those the
+moved *toward closing the gap*.  Once a route has one of those the
 draw comes from them, signed, and a move toward closing reduces the DEX
-leg's proceeds.  A route without enough follow-ups of its own borrows
+leg's proceeds.  A route with no follow-ups of its own borrows
 the run's pooled follow-ups, or is charged adversely (see below), and the
 report says how many draws were which.  On BR, sampled at one
 second, the gap decayed by 0.6 bps within 2 s, 1.8 within 6 s and 9.4
@@ -84,6 +84,19 @@ candidate is marketable (:meth:`ExecutionDrift.open_gap`), and a route
 short of its own samples draws from every route's conditional samples in
 the run (``pooled``) or, failing that, is charged an unconditional move
 as adverse only -- never favourable.
+
+The review of that fix found the pool still carried the reversal routes.
+A route kept borrowing until it had ``MIN_SAMPLES`` of its own, and in
+twelve hours AKE collected 3-7 and MUBARAK 2-6, so neither ever drew its
+own; the pool is picked route by route, and three of its five routes
+close at about 0 bps.  Over 20 drift seeds at the measured BSC gas the
+engine booked MUBARAK a winner in 16 and AKE in 10, where the recording
+says both lose in every seed ($10.85 booked against $7.10 recorded).  A
+route now draws from its own follow-ups as soon as it has one: on the
+same 20 seeds no route's booked sign disagrees with the recording, and
+the error is on the cautious side (AKE -$1.74 against the recording,
+MUBARAK +$0.02, AIOZ $0.00).  The pool is only for a route that has
+none.
 """
 
 from __future__ import annotations
@@ -94,8 +107,11 @@ from collections import deque
 from dataclasses import dataclass, field
 
 MIN_SAMPLES = 8
-"""Below this there is nothing to bootstrap from, and inventing a
-distribution would be the assumption this module exists to remove."""
+"""Below this the unconditional record and the run's pool are too thin to
+bootstrap from, and inventing a distribution would be the assumption this
+module exists to remove.  It does not gate a route's own follow-ups: one
+of those is evidence about the event being priced, which a pool of other
+routes is not (see :meth:`ExecutionDrift.draw_bps`)."""
 
 MAX_SAMPLES = 512
 
@@ -141,7 +157,7 @@ class ExecutionDrift:
     """Conditional samples of every route in the run, shared by the engine.
 
     Each route appends its own follow-ups here, tagged with ``owner``, as
-    well as to its own record.  A route short of its own samples draws from
+    well as to its own record.  A route with no samples of its own draws from
     this pool rather than from a coin: what open gaps do next on other thin
     pools is far better evidence than a symmetric guess.  The draw picks a
     route first and then one of its samples, so a route with a standing gap
@@ -248,7 +264,7 @@ class ExecutionDrift:
     @property
     def can_draw(self) -> bool:
         """Whether any evidence exists to displace a trade with."""
-        return self.conditional_ready or self.pooled_ready or self.ready
+        return bool(self.conditional_count) or self.pooled_ready or self.ready
 
     def _to_latency(self, closing_bps: float, elapsed: float) -> float:
         """A follow-up move rescaled to the latency window.
@@ -275,9 +291,11 @@ class ExecutionDrift:
         """Median move toward closing over the latency window, in bps.
 
         Positive means the gap typically narrows before the transaction
-        lands, which is the adverse case; zero when there is no history.
+        lands, which is the adverse case; zero when the route has no
+        follow-ups of its own.  Computed from the same samples the draw
+        uses, so it is shown from the first one.
         """
-        if not self.conditional_ready:
+        if not self.conditional_count:
             return 0.0
         ordered = sorted(self._to_latency(move, elapsed) for move, elapsed in self._conditional)
         return ordered[len(ordered) // 2]
@@ -295,13 +313,15 @@ class ExecutionDrift:
 
         In order of preference:
 
-        1. the route's own open-gap follow-ups, once it has
-           ``MIN_SAMPLES`` of them -- one observed move toward closing,
-           rescaled to the latency window and negated, since a gap that
-           narrows in flight pays the DEX leg less;
-        2. the same, drawn from every route's follow-ups in the run, once
-           those reach ``MIN_SAMPLES`` -- a route chosen uniformly, then one
-           of its samples;
+        1. the route's own open-gap follow-ups, as soon as it has one --
+           one observed move toward closing, rescaled to the latency window
+           and negated, since a gap that narrows in flight pays the DEX leg
+           less.  Waiting for ``MIN_SAMPLES`` meant AKE and MUBARAK, which
+           reverse by about 90 bps but collect only 2-7 follow-ups in twelve
+           hours, were priced from routes that do not reverse;
+        2. for a route with no follow-ups of its own, every route's
+           follow-ups in the run, once those reach ``MIN_SAMPLES`` -- a
+           route chosen uniformly, then one of its samples;
         3. one of the route's unconditional moves, charged as *adverse*.
            A taker fires only into an open gap, and open gaps on these
            pools close far more often than they widen (AKE and MUBARAK
@@ -313,7 +333,7 @@ class ExecutionDrift:
         """
         if self._rng is None:
             return 0.0
-        if self.conditional_ready:
+        if self.conditional_count:
             self.conditional_draws += 1
             move, elapsed = self._rng.choice(list(self._conditional))
             return -self._to_latency(move, elapsed)
