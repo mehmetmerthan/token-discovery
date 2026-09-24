@@ -84,11 +84,13 @@ from arbsim.live.once import (
     cex_needs,
     confirmation_phrase,
     confirmed,
+    cycle_prices,
     decide,
     evm_problems,
     executable,
     expected_after,
     gas_budget_wei,
+    kucoin_currencies,
     min_out_raw,
     quote_raw_for_usd,
     raw_from_units,
@@ -371,11 +373,14 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
         buys = direction == Direction.BUY_DEX_SELL_CEX
         token_in, token_out = (quote, base) if buys else (base, quote)
         amount_in_raw = buy_in_raw if buys else sell_in_raw
-        pool_factory = ""
+        # The router is verified against the factory that made the pool; a
+        # pool whose factory cannot be read gives it nothing to be checked on.
         try:
             pool_factory = decode_address(await rpc.call(chain, pool.pair_address, "0xc45a0155"))
-        except RpcError:
-            pass
+        except (RpcError, ValueError) as exc:
+            problem = f"the pool's factory() could not be read, so its router cannot be verified: {exc}"
+            print(f"  plan refused: {problem}")
+            return finish(1, stopped="plan refused", problem=problem)
         try:
             plan = SwapPlan(
                 chain=chain, dex=dex, kind=identity.kind, token_in=token_in, token_out=token_out,
@@ -423,7 +428,8 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
         if credentials is not None:
             report = await cex.preflight([symbol], needs)
             problems.extend(report.problems)
-            kucoin_before = {f"kucoin {c}": report.balances.get(c, Decimal(0)) for c in (base_symbol, quote_symbol)}
+            kucoin_before = {f"kucoin {c}": report.balances.get(c, Decimal(0))
+                             for c in kucoin_currencies(base_symbol, quote_symbol)}
         print("\n  preflight:")
         print(f"    wallet    {_units(units_from_raw(held_in, decimals_in))} {quote_symbol if buys else base_symbol} "
               f"(spends {_units(units_from_raw(amount_in_raw, decimals_in))}); "
@@ -473,7 +479,7 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
         runner = CycleRunner(trader=trader, cex=cex, rails=rails, cex_margin_bps=args.margin_bps)
         outcome = await runner.run(
             plan, symbol, direction, cex_price=cex_price,
-            prices_usd={native: native_usd, quote_symbol: 1.0}, notional_usd=args.notional,
+            prices_usd=cycle_prices(tickers, native, quote_symbol), notional_usd=args.notional,
         )
         rehearsed = list(outcome.dex.rehearsed) if outcome.dex is not None else []
         if not trader.armed and rehearsed and rehearsed[-1]["label"] == "approve":
@@ -521,7 +527,8 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
         if credentials is not None:
             try:
                 balances = await cex.balances()
-                after.update({f"kucoin {c}": balances.get(c, Decimal(0)) for c in (base_symbol, quote_symbol)})
+                after.update({f"kucoin {c}": balances.get(c, Decimal(0))
+                              for c in kucoin_currencies(base_symbol, quote_symbol)})
             except (OrderRejected, OrderUncertain) as exc:
                 print(f"  KuCoin balances unreadable after the cycle: {exc}")
         expected, unknown = expected_after(

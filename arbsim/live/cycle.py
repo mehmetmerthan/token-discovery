@@ -21,9 +21,12 @@ the swap, while refusing is still free.
 *The hedge is bounded, and it is one order.*  It is an immediate-or-cancel
 limit at the decided price plus a bounded margin, never a market order: the
 books this project trades are thin enough for a $50 market order to walk
-several levels.  It carries one clientOid for its whole life, and after any
-failure that leaves its fate unknown it is looked up by that clientOid
-before anything is resent -- a retry is the same order, never a second one.
+several levels.  It carries one clientOid for its whole life.  It is sent
+again only after a rate-limit refusal, which creates nothing.  After any
+send whose answer is lost it is looked up -- active or settled -- and never
+sent again: a lookup that cannot find it leaves its fate unknown, and that
+halts.  KuCoin's clientOid lookup says "order not exist" for a settled
+order too, so a resend on that answer was a second real order.
 
 *A half-done cycle halts the bot.*  When the swap succeeds and the CEX leg
 does not -- refused, unknown, or filled only in part -- we are holding
@@ -55,14 +58,12 @@ from decimal import Decimal
 
 from .evm_trade import EvmTrader, SwapPlan, SwapResult, UnsafePlan
 from .kucoin_trade import (
-    ABSENT,
     FOUND,
     UNKNOWN,
     USD_QUOTES,
     Fill,
     OrderLookup,
     OrderRejected,
-    OrderUncertain,
     new_client_oid,
     to_decimal,
 )
@@ -71,9 +72,9 @@ from .safety import HEDGE, LimitBreached, TradingHalted
 logger = logging.getLogger(__name__)
 
 CEX_RETRIES = 2
-"""Bounded: retrying forever turns one stuck leg into an unbounded loop.  A
-retry is only ever a resend of the same clientOid, and only after the
-exchange has said it has no such order, or refused it for rate."""
+"""Resends after a rate-limit refusal, the only answer that proves no order
+was created.  Bounded: retrying forever turns one stuck leg into an
+unbounded loop.  A resend carries the same clientOid."""
 
 CEX_RETRY_DELAY = 1.0
 
@@ -81,8 +82,8 @@ CEX_LOOKUPS = 3
 """How many times a lost order is looked up before its fate is unknown."""
 
 CEX_LOOKUP_DELAY = 1.0
-"""Seconds between lookups: long enough for an accepted order to become
-visible, short enough that an unhedged position is not left waiting."""
+"""Seconds between lookups: long enough for a settled order to reach the
+done list, short enough that an unhedged position is not left waiting."""
 
 FILL_CHECKS = 5
 FILL_CHECK_DELAY = 0.5
@@ -369,7 +370,34 @@ class CycleRunner:
             return outcome
 
         # -- leg two: the hedge, which we are now committed to --------------
-        # From here a failure leaves a position. The swap has settled.
+        # From here a failure leaves a position. The swap has settled, so
+        # whatever stops the rest -- an error, a Ctrl-C, a cancelled task --
+        # is recorded as exposure and halts before it propagates.
+        try:
+            return await self._hedge_and_book(
+                outcome, plan, cex_symbol, cex_side, cex_base, cex_quote, limit,
+                buys_on_dex, cex_price, gas_usd, prices_usd,
+            )
+        except BaseException as exc:
+            self._interrupted(outcome, plan, cex_symbol, cex_side, cex_base, exc)
+            raise
+
+    async def _hedge_and_book(
+        self,
+        outcome: CycleOutcome,
+        plan: SwapPlan,
+        cex_symbol: str,
+        cex_side: str,
+        cex_base: str,
+        cex_quote: str,
+        limit: Decimal,
+        buys_on_dex: bool,
+        cex_price: float,
+        gas_usd: float,
+        prices_usd: dict[str, float],
+    ) -> CycleOutcome:
+        """Hedge what the settled swap moved, then book the cycle or record
+        what is held."""
         base_decimals = await self.trader.decimals(plan.chain, plan.base_token)
         quote_decimals = await self.trader.decimals(plan.chain, plan.quote_token)
         delivered_raw = self._delivery(outcome, plan)
@@ -490,12 +518,14 @@ class CycleRunner:
         size: Decimal,
         limit: Decimal,
     ) -> tuple[str, bool]:
-        """Place the hedge once, whatever it takes; return (order id, unknown).
+        """Place the hedge exactly once; return (order id, unknown).
 
         One clientOid for the hedge's whole life.  A refusal is final unless
-        it was for rate; an attempt with no clear answer is looked up before
-        anything is resent, and resent only when the exchange twice says it
-        has no such order.
+        it was for rate.  A send with no clear answer is looked up, active
+        and settled, and never sent again: not finding it proves nothing,
+        because a settled order is invisible to the clientOid lookup and
+        can lag the done list, so the hedge is left unknown and the cycle
+        halts for a human.
         """
         client_oid = new_client_oid()
         outcome.cex_client_oid = client_oid
@@ -513,22 +543,17 @@ class CycleRunner:
                     await asyncio.sleep(CEX_RETRY_DELAY)
                     continue
                 return "", False
-            except Exception as exc:  # noqa: BLE001 - sent, fate unknown
-                logger.warning(
-                    "CEX leg attempt %d/%d has no answer: %s", attempt + 1, 1 + CEX_RETRIES, exc
-                )
-                outcome.reason = f"cex leg failed: {exc}"
-                lookup = await self._locate(client_oid)
+            except Exception as exc:  # noqa: BLE001 - may have been sent: fate unknown
+                logger.warning("CEX leg attempt %d has no answer: %s", attempt + 1, exc)
+                lookup = await self._locate(client_oid, cex_symbol)
                 if lookup.state == FOUND:
+                    outcome.reason = ""
                     return str(lookup.order.get("id") or ""), False
-                if lookup.state == UNKNOWN:
-                    outcome.reason = (
-                        f"the hedge {client_oid} may or may not exist: {lookup.detail}"
-                    )
-                    return "", True
-                if attempt < CEX_RETRIES:
-                    await asyncio.sleep(CEX_RETRY_DELAY)
-                continue
+                outcome.reason = (
+                    f"the hedge {client_oid} was sent with no answer ({exc}) and could not "
+                    f"be found: {lookup.detail}. It may have filled; it was not sent again"
+                )
+                return "", True
             if getattr(order, "dry", False):
                 # A settled swap hedged by a rehearsal: nothing was sent, so
                 # the position the swap opened is open. The arming check in
@@ -538,34 +563,24 @@ class CycleRunner:
             return order.order_id, False
         return "", False
 
-    async def _locate(self, client_oid: str) -> OrderLookup:
-        """Find out whether an order whose answer was lost exists.
+    async def _locate(self, client_oid: str, cex_symbol: str) -> OrderLookup:
+        """Look for an order whose answer was lost, a few times, a moment apart.
 
-        ``ABSENT`` only after the exchange has said so twice, a moment
-        apart: an order just accepted can take that long to become visible
-        to the lookup, and resending on the first "no such order" would
-        place a second one.  Anything else inconclusive is ``UNKNOWN``.
+        ``FOUND`` as soon as either the active lookup or the market's done
+        orders show it; otherwise ``UNKNOWN``.  Only the finding is used:
+        the order's fill is then read by its id like any other.
         """
-        absent = 0
         last = OrderLookup(UNKNOWN, detail="not looked up")
         for attempt in range(CEX_LOOKUPS):
             if attempt:
                 await asyncio.sleep(CEX_LOOKUP_DELAY)
             try:
-                last = await self.cex.find_order(client_oid)
+                last = await self.cex.find_order(client_oid, cex_symbol)
             except Exception as exc:  # noqa: BLE001 - a failed lookup proves nothing
                 last = OrderLookup(UNKNOWN, detail=f"{type(exc).__name__}: {exc}")
             if last.state == FOUND:
                 return last
-            if last.state == ABSENT:
-                absent += 1
-                if absent >= 2:
-                    return last
-            else:
-                absent = 0
-        if last.state == ABSENT:
-            return OrderLookup(UNKNOWN, detail="absent only once: " + last.detail)
-        return last
+        return OrderLookup(UNKNOWN, detail=last.detail)
 
     # -- what the swap delivered ---------------------------------------------
 
@@ -720,6 +735,38 @@ class CycleRunner:
             self.rails.record("exposed", outcome.as_dict())
             self.rails.halt(outcome.exposure_note)
         return outcome
+
+    def _interrupted(
+        self,
+        outcome: CycleOutcome,
+        plan: SwapPlan,
+        cex_symbol: str,
+        cex_side: str,
+        cex_base: str,
+        exc: BaseException,
+    ) -> None:
+        """The hedge leg stopped part way: record what may be held, and halt.
+
+        Called with any exception, ``KeyboardInterrupt`` and a cancelled task
+        included, that escapes the hedge leg after the swap settled.  A
+        cycle already booked or already recorded as exposed needs nothing
+        more.  Otherwise the hedge may have been sent as soon as its
+        clientOid exists, and until its fill has been read it is unknown.
+        The caller re-raises.
+        """
+        if outcome.exposed or (outcome.complete and outcome.pnl_usd is not None):
+            return
+        unknown = bool(outcome.cex_client_oid) and not outcome.fill
+        outcome.reason = (
+            f"interrupted after the swap settled ({type(exc).__name__}: {exc})"
+            + (f"; {outcome.reason}" if outcome.reason else "")
+        )
+        try:
+            self._exposed(outcome, plan, cex_symbol, cex_side, cex_base, unknown)
+        except BaseException as failure:  # noqa: BLE001 - the original is re-raised
+            logger.error("could not record the interrupted cycle: %s", failure)
+            if self.rails is not None:
+                self.rails.halt(f"interrupted after the swap settled: {outcome.reason}")
 
     @staticmethod
     def _realised_pnl(

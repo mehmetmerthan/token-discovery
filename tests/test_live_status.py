@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,10 @@ from arbsim.live.cycle import CycleOutcome, Direction
 from arbsim.live.evm_trade import SwapResult
 from arbsim.live.kucoin_trade import KuCoinTrader, SymbolRules
 from arbsim.live.status import (
+    NothingToResolve,
     latest_exposure,
+    open_exposures,
+    resolve,
     nonce_gap,
     nonce_state,
     read_books,
@@ -126,7 +130,12 @@ class TestTheUnwindPlanActsInTheSafeOrder:
         record = _exposed(hedge_unknown=True, cex_client_oid="abc123", hedge_size=Decimal(26000))
         (step,) = unwind_plan(record, rules=RULES, best_bid=0.0019, best_ask=0.0019)
         assert step.venue == "kucoin"
-        assert step.order == {"method": "GET", "endpoint": "/api/v1/order/client-order/abc123"}
+        # The done orders, where a settled IOC hedge is; the clientOid lookup
+        # answers "order not exist" for it, so it is named as active-only.
+        assert step.order["endpoint"] == "/api/v1/orders?status=done&symbol=POP-USDT&currentPage=1&pageSize=50"
+        assert step.order["match"] == "clientOid == abc123"
+        assert step.order["active only"] == "/api/v1/order/client-order/abc123"
+        assert "proves nothing" in step.action
 
     def test_a_partial_sale_leaves_tokens_held_which_are_sold_at_the_bid_less_the_margin(self):
         record = _exposed(
@@ -230,3 +239,70 @@ class TestOpenOrders:
         with pytest.raises(OrderRejected):
             await trader.open_orders("POP-USDT&status=done")
         assert session.requests == []
+
+
+class TestAResolvedExposureStaysResolved:
+    """The review followed the runbook's "Clearing a halt" after a partial
+    fill -- open_positions set to 0, KILL deleted -- and live_status still
+    reported the exposure and printed its sell. The log is append-only, so
+    only an appended record can say a human has handled it."""
+
+    def _log(self, tmp_path, *records) -> Path:
+        path = tmp_path / "audit.jsonl"
+        path.write_text("".join(json.dumps(r, default=str) + "\n" for r in records), encoding="utf-8")
+        return path
+
+    def test_resolving_by_the_swaps_hash_clears_the_exposure_and_its_plan(self, tmp_path):
+        exposure = _exposed(fill={"dealSize": "13000"}, hedge_size=Decimal(26378),
+                            cex_client_oid="oid1", cex_order_id="ord-1")
+        path = self._log(tmp_path, {"event": "swap", "stage": "intent", "tx": "0xswap", "nonce": 41},
+                         {"event": "swap", "stage": "mined", "tx": "0xswap", "nonce": 41}, exposure)
+        assert latest_exposure(read_jsonl(path))["dex_tx"] == "0xswap"
+        written = resolve(path, "0xSWAP", "sold 13378 POP by hand at 0.00186; books set to 0 open", now=1.0)
+        assert written["event"] == "resolved" and written["refs"] == ["0xswap", "oid1"]
+        audit = read_jsonl(path)
+        assert latest_exposure(audit) is None
+        assert open_exposures(audit) == []
+
+    def test_resolving_by_the_hedges_client_oid_works_too(self, tmp_path):
+        path = self._log(tmp_path, _exposed(hedge_unknown=True, cex_client_oid="oid7"))
+        resolve(path, "oid7", "found done in the order history: filled in full; booked")
+        assert latest_exposure(read_jsonl(path)) is None
+
+    def test_a_later_exposure_is_still_reported(self, tmp_path):
+        first = _exposed(cex_client_oid="oid1")
+        second = _exposed(cex_client_oid="oid2", dex=SwapResult(
+            tx_hash="0xsecond", sent=True, mined=True, succeeded=True, delivered_out_raw=1))
+        path = self._log(tmp_path, first)
+        resolve(path, "oid1", "flattened")
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(second, default=str) + "\n")
+        assert latest_exposure(read_jsonl(path))["dex_tx"] == "0xsecond"
+
+    def test_an_unknown_transaction_is_resolved_by_its_hash(self, tmp_path):
+        path = self._log(tmp_path, {"event": "approve", "stage": "intent", "tx": "0xa", "nonce": 1},
+                         {"event": "approve", "stage": "unknown", "tx": "0xa", "nonce": 1})
+        assert len(unresolved_transactions(read_jsonl(path))) == 1
+        resolve(path, "0xa", "receipt found: mined, succeeded; gas booked")
+        assert unresolved_transactions(read_jsonl(path)) == []
+
+    def test_a_reference_to_nothing_open_writes_nothing(self, tmp_path):
+        path = self._log(tmp_path, _exposed(cex_client_oid="oid1"))
+        before = path.read_text(encoding="utf-8")
+        with pytest.raises(NothingToResolve, match="names no open"):
+            resolve(path, "0xtypo", "done")
+        with pytest.raises(NothingToResolve, match="what was done"):
+            resolve(path, "oid1", "  ")
+        resolve(path, "oid1", "done")
+        with pytest.raises(NothingToResolve):
+            resolve(path, "oid1", "again")
+        assert path.read_text(encoding="utf-8").startswith(before)
+
+    def test_the_cli_refuses_a_reference_to_nothing_open(self, tmp_path, capsys):
+        import asyncio
+
+        from scripts.live_status import main
+
+        self._log(tmp_path, _exposed(cex_client_oid="oid1"))
+        assert asyncio.run(main(["--live-dir", str(tmp_path), "--resolve", "0xtypo", "--note", "x"])) == 1
+        assert "not resolved" in capsys.readouterr().out

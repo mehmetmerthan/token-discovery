@@ -16,6 +16,7 @@ the opposite of what this module is for.
 
 from __future__ import annotations
 
+import asyncio
 from decimal import Decimal
 
 import pytest
@@ -23,7 +24,7 @@ import pytest
 import arbsim.live.cycle as cycle_module
 from arbsim.live.cycle import CycleRunner, Direction
 from arbsim.live.evm_trade import SwapPlan, SwapResult, UnsafePlan
-from arbsim.live.kucoin_trade import ABSENT, Fill, OrderLookup
+from arbsim.live.kucoin_trade import UNKNOWN, Fill, OrderLookup, OrderRejected
 
 from .live_fakes import serve_loose_rules
 
@@ -80,17 +81,25 @@ class FakeOrder:
 
 
 class FakeCex:
-    def __init__(self, fail_times=0, dry=False):
+    """``fail_times`` sends end with no answer; ``refuse_times`` are refused
+    for rate, which is the one refusal the cycle resends."""
+
+    def __init__(self, fail_times=0, dry=False, refuse_times=0):
         self.fail_times = fail_times
+        self.refuse_times = refuse_times
         self.dry = dry
         self.calls: list[dict] = []
+        self.lookups: list[tuple] = []
 
     async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
         self.calls.append(
-            {"symbol": symbol, "side": side, "size": size_base, "price": limit_price}
+            {"symbol": symbol, "side": side, "size": size_base, "price": limit_price,
+             "client_oid": client_id}
         )
-        if len(self.calls) <= self.fail_times:
-            raise RuntimeError("exchange said no")
+        if len(self.calls) <= self.refuse_times:
+            raise OrderRejected("too many requests", code="429000")
+        if len(self.calls) <= self.refuse_times + self.fail_times:
+            raise RuntimeError("no answer")
         return FakeOrder(dry=self.dry)
 
     async def confirm_fill(self, order_id, checks=1, delay=0.0):
@@ -99,9 +108,10 @@ class FakeCex:
                     fee=Decimal("0.05"), fee_currency="USDT", active=False,
                     raw={"id": order_id, "dealSize": str(size)})
 
-    async def find_order(self, client_oid):
-        # The failures above never reach the exchange: it has no such order.
-        return OrderLookup(ABSENT, detail="order not exist")
+    async def find_order(self, client_oid, symbol=None):
+        # What KuCoin answers for an order never placed and for one settled.
+        self.lookups.append((client_oid, symbol))
+        return OrderLookup(UNKNOWN, detail="order not exist")
 
     symbol_rules = staticmethod(serve_loose_rules)
 
@@ -136,10 +146,10 @@ class FakeRails:
         self.settled.append(pnl)
 
 
-def _runner(dex_result, fail_times=0, dry=False, rails=None):
+def _runner(dex_result, fail_times=0, dry=False, rails=None, refuse_times=0):
     return CycleRunner(
         trader=FakeTrader(dex_result),
-        cex=FakeCex(fail_times=fail_times, dry=dry),
+        cex=FakeCex(fail_times=fail_times, dry=dry, refuse_times=refuse_times),
         rails=rails,
     )
 
@@ -259,26 +269,41 @@ class TestTheHappyPath:
 
 class TestTheHalfDoneCycle:
     @pytest.mark.asyncio
-    async def test_a_transient_cex_failure_is_retried(self):
-        """A market order on a liquid pair usually fails transiently."""
-        runner = _runner(_settled(), fail_times=1)
+    async def test_a_rate_limit_is_retried(self):
+        """A 429 created nothing: the same order may go again."""
+        runner = _runner(_settled(), refuse_times=1)
         outcome = await _run(runner)
         assert outcome.complete is True
         assert outcome.exposed is False
         assert len(runner.cex.calls) == 2
+        assert len({call["client_oid"] for call in runner.cex.calls}) == 1
 
     @pytest.mark.asyncio
-    async def test_a_persistent_cex_failure_leaves_us_exposed(self):
-        runner = _runner(_settled(), fail_times=99)
+    async def test_a_send_with_no_answer_is_looked_up_and_never_resent(self):
+        """It may have filled. The lookup cannot prove otherwise, so the
+        hedge is unknown, and a second send would be a second order."""
+        runner = _runner(_settled(), fail_times=1)
+        outcome = await _run(runner)
+        assert len(runner.cex.calls) == 1
+        assert runner.cex.lookups and runner.cex.lookups[0][1] == SYMBOL
+        assert outcome.complete is False
+        assert outcome.exposed is True
+        assert outcome.hedge_unknown is True
+        assert "may have filled" in outcome.exposure_note
+
+    @pytest.mark.asyncio
+    async def test_a_persistent_refusal_leaves_us_exposed(self):
+        runner = _runner(_settled(), refuse_times=99)
         outcome = await _run(runner)
         assert outcome.complete is False
         assert outcome.exposed is True
+        assert outcome.hedge_unknown is False
         assert "unhedged" in outcome.exposure_note
 
     @pytest.mark.asyncio
     async def test_retries_are_bounded(self):
         """Retrying forever turns one stuck leg into an unbounded loop."""
-        runner = _runner(_settled(), fail_times=99)
+        runner = _runner(_settled(), refuse_times=99)
         await _run(runner)
         assert len(runner.cex.calls) == 3  # one attempt plus two retries
 
@@ -286,7 +311,7 @@ class TestTheHalfDoneCycle:
     async def test_being_exposed_halts_the_bot(self):
         """Not an auto-unwind: that is how a bad minute becomes a bad day."""
         rails = FakeRails()
-        runner = _runner(_settled(), fail_times=99, rails=rails)
+        runner = _runner(_settled(), refuse_times=99, rails=rails)
         outcome = await _run(runner)
         assert outcome.exposed is True
         assert rails.is_halted()[0] is True
@@ -296,7 +321,7 @@ class TestTheHalfDoneCycle:
     @pytest.mark.asyncio
     async def test_the_exposure_names_the_transaction_and_the_side(self):
         """A human resolving this needs to know exactly what is held."""
-        runner = _runner(_settled(), fail_times=99)
+        runner = _runner(_settled(), refuse_times=99)
         outcome = await _run(runner)
         assert "0xabc" in outcome.exposure_note
         assert SYMBOL in outcome.exposure_note
@@ -317,3 +342,80 @@ class TestTheHalfDoneCycle:
         assert outcome.pnl_usd is None
         assert rails.settled == []
         assert rails.is_halted()[0] is True
+
+
+class TestAnInterruptionAfterTheSwapIsRecorded:
+    """The review's probe: a settled swap, then a Ctrl-C or a cancelled task
+    in the hedge leg. It escaped with no exposed record and no halt, while
+    the position slot stayed taken; live_status then said nothing was open."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("interruption", [asyncio.CancelledError, KeyboardInterrupt])
+    async def test_an_interrupted_hedge_is_exposed_unknown_and_halts(self, interruption):
+        class InterruptedCex(FakeCex):
+            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+                self.calls.append({"client_oid": client_id})
+                raise interruption()
+
+        rails = FakeRails()
+        runner = CycleRunner(trader=FakeTrader(_settled()), cex=InterruptedCex(), rails=rails)
+        with pytest.raises(interruption):
+            await _run(runner)
+        exposed = [payload for event, payload in rails.events if event == "exposed"]
+        assert len(exposed) == 1
+        assert exposed[0]["hedge_unknown"] is True
+        assert exposed[0]["cex_client_oid"] == runner.cex.calls[0]["client_oid"]
+        assert "interrupted" in exposed[0]["reason"]
+        assert rails.is_halted()[0] is True
+
+    @pytest.mark.asyncio
+    async def test_an_interruption_before_the_hedge_exists_is_exposed_not_unknown(self):
+        class InterruptedTrader(FakeTrader):
+            """Answers the pre-swap check, then is cancelled in the hedge leg."""
+
+            reads = 0
+
+            async def decimals(self, chain, token):
+                self.reads += 1
+                if self.reads > 1:
+                    raise asyncio.CancelledError()
+                return 18
+
+        rails = FakeRails()
+        runner = CycleRunner(trader=InterruptedTrader(_settled()), cex=FakeCex(), rails=rails)
+        with pytest.raises(asyncio.CancelledError):
+            await _run(runner)
+        exposed = [payload for event, payload in rails.events if event == "exposed"]
+        assert len(exposed) == 1
+        assert exposed[0]["hedge_unknown"] is False
+        assert runner.cex.calls == []
+        assert rails.is_halted()[0] is True
+
+    @pytest.mark.asyncio
+    async def test_an_interruption_while_reading_the_fill_leaves_it_unknown(self):
+        class InterruptedFill(FakeCex):
+            async def confirm_fill(self, order_id, checks=1, delay=0.0):
+                raise KeyboardInterrupt()
+
+        rails = FakeRails()
+        runner = CycleRunner(trader=FakeTrader(_settled()), cex=InterruptedFill(), rails=rails)
+        with pytest.raises(KeyboardInterrupt):
+            await _run(runner)
+        exposed = [payload for event, payload in rails.events if event == "exposed"]
+        assert exposed and exposed[0]["hedge_unknown"] is True
+        assert exposed[0]["cex_order_id"] == "ord-1"
+
+    @pytest.mark.asyncio
+    async def test_a_cycle_already_booked_is_not_recorded_twice(self):
+        class LateInterrupt(FakeRails):
+            def record(self, event, payload):
+                super().record(event, payload)
+                if event == "cycle":
+                    raise KeyboardInterrupt()
+
+        rails = LateInterrupt()
+        runner = CycleRunner(trader=FakeTrader(_settled()), cex=FakeCex(), rails=rails)
+        with pytest.raises(KeyboardInterrupt):
+            await _run(runner)
+        assert [event for event, _ in rails.events] == ["cycle"]
+        assert rails.is_halted()[0] is False

@@ -803,7 +803,7 @@ class EvmTrader:
     receipt_timeout: float = RECEIPT_TIMEOUT
     receipt_interval: float = RECEIPT_INTERVAL
     deadline_margin: float = DEADLINE_MARGIN
-    _verified_routers: dict[tuple[str, str, str], str] = field(default_factory=dict)
+    _verified_routers: dict[tuple[str, str, str, str], str] = field(default_factory=dict)
     _decimals: dict[tuple[str, str], int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -820,13 +820,23 @@ class EvmTrader:
         # From here on ``armed`` is fixed. It was a plain attribute that any
         # holder of the object could flip, including between the awaits
         # inside ``_send``; a decision made at construction should not be
-        # revisable by accident afterwards.
+        # revisable by accident afterwards. The rails and the RPC are fixed
+        # with it, because the two checks above are made on them: rails
+        # swapped for None, or a state-overridden view put in after the
+        # check, would undo both without touching ``armed``.
         object.__setattr__(self, "_sealed", True)
 
+    SEALED = ("armed", "rails", "rpc", "_sealed")
+
     def __setattr__(self, name: str, value: object) -> None:
-        if name == "armed" and getattr(self, "_sealed", False):
-            raise AttributeError("armed is decided at construction and cannot be changed")
+        if name in EvmTrader.SEALED and getattr(self, "_sealed", False):
+            raise AttributeError(f"{name} is decided at construction and cannot be changed")
         object.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in EvmTrader.SEALED:
+            raise AttributeError(f"{name} is decided at construction and cannot be removed")
+        object.__delattr__(self, name)
 
     # -- verification -------------------------------------------------------
 
@@ -838,8 +848,19 @@ class EvmTrader:
         and then sent through it.  So the address is not trusted on the
         strength of being in our table: it is asked which factory it
         belongs to, and that must be the factory that made the pool.
+
+        A plan that does not name its pool's factory is refused: without it
+        there is nothing to verify against, and the table's address used to
+        be accepted unchecked whenever the pool's own ``factory()`` read had
+        failed.  The verification is remembered per factory, not per venue,
+        so a pool from another deployment is checked on its own.
         """
-        key = (plan.chain.lower(), plan.dex.lower(), plan.kind)
+        if not plan.pool_factory:
+            raise UnsafePlan(
+                f"the plan does not name its pool's factory, so the {plan.dex} router on "
+                f"{plan.chain} cannot be verified: refusing to send tokens through it"
+            )
+        key = (plan.chain.lower(), plan.dex.lower(), plan.kind, plan.pool_factory.lower())
         cached = self._verified_routers.get(key)
         if cached:
             return cached
@@ -850,20 +871,19 @@ class EvmTrader:
                 f"no swap router known for {plan.dex} on {plan.chain}; "
                 "refusing to guess one"
             )
-        if plan.pool_factory:
-            try:
-                raw = await self.rpc.call(plan.chain, router, SELECTOR_FACTORY)
-                claimed = decode_address(raw)
-            except RpcError as exc:
-                raise UnsafePlan(
-                    f"could not verify router {router} on {plan.chain}: {exc}"
-                ) from exc
-            if claimed.lower() != plan.pool_factory.lower():
-                raise UnsafePlan(
-                    f"router {router} belongs to factory {claimed}, but the "
-                    f"pool was made by {plan.pool_factory}: refusing to send "
-                    "tokens through a router from a different deployment"
-                )
+        try:
+            raw = await self.rpc.call(plan.chain, router, SELECTOR_FACTORY)
+            claimed = decode_address(raw)
+        except (RpcError, ValueError) as exc:
+            raise UnsafePlan(
+                f"could not verify router {router} on {plan.chain}: {exc}"
+            ) from exc
+        if claimed.lower() != plan.pool_factory.lower():
+            raise UnsafePlan(
+                f"router {router} belongs to factory {claimed}, but the "
+                f"pool was made by {plan.pool_factory}: refusing to send "
+                "tokens through a router from a different deployment"
+            )
         self._verified_routers[key] = router
         return router
 

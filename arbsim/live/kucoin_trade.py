@@ -63,8 +63,16 @@ _SYMBOL = re.compile(r"^[A-Z0-9]{1,20}-[A-Z0-9]{1,20}$")
 """A KuCoin spot symbol, which also lands in URL paths."""
 
 FOUND = "found"
-ABSENT = "absent"
 UNKNOWN = "unknown"
+"""A lookup either finds the order or does not know.  There is no "absent":
+KuCoin's clientOid lookup (``/api/v1/order/client-order/{clientOid}``)
+answers "order not exist" both for an order never placed and for one that
+has settled, and an immediate-or-cancel order settles at once.  Reading
+that answer as absence resent a filled hedge up to twice."""
+
+DONE_ORDERS_PAGE = 50
+"""Done orders read per lookup, newest first.  One cycle places one hedge a
+minute at most, so the order being looked for is on the first page."""
 
 CLASSIC_TRADE = "trade"
 HF_TRADE = "trade_hf"
@@ -95,17 +103,18 @@ class OrderUncertain(RuntimeError):
     """A request went out and no clear answer came back.
 
     The order may exist.  Resending it could place a second, real order, so
-    the only safe next step is to look it up by its clientOid.
+    it is looked up by its clientOid and never resent: a lookup that does
+    not find it leaves its fate unknown, and that halts.
     """
 
 
 @dataclass
 class OrderLookup:
-    """What the exchange says about one clientOid.
+    """What the exchange says about one clientOid: ``FOUND`` or ``UNKNOWN``.
 
-    ``ABSENT`` only when the exchange positively says there is no such
-    order; a lookup that fails for any other reason is ``UNKNOWN``, which
-    must never be read as absent -- that is how one hedge becomes two.
+    ``UNKNOWN`` covers "no such order" as well as a failed lookup: neither
+    endpoint this reads can prove an order was never placed, so nothing
+    here can justify sending it again.
     """
 
     state: str
@@ -138,11 +147,6 @@ class Preflight:
     @property
     def ok(self) -> bool:
         return not self.problems
-
-
-def _says_absent(message: str) -> bool:
-    text = message.lower()
-    return "not exist" in text or "not found" in text or "does not exist" in text
 
 
 def new_client_oid() -> str:
@@ -473,7 +477,28 @@ class KuCoinTrader:
     cannot arm itself and a caller cannot arm it by accident.  An armed
     trader must be given the safety rails: every order clears the kill
     switch and the caps, and is on the books, before it is transmitted.
+
+    Arming and the rails are sealed once built, as on ``EvmTrader``: the
+    check that an armed trader has rails is made at construction, and an
+    attribute any holder could reassign afterwards -- ``_armed`` was one --
+    would make that check, and the decision, revisable by accident.  Slots
+    leave no ``__dict__`` to write around the guard.
     """
+
+    __slots__ = (
+        "session",
+        "credentials",
+        "_armed",
+        "rails",
+        "requests_sent",
+        "dry_requests",
+        "_rules",
+        "_booked",
+        "_key_refusal",
+        "_sealed",
+    )
+
+    SEALED = ("_armed", "rails", "_sealed")
 
     def __init__(
         self,
@@ -499,6 +524,17 @@ class KuCoinTrader:
         """Orders on the rails' books, by clientOid: one booking per order,
         however many times it is transmitted."""
         self._key_refusal = ""
+        self._sealed = True
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name in KuCoinTrader.SEALED and getattr(self, "_sealed", False):
+            raise AttributeError(f"{name} is decided at construction and cannot be changed")
+        object.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in KuCoinTrader.SEALED:
+            raise AttributeError(f"{name} is decided at construction and cannot be removed")
+        object.__delattr__(self, name)
 
     @property
     def armed(self) -> bool:
@@ -841,8 +877,8 @@ class KuCoinTrader:
         booked, so a rehearsal fails where the real order would.
 
         A clientOid is one order however often it is transmitted.  A resend
-        -- after a rate limit, or after the exchange twice said it has no
-        such order -- is booked once: counting it again filled the day's
+        -- only ever after a rate limit, which creates nothing -- is booked
+        once: counting it again filled the day's
         order and notional caps with attempts, and a cap reached that way
         refuses the resend of a hedge whose swap has already settled.  The
         resend still clears the kill switch, since a halt means no more
@@ -917,30 +953,53 @@ class KuCoinTrader:
             last = "still active"
         raise OrderUncertain(f"order {order_id}: fill unknown after {checks} reads ({last})")
 
-    async def find_order(self, client_oid: str) -> OrderLookup:
-        """Ask the exchange whether an order with this clientOid exists.
+    async def find_order(self, client_oid: str, symbol: str | None = None) -> OrderLookup:
+        """Find an order whose answer was lost, active or already settled.
 
-        The step between a failed send and a resend.  Anything short of a
-        positive answer either way is ``UNKNOWN``: a lookup that timed out
-        has not shown the order to be absent.
+        Two reads, both GETs.  The clientOid lookup sees an order only while
+        it is active: KuCoin documents that it answers "order not exist"
+        for an order that "does not exist or has been settled", and an
+        immediate-or-cancel order is settled within the request.  So the
+        market's done orders are read too, newest first, and searched for
+        the clientOid.  Found in either is ``FOUND``; anything else --
+        including "not exist" twice over -- is ``UNKNOWN``, since a settled
+        order can take a moment to reach the done list and neither read can
+        prove it was never placed.
         """
         if not _CLIENT_OID.match(client_oid or ""):
             return OrderLookup(UNKNOWN, detail=f"malformed clientOid {client_oid!r}")
+        details: list[str] = []
         endpoint = f"/api/v1/order/client-order/{client_oid}"
-        request = sign_request(self.credentials, "GET", endpoint)
         try:
-            payload = await self._send(request, {"data": None})
-        except OrderRejected as exc:
-            if _says_absent(str(exc)):
-                return OrderLookup(ABSENT, detail=str(exc))
-            return OrderLookup(UNKNOWN, detail=str(exc))
-        except OrderUncertain as exc:
-            return OrderLookup(UNKNOWN, detail=str(exc))
-        if payload.get("dry"):
-            return OrderLookup(UNKNOWN, detail="dry run: nothing was looked up")
+            payload = await self._send(sign_request(self.credentials, "GET", endpoint), {"data": None})
+        except (OrderRejected, OrderUncertain) as exc:
+            details.append(f"active lookup: {exc}")
+        else:
+            data = payload.get("data")
+            if isinstance(data, dict) and data.get("id"):
+                return OrderLookup(FOUND, order=data)
+            details.append(f"active lookup: no active order ({data!r})")
+        if symbol is None:
+            details.append("done orders not read: no symbol given")
+            return OrderLookup(UNKNOWN, detail="; ".join(details))
+        key = symbol.upper()
+        if not _SYMBOL.match(key):
+            return OrderLookup(UNKNOWN, detail=f"not a KuCoin symbol: {symbol!r}")
+        endpoint = (
+            f"/api/v1/orders?status=done&symbol={key}&currentPage=1&pageSize={DONE_ORDERS_PAGE}"
+        )
+        try:
+            payload = await self._send(sign_request(self.credentials, "GET", endpoint), {"data": None})
+        except (OrderRejected, OrderUncertain) as exc:
+            details.append(f"done orders: {exc}")
+            return OrderLookup(UNKNOWN, detail="; ".join(details))
         data = payload.get("data")
-        if isinstance(data, dict) and data.get("id"):
-            return OrderLookup(FOUND, order=data)
-        if data is None or data == {} or data == []:
-            return OrderLookup(ABSENT, detail="the exchange has no order with this clientOid")
-        return OrderLookup(UNKNOWN, detail=f"unreadable lookup answer {data!r}")
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            details.append(f"done orders: unreadable answer {data!r}")
+            return OrderLookup(UNKNOWN, detail="; ".join(details))
+        for item in items:
+            if isinstance(item, dict) and item.get("clientOid") == client_oid and item.get("id"):
+                return OrderLookup(FOUND, order=item)
+        details.append(f"done orders: not among the latest {len(items)} on {key}")
+        return OrderLookup(UNKNOWN, detail="; ".join(details))

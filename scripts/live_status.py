@@ -5,11 +5,18 @@ Read-only.  It reads the rails' own files (``exposure.json``, ``audit.jsonl``,
 through ``eth_call``/``eth_getBalance``/``eth_getTransactionCount``, each
 unresolved transaction's receipt, and -- when a KuCoin key is in the
 environment -- the account's balances and open orders through an unarmed
-trader, which transmits GETs only.  It prints the orders and swaps that
-would flatten a residual; it has no path that sends them.
+trader, which transmits GETs only.  A hedge whose fate is unknown is looked
+up there by its clientOid, among the active and the done orders.  It prints
+the orders and swaps that would flatten a residual; it has no path that
+sends them.
 
     python -m scripts.live_status --live-dir runs/live
     python -m scripts.live_status --live-dir runs/live --address 0x... --token POP=0xa3cf...
+    python -m scripts.live_status --live-dir runs/live --resolve <tx hash or clientOid> --note "..."
+
+``--resolve`` is the one write: after a human has flattened and reconciled an
+exposure, it appends a ``resolved`` record to the local audit log, so the
+exposure is no longer reported open.  It sends nothing to either venue.
 
 Exit status 0 means nothing is open: not halted, no unresolved transaction,
 no exposed cycle, no pending nonce, no open order.  Anything else is 1.
@@ -36,13 +43,15 @@ from arbsim.live import wallet as wallet_module
 from arbsim.live.credentials import KuCoinCredentials, MissingCredentials, load_kucoin
 from arbsim.live.cycle import DEFAULT_CEX_MARGIN_BPS, NATIVE_SYMBOL
 from arbsim.live.evm_trade import EvmTrader, LiveRpc, current_fees
-from arbsim.live.kucoin_trade import KuCoinTrader, OrderRejected, OrderUncertain, format_decimal
+from arbsim.live.kucoin_trade import FOUND, KuCoinTrader, OrderRejected, OrderUncertain, format_decimal
 from arbsim.live.status import (
+    NothingToResolve,
     latest_exposure,
     nonce_gap,
     nonce_state,
     read_books,
     read_jsonl,
+    resolve,
     unresolved_transactions,
     unwind_plan,
 )
@@ -101,10 +110,20 @@ async def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--address", type=str, default="", help="the wallet to read (default: from the environment)")
     parser.add_argument("--token", action="append", default=[], metavar="SYMBOL=0xADDRESS")
     parser.add_argument("--margin-bps", type=float, default=DEFAULT_CEX_MARGIN_BPS)
+    parser.add_argument("--resolve", type=str, default="", metavar="TX_OR_CLIENTOID",
+                        help="write off an exposure or transaction a human has reconciled")
+    parser.add_argument("--note", type=str, default="", help="what was done, for --resolve")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.ERROR, format="%(asctime)s %(message)s")
 
     live_dir = Path(args.live_dir)
+    if args.resolve:
+        try:
+            written = resolve(live_dir / "audit.jsonl", args.resolve, args.note)
+        except NothingToResolve as exc:
+            print(f"  not resolved: {exc}")
+            return 1
+        print(f"  resolved {', '.join(written['refs'])}: {written['note']}")
     books = read_books(live_dir)
     audit = read_jsonl(live_dir / "audit.jsonl")
     log = read_jsonl(live_dir / "live_once.jsonl")
@@ -229,10 +248,26 @@ async def main(argv: list[str] | None = None) -> int:
 
         print("\n  unwind plan (printed, NEVER sent)")
         if exposure is None:
-            print("    no exposed cycle in the audit log: nothing to flatten")
+            print("    no unresolved exposure in the audit log: nothing to flatten")
         else:
             open_items.append("exposed cycle")
             print(f"    latest exposure: {exposure.get('exposure_note') or exposure.get('reason')}")
+            client_oid = exposure.get("cex_client_oid") or ""
+            if exposure.get("hedge_unknown") and client_oid and symbol:
+                if credentials is None:
+                    print("    the hedge was not looked up: no KuCoin key in the environment")
+                else:
+                    lookup = await KuCoinTrader(session, credentials, armed=False).find_order(client_oid, symbol)
+                    if lookup.state == FOUND:
+                        order = lookup.order
+                        print(f"    the hedge {client_oid} EXISTS: order {order.get('id')}, "
+                              f"{'active' if order.get('isActive') else 'done'}, filled "
+                              f"{order.get('dealSize')} {symbol.split('-')[0]} for {order.get('dealFunds')}, "
+                              f"fee {order.get('fee')} {order.get('feeCurrency')}. Book it, flatten any "
+                              "remainder, then --resolve it")
+                    else:
+                        print(f"    the hedge {client_oid} was not found ({lookup.detail}); that does not "
+                              "prove it was never placed")
             rules = None
             best_bid = best_ask = 0.0
             if symbol:

@@ -9,7 +9,16 @@ is sent (``stage: intent``) and again when its fate is known (``mined``,
 ``unknown``, or ``not sent``); a cycle that ends holding something writes an
 ``exposed`` event with its whole outcome.  So "what is unresolved" is a
 question the log answers: an intent with no later ``mined`` or ``not sent``
-for the same hash, and the latest ``exposed`` outcome.
+for the same hash, and the latest ``exposed`` outcome -- less whatever a
+human has since written off with a ``resolved`` record.
+
+The log is append-only, so nothing in it can be marked handled after the
+fact.  Without that record an exposure flattened by hand was reprinted,
+with its unwind order, for ever: an operator who checked again was told
+to sell the same tokens a second time, and ``live_status`` could never
+exit 0 again.  ``resolve`` appends one ``resolved`` record naming the swap's
+hash or the hedge's clientOid, after the human has reconciled both venues;
+it is the one write this module makes, and it sends nothing.
 
 The unwind planner turns that outcome into the orders that would flatten
 it.  It prints and returns them; nothing here can send.  The order of its
@@ -28,6 +37,8 @@ one open position becomes two:
 from __future__ import annotations
 
 import json
+import os
+import time
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -84,13 +95,36 @@ def read_books(directory: Path) -> Books:
     return books
 
 
+RESOLVED_EVENT = "resolved"
+
+
+def _refs(record: dict) -> set[str]:
+    """What names a record: a transaction's hash, a hedge's clientOid."""
+    return {
+        str(value).lower()
+        for value in (record.get("tx"), record.get("dex_tx"), record.get("cex_client_oid"))
+        if value
+    }
+
+
+def resolved_refs(audit: list[dict]) -> set[str]:
+    """Every hash and clientOid a human has written off as handled."""
+    refs: set[str] = set()
+    for record in audit:
+        if record.get("event") == RESOLVED_EVENT:
+            refs.update(str(ref).lower() for ref in record.get("refs") or [] if ref)
+    return refs
+
+
 def unresolved_transactions(audit: list[dict]) -> list[dict]:
     """Every transaction written down as sent and never as mined or not sent.
 
     Returned in the order they were intended, each with its last known
     stage: ``intent`` (the process stopped between writing and learning)
-    or ``unknown`` (the trader waited and no receipt came).
+    or ``unknown`` (the trader waited and no receipt came).  One a human
+    has resolved is left out.
     """
+    handled = resolved_refs(audit)
     latest: dict[str, dict] = {}
     order: list[str] = []
     for record in audit:
@@ -106,15 +140,68 @@ def unresolved_transactions(audit: list[dict]) -> list[dict]:
             for key, value in record.items():
                 if key not in merged or key == "stage":
                     merged[key] = value
-    return [latest[tx] for tx in order if latest[tx].get("stage") not in RESOLVED_STAGES]
+    return [
+        latest[tx]
+        for tx in order
+        if latest[tx].get("stage") not in RESOLVED_STAGES and str(tx).lower() not in handled
+    ]
+
+
+def open_exposures(audit: list[dict]) -> list[dict]:
+    """Every cycle that ended holding something and was never resolved, oldest first."""
+    handled = resolved_refs(audit)
+    return [
+        record
+        for record in audit
+        if record.get("event") == "exposed" and not (_refs(record) & handled)
+    ]
 
 
 def latest_exposure(audit: list[dict]) -> dict | None:
-    """The most recent cycle that ended holding something, or ``None``."""
-    for record in reversed(audit):
-        if record.get("event") == "exposed":
-            return record
-    return None
+    """The most recent unresolved cycle that ended holding something, or ``None``."""
+    exposures = open_exposures(audit)
+    return exposures[-1] if exposures else None
+
+
+class NothingToResolve(ValueError):
+    """The reference names nothing open in the audit log, or says nothing."""
+
+
+def resolve(audit_path: Path, ref: str, note: str, now: float | None = None) -> dict:
+    """Write off one open exposure or unresolved transaction; return the record.
+
+    ``ref`` is a swap's hash or a hedge's clientOid, as ``live_status``
+    prints them.  It must name something still open -- a typo would
+    otherwise write off nothing and leave the operator believing the books
+    were clean -- and ``note`` must say what was done, since the log is the
+    only account of it.  Every hash and clientOid of the exposure it names
+    is resolved with it.  Appended and flushed like every audit record.
+    """
+    ref = (ref or "").strip()
+    note = (note or "").strip()
+    if not ref:
+        raise NothingToResolve("name the swap's hash or the hedge's clientOid to resolve")
+    if not note:
+        raise NothingToResolve("say what was done: the note is the only record of it")
+    audit = read_jsonl(audit_path)
+    wanted = ref.lower()
+    matched = [record for record in open_exposures(audit) if wanted in _refs(record)]
+    matched += [record for record in unresolved_transactions(audit) if wanted in _refs(record)]
+    if not matched:
+        raise NothingToResolve(f"{ref} names no open exposure or unresolved transaction")
+    refs = sorted({wanted}.union(*(_refs(record) for record in matched)))
+    line = {
+        "t": round(time.time() if now is None else now, 3),
+        "event": RESOLVED_EVENT,
+        "ref": ref,
+        "refs": refs,
+        "note": note,
+    }
+    with audit_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    return line
 
 
 def nonce_gap(latest: int, pending: int) -> int:
@@ -183,9 +270,11 @@ def unwind_plan(
         steps.append(
             UnwindStep(
                 chain,
-                f"resolve swap {record.get('dex_tx')} first: read its receipt. Mined: rerun this "
-                "tool with the outcome booked. Still pending past its deadline: cancel it at "
-                f"nonce {nonce} (below). Do not hedge until it is known.",
+                f"resolve swap {record.get('dex_tx')} first: read its receipt. Mined: hedge or "
+                "reverse what it moved by hand, book it in exposure.json, then run this tool "
+                f"with --resolve {record.get('dex_tx')} --note \"what was done\". Still pending "
+                f"past its deadline: cancel it at nonce {nonce} (below). Do not hedge until it "
+                "is known.",
                 order,
             )
         )
@@ -207,9 +296,17 @@ def unwind_plan(
         steps.append(
             UnwindStep(
                 "kucoin",
-                f"look the hedge up by its clientOid {client_oid} before anything else: it may "
-                "have filled. Do not re-place it until the exchange says what it is.",
-                {"method": "GET", "endpoint": f"/api/v1/order/client-order/{client_oid}"},
+                f"find the hedge by its clientOid {client_oid} among {symbol or 'the market'}'s "
+                "done orders before anything else: it may have filled. The clientOid lookup sees "
+                "only active orders, and 'order not exist' there is also what a settled IOC "
+                "order answers, so it proves nothing. Never place the hedge again on that "
+                "answer. With a key set, this tool reads both.",
+                {
+                    "method": "GET",
+                    "endpoint": f"/api/v1/orders?status=done&symbol={symbol}&currentPage=1&pageSize=50",
+                    "match": f"clientOid == {client_oid}",
+                    "active only": f"/api/v1/order/client-order/{client_oid}",
+                },
             )
         )
         return steps

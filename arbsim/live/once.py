@@ -471,6 +471,47 @@ def staleness(decided_at: float, now: float, max_age: float = DECISION_MAX_AGE_S
 # -- reconciliation -------------------------------------------------------------
 
 
+FEE_CURRENCIES = ("KCS",)
+"""Currencies the exchange can charge a fee in besides the market's own.
+
+The decision prices the taker fee with the KCS discount
+(``config.fees.holds_kcs``), and KuCoin takes a discounted fee in KCS.
+Unpriced, a KCS fee made every completed cycle unbookable and halted it;
+untracked, the reconciliation expected a KCS balance nobody had read."""
+
+
+def _ticker_mid(row: dict) -> float:
+    try:
+        return 0.5 * (float(row.get("buy")) + float(row.get("sell")))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def cycle_prices(
+    tickers: dict[str, dict], native_symbol: str, quote_symbol: str
+) -> dict[str, float]:
+    """Dollars per unit of every currency a cycle's costs can be paid in.
+
+    The chain's gas token and every fee currency at the mid of its USDT
+    market, from the tickers the decision was made on; the quote currency
+    at 1.0, since only dollar-quoted markets are traded.  A currency whose
+    ticker is unreadable is left out, not priced at zero: a fee charged in
+    it then halts as unbookable instead of being booked as free.
+    """
+    prices = {quote_symbol: 1.0}
+    for currency in (native_symbol, *FEE_CURRENCIES):
+        if currency and currency not in prices:
+            mid = _ticker_mid(tickers.get(f"{currency}-USDT") or {})
+            if mid > 0:
+                prices[currency] = mid
+    return prices
+
+
+def kucoin_currencies(base_symbol: str, quote_symbol: str) -> tuple[str, ...]:
+    """The exchange balances a cycle can move: the market's two and its fees'."""
+    return tuple(dict.fromkeys((base_symbol, quote_symbol, *FEE_CURRENCIES)))
+
+
 def expected_after(
     before: dict[str, Decimal],
     outcome: object,

@@ -22,7 +22,7 @@ does not test a source of profit.
 | `python -m scripts.kucoin_preflight` | reads the key's permissions, the account type, balances, symbol rules and the clock | GETs only |
 | `python -m scripts.rehearse_live` | runs `EvmTrader.execute()` against the real pool under state overrides: both directions, V3 and V2, approval then swap | `eth_call` and `eth_estimateGas` only |
 | `python -m scripts.live_once` | runs one full cycle: fresh market, the engine's decision, sizing, preflight, typed confirmation, `CycleRunner`, reconciliation, one log line | nothing (unarmed) |
-| `python -m scripts.live_status` | reads the books, the audit log, both venues' balances, the wallet's nonces and open orders, then prints an unwind plan | GETs and reads only |
+| `python -m scripts.live_status` | reads the books, the audit log, both venues' balances, the wallet's nonces and open orders, looks up a hedge whose fate is unknown, then prints an unwind plan. With `--resolve`, first appends one `resolved` record to the local audit log | GETs and reads only |
 
 ## Preconditions, all of them, before any authorised session
 
@@ -57,7 +57,10 @@ does not test a source of profit.
 4. **The fee assumption matches the account.** The decision applies the
    KCS discount (`config.fees.holds_kcs`). If the account holds no KCS,
    POP's class-3 fee is 30 bps, not 24. Set `holds_kcs: false`, or the
-   decision is 6 bps optimistic.
+   decision is 6 bps optimistic. A fee KuCoin takes in KCS is priced from
+   the KCS-USDT ticker and reconciled against the account's KCS balance.
+   Whether KuCoin reports the discounted fee in KCS has not been seen on a
+   real fill.
 5. **Clean books.** `python -m scripts.live_status --live-dir runs/live`
    exits 0: not halted, no open position, no unresolved transaction, no
    pending nonce, no open KuCoin order.
@@ -168,10 +171,16 @@ as unresolved, together with its nonce state.
      sending it, and sending it requires arming.
    - **Not mined, nonce free** (at or above the pending nonce): no node holds
      the transaction. Nothing happened. Confirm the wallet balance.
-3. A hedge that **may or may not exist** (`hedge_unknown`): look it up by
-   its clientOid (`GET /api/v1/order/client-order/<clientOid>`, printed by
-   `live_status`). Never place it again before the exchange answers. A second
-   placement is how one hedge becomes two.
+3. A hedge that **may or may not exist** (`hedge_unknown`): find it by its
+   clientOid among the market's done orders
+   (`GET /api/v1/orders?status=done&symbol=POP-USDT`, printed by
+   `live_status`, which reads it itself when the KuCoin key is set). Do not
+   rely on `GET /api/v1/order/client-order/<clientOid>`. It sees only active
+   orders, and KuCoin answers "order not exist" there for a settled order
+   too. An IOC hedge settles at once, so that answer proves nothing. Never
+   place the hedge again because a lookup did not find it. The cycle itself
+   never resends one: a second placement is how one hedge becomes two, or
+   three.
 
 ### Partial fill: the hedge filled in part, or not at all
 
@@ -234,8 +243,19 @@ done. Then:
 2. If a position was closed by hand, edit `runs/live/exposure.json`. Set
    `open_positions` to the number really open, usually 0, and add any
    realised loss to `realised_pnl_usd`.
-3. Delete `runs/live/KILL`.
-4. Run `live_status` again: it must end `NOTHING OPEN.`
+3. Resolve the exposure in the audit log, naming the swap's hash or the
+   hedge's clientOid as `live_status` printed them:
+   ```
+   python -m scripts.live_status --live-dir runs/live --resolve 0x<swap hash> --note "sold 13378 POP by hand at 0.00186; exposure.json set to 0 open"
+   ```
+   The audit log is append-only. Without this record `live_status` keeps
+   reporting the exposure and reprints its unwind order, which would be a
+   second flattening of a position already closed. The command refuses a
+   reference that names nothing open and a note that is empty. Resolve each
+   unresolved transaction the same way, by its hash, once its receipt is
+   known and booked.
+4. Delete `runs/live/KILL`.
+5. Run `live_status` again: it must end `NOTHING OPEN.`
 
 ## How arming would be added (described, not implemented)
 
@@ -263,7 +283,11 @@ confined to `scripts/live_once.py`:
   decision.
 - **The tripwire moves deliberately.** `tests/test_live_scripts.py`
   asserts that every trader in the live scripts is built with the literal
-  `armed=False` and that no option mentions arming. The authorising session
+  `armed=False`, that every call naming `armed` passes that literal, that
+  no script assigns arming, the rails or the RPC after construction or
+  reaches for `setattr` or `__dict__`, and that no option mentions arming.
+  Both traders and the rails also refuse those assignments at runtime. The
+  authorising session
   changes that test in the same commit as the flag, and the commit message
   cites the authorisation.
 - **The first armed run is one $50 cycle.** Reconcile both venues to the
@@ -271,9 +295,17 @@ confined to `scripts/live_once.py`:
   cycle. Loops, larger sizes and other routes each need their own
   authorisation.
 
-Before a first armed run, two items from the 2026-09-24 review are still
-open:
+Before a first armed run, three items from the 2026-09-24 reviews are
+still open:
 
+- **KuCoin's endpoints and account type, unverified.** KuCoin lists every
+  endpoint this trader uses (`POST /api/v1/orders`,
+  `GET /api/v1/orders/{orderId}`, the clientOid lookup) under "abandoned
+  endpoints", and merged its classic and high-frequency spot systems in
+  2024. The preflight refuses a high-frequency account, and it is not known
+  whether any account still passes. Run `kucoin_preflight` with the
+  operator's key before anything else. If it reports `hf`, the trader has
+  to be ported to `/api/v1/hf/orders` before any live test.
 - **Latency.** Every cycle sends an exact-amount approval, and receipts are
   polled every 2 s.
 - **Fee-on-transfer tokens.** A token that takes a cut is caught after the

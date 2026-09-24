@@ -183,6 +183,19 @@ class SafetyRails:
         self.audit_path = self.directory / "audit.jsonl"
         self.exposure_path = self.directory / EXPOSURE_FILE
         self._load_exposure()
+        # Arming is the rails' master switch, and like the traders' it is
+        # decided once: a plain field could be flipped by any holder.
+        object.__setattr__(self, "_sealed", True)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        if name in ("armed", "_sealed") and getattr(self, "_sealed", False):
+            raise AttributeError(f"{name} is decided at construction and cannot be changed")
+        object.__setattr__(self, name, value)
+
+    def __delattr__(self, name: str) -> None:
+        if name in ("armed", "_sealed"):
+            raise AttributeError(f"{name} is decided at construction and cannot be removed")
+        object.__delattr__(self, name)
 
     # -- the books ----------------------------------------------------------
 
