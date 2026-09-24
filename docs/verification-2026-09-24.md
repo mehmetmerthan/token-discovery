@@ -17,8 +17,8 @@ are in `docs/evidence-2026-09-24/`.
    routes as winners, and the live path would not have completed a single
    cycle. All three are fixed on `main` and covered by 592 new tests (1,720
    pass; the paper selftest passes).
-2. **Profitable: no.** One route, POP, clears every cost, at about $56 a day
-   on $4,000 of capital. It needs about $2,000 of POP held at all times, POP
+2. **Profitable: no.** One route, POP, clears every cost, at about $44–56 a
+   day on $4,000 of capital (confirmed on a second day; see the end). It needs about $2,000 of POP held at all times, POP
    cannot be hedged anywhere, and POP's typical daily move on that holding is
    about $196. Every other KuCoin route is taken inside one BSC block by
    bots we cannot outrun. Eight other exchanges, screened overnight, show
@@ -193,16 +193,46 @@ worth cents), or whether makers re-post (that needs many fills).
   sizes). The difference spans $21 to $134 per 7.7 daytime hours.
 - Our own pool impact's recovery was never measured (inferred from others'
   swaps); the 2,000 s half-life is the conservative choice.
-- One date. POP's pass needs a second day by the project's own rule: a POP
-  recording is running for that (below). HANA's value is one event; the speed
-  study is one evening; the engine's drift fix was tuned and checked on the
-  same 12-hour file.
+- Two dates for POP (its pass is now confirmed on a second day, below), but
+  both are one week of one token's regime. HANA's value is one event; the
+  speed study is one evening and one morning hour; the engine's drift fix
+  was tuned and checked on the same 12-hour file.
 - KuCoin crediting and withdrawal times were researched, not measured.
 
-## Running now, and what to do with it
+## Added 2026-09-25: POP's second day and the full venue scan
 
-- `out/venues_day1.jsonl` (venue scan, ends about 21:30 UTC):
-  `python -m scripts.analyse_venues out/venues_day1.jsonl`
-- `out/taker_reality_pop_day2.jsonl` (POP, 1 s, second day, daytime, ends
-  about 21:30 UTC): `python -m scripts.analyse_taker_reality out/taker_reality_pop_day2.jsonl`
-  and the relocation-aware replay in `docs/evidence-2026-09-24/code/rederive/`.
+**POP, second day** (`out/taker_reality_pop_day2.jsonl`, 2026-09-24
+09:53–21:23 UTC, 11.5 h, 1 s; `reports/21-22`, independently rebuilt from
+the raw rows within $0.55 per cell). The standard analyser says 550 trades
+and $96.56 at 6 s; that is price-keyed memory again. With a moved order
+counted once and our own impact charged: **270 trades, $32.50 delivered of
+$35.81 decided (91%), 52–56% of the taken notional still in the book 6 s
+later: PASS**, confirming day 1 on the same basis. Inventory-bounded at
+$1,000 per bucket ($4,000), net of transfers: pooled over both days
+**$44–47 a day** with a re-posted order of ±1% size counted as the same
+order ($51–55 with exact size only). If only levels still showing one
+second later fill, about 26% less, nearer $30–35. Against it:
+- the orders are a static grid, a fixed-size ladder that re-quotes every
+  few seconds, and ~$10 walking asks; the replay would buy 56–77% of
+  everything traded on KuCoin POP-USDT in the window;
+- the flow ran one way all day (buy on KuCoin, sell on chain), so
+  transfers took 24–25% of delivered value;
+- the ~$2,000 of POP held swung from −$192 to +$68 in 11.5 h; POP moved a
+  median 3.5% close to close over the week, fell 77% from 30 Aug to 9 Sep
+  and rose 171% on 11 Sep.
+
+**Venue scan, full 22.9 h** (`reports/19-20`, totals reproduced to the
+cent): the fully costed routes make $138.37 net at the analyser's ceiling
+(about $145 a day over 166 routes, 79 of which lose after transfers) and
+$30–41 a day under strict rules (episodes of two or more samples, no
+outlier venue, no moving book, no re-read order). The top routes are
+single-sample spikes (AKE, HUMA, BLZ), one 5-minute Arbitrum event that hit
+every WETH pool at once (ARB), outlier venues whose transfers likely do not
+clear (KuCoin 龙虾, HTX ALCH), or one small order counted repeatedly (WAI,
+POP, CARDS). The one genuine standing gap is DBR on Solana, about $16 a day
+for the whole pool. None merits a 1-second recording. Not examined, because
+MEXC publishes transfer status only to an API key: single-venue MEXC gaps
+standing for hours (the suspended-deposit signature). The one worth a
+manual check is **MEXC ANTFUN** (Solana, MEXC 30–310 bps above Jupiter,
+$70–105 in 22.9 h): if MEXC's ANTFUN deposits on Solana are open, record
+it; if not, it is the COQ pattern.

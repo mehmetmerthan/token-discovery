@@ -38,7 +38,7 @@ for a $10–50 plumbing test after the operator's own steps.**
   was a 7.7-hour figure; BSC gas is $0.0057, not $0.15; UB's pass rested on
   a 356 s-stale book; the "final" 12-hour recording ran at night
   (19:33–07:33 UTC), not 09:00–21:00.
-- POP is the only route that clears every cost: about $56/day on $4,000
+- POP is the only route that clears every cost: about $44–56/day on $4,000
   ($1,000 per bucket), holding ~$2,000 of POP that nothing can hedge (no
   perp on nine venues, Aster or Hyperliquid; no lender; no other exchange
   lists it). POP's median daily move over 14 days was 9.8% (~$196 on
@@ -54,11 +54,17 @@ for a $10–50 plumbing test after the operator's own steps.**
   two directional events, routine trades lost; a perp-hedged HANA/UB route
   captures nothing worth trading (HANA's standing ~47 bps KuCoin discount
   to the perp is the only lead, below the trade condition).
+- POP's second day (`out/taker_reality_pop_day2.jsonl`, 09-24 daytime,
+  reports 21–22) confirms the pass on the same basis: $44–47 a day pooled
+  over both days on $4,000 (moved order within 1% of size counted once),
+  ~$30–35 if only levels still showing a second later fill; the replay
+  would be 56–77% of KuCoin's POP turnover; one-way flow all day.
 - More venues: `scripts/scan_venues.py` over KuCoin, MEXC, Gate, Bitget,
-  HTX, BingX, Bybit, OKX × bsc/base/ethereum/arbitrum/solana. Night half:
-  $49.25 in 8.5 h across 102 fully-costed routes, ~$0.10–0.15 a trade.
-  Daytime half and a second-day POP recording finish 2026-09-24 ~21:30 UTC
-  (`out/venues_day1.jsonl`, `out/taker_reality_pop_day2.jsonl`).
+  HTX, BingX, Bybit, OKX × bsc/base/ethereum/arbitrum/solana, 22.9 h
+  (`out/venues_day1.jsonl`, reports 19–20): $30–41 a day under strict
+  rules across all fully-costed routes; no route merits a recording. Only
+  open item: MEXC ANTFUN (Solana) if MEXC's deposits for it are open
+  (needs a MEXC read-only key or a manual look).
 - Before any live test: operator runs `scripts/kucoin_preflight.py` with a
   trade-only key (stop if HF account: the order path would need a port to
   `/api/v1/hf/orders` and a review); decide the KCS fee setup; explicit
@@ -245,8 +251,8 @@ python -m scripts.analyse_taker_reality out/taker_reality_final.jsonl
 Default tokens: POP, MUBARAK, AIOZ, WOD, TOKEN, AKE. About 350 MB on disk;
 KuCoin request budget about 55% used. **It actually ran 2026-09-22 19:33
 to 09-23 07:33 UTC (night), and WOD is absent from the file.** POP's pass
-was never confirmed on a second day until `out/taker_reality_pop_day2.jsonl`
-(started 2026-09-24 09:52 UTC, daytime).
+was confirmed on a second day by `out/taker_reality_pop_day2.jsonl`
+(2026-09-24 09:53–21:23 UTC, daytime).
 
 **Decision rule, per route, from the replay "every 6 s, as the engine":**
 PASS only if delivered profit is positive on at least 10 replayed trades,
