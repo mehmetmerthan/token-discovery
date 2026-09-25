@@ -23,6 +23,18 @@ replicates the paper's worked example (8 check groups; must stay green).
 - `scripts/rehearse_live.py` runs the whole live path against the real
   chain and stops before broadcasting; it has no arming flag by design.
 
+## What next (2026-09-25): stop; no option beats a T-bill at any capital
+
+`docs/strategy-options-2026-09-25.md` (reports 23–28). Market structure
+(three Ethereum searchers take ~3/4 of CEX-DEX arbitrage; two BSC builders
+build 96% of blocks and arbitrage themselves), funding carry (majors 1.6–2.1%
+APR over 179 days, alt rotations negative), CEX-CEX (≈$0 at $1–10k; noisy at
+$100k on unhedged small caps), market making (VIP0 maker = taker, adverse
+selection) and LP (alt pools lose to LVR) were each measured; none scales
+with capital above T-bills. More capital, longer tests or inventory
+management do not change it; only co-location, builder access and a
+professional fee tier would, which is a different company.
+
 ## Where things stand (2026-09-24, after the verification): read this first
 
 `docs/verification-2026-09-24.md`; agents' reports and replay code in
