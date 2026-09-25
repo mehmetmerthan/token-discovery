@@ -1,0 +1,30 @@
+156 cells in 25s -> audit2/replay/results/today_day.json
+UB       engine lat=2.0 b=0 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       one    lat=2.0 b=0 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       one    lat=2.0 b=0 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       one    lat=2.0 b=0 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       one    lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       one    lat=2.0 b=0 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       one    lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=1.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=4.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+UB       engine lat=6.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+Traceback (most recent call last):
+  File "C:\Projects\Finance\token-discovery\audit2\replay\replay.py", line 736, in <module>
+    main()
+  File "C:\Projects\Finance\token-discovery\audit2\replay\replay.py", line 725, in main
+    print(f"INV {c['route']:8} {c['cadence']:6} B={c['B']:.0f} trades={c['trades']} delivered={c['delivered_usd']} "
+KeyError: 'B'

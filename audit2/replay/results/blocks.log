@@ -1,0 +1,181 @@
+179 cells in 16s -> audit2/replay/results/blocks.json
+UB       engine lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  13 wins=  13 dec=   14.61 del=   12.53 kept=0.857 still6=0.169 buy/sell=0/13 FAIL
+UB       engine lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  13 wins=  13 dec=   14.29 del=   12.20 kept=0.854 still6=0.174 buy/sell=0/13 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  10 wins=  10 dec=   10.99 del=    9.39 kept=0.854 still6=0.197 buy/sell=0/10 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.92 kept=0.77 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=2 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.62 kept=0.723 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=5 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   6 wins=   4 dec=    6.39 del=    3.65 kept=0.572 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=0 | n=   7 wins=   6 dec=   10.74 del=    9.27 kept=0.863 still6=0.16 buy/sell=0/7 FAIL
+UB       engine lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.92 kept=0.77 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=   6 wins=   6 dec=    6.58 del=    5.12 kept=0.777 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=   5 wins=   5 dec=    5.28 del=    4.91 kept=0.93 still6=0.235 buy/sell=0/5 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   5 wins=   5 dec=    4.71 del=    3.66 kept=0.777 still6=0.501 buy/sell=0/5 FAIL
+UB       engine lat=2.0 b=1 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n=  10 wins=   9 dec=    9.82 del=    7.97 kept=0.811 still6=0.233 buy/sell=0/10 FAIL
+UB       one    lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  40 wins=  39 dec=   48.48 del=   33.54 kept=0.692 still6=0.114 buy/sell=3/37 FAIL
+UB       one    lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  37 wins=  36 dec=   45.93 del=   31.20 kept=0.679 still6=0.078 buy/sell=3/34 FAIL
+UB       one    lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  29 wins=  28 dec=   34.81 del=   23.64 kept=0.679 still6=0.136 buy/sell=3/26 FAIL
+UB       one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  14 wins=  12 dec=   18.88 del=    9.41 kept=0.498 still6=0.069 buy/sell=3/11 FAIL
+UB       one    lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  14 wins=  12 dec=   18.88 del=    9.41 kept=0.498 still6=0.069 buy/sell=3/11 FAIL
+UB       one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=  11 wins=  10 dec=   13.58 del=    6.63 kept=0.488 still6=0.189 buy/sell=3/8 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.92 kept=0.77 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.92 kept=0.77 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.92 kept=0.77 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.92 kept=0.77 still6=0.19 buy/sell=0/6 FAIL
+UB       engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=   6 wins=   5 dec=    6.39 del=    4.92 kept=0.77 still6=0.19 buy/sell=0/6 FAIL
+INV UB       engine B=500 trades=3 delivered=1.53 transfers=2 ($1.01) net=0.53 /day=1.62 mtm end/low/high=5.74/-3.85/9.28
+INV UB       engine B=1000 trades=5 delivered=3.98 transfers=2 ($1.01) net=2.98 /day=9.13 mtm end/low/high=11.48/-7.71/18.55
+INV UB       engine B=2000 trades=6 delivered=4.92 transfers=2 ($1.01) net=3.91 /day=11.99 mtm end/low/high=22.96/-15.41/37.1
+INV UB       one    B=500 trades=4 delivered=2.77 transfers=0 ($0.0) net=2.77 /day=8.49 mtm end/low/high=116.56/-7.43/116.56
+INV UB       one    B=1000 trades=8 delivered=2.79 transfers=4 ($1.01) net=1.78 /day=5.46 mtm end/low/high=233.13/-14.87/233.13
+INV UB       one    B=2000 trades=14 delivered=9.41 transfers=2 ($1.01) net=8.4 /day=25.75 mtm end/low/high=466.25/-29.74/466.25
+AKE      engine lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    5.18 del=    0.15 kept=0.028 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    5.18 del=    0.15 kept=0.028 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    5.18 del=    0.15 kept=0.028 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=2 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   0 dec=    5.15 del=   -1.74 kept=-0.338 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=5 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   2 dec=    5.15 del=   -0.49 kept=-0.094 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=0 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    5.18 del=    0.14 kept=0.027 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    4.82 del=   -0.22 kept=-0.046 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   1 wins=   0 dec=    0.81 del=   -0.13 kept=-0.161 still6=0.0 buy/sell=0/1 FAIL
+AKE      engine lat=2.0 b=1 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n=   4 wins=   1 dec=    4.61 del=   -0.43 kept=-0.094 still6=0.0 buy/sell=0/4 FAIL
+AKE      one    lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  15 wins=   3 dec=   26.29 del=   -7.35 kept=-0.279 still6=0.0 buy/sell=3/12 FAIL
+AKE      one    lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  15 wins=   3 dec=   26.29 del=   -7.35 kept=-0.279 still6=0.0 buy/sell=3/12 FAIL
+AKE      one    lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  15 wins=   3 dec=   25.56 del=   -7.78 kept=-0.304 still6=0.0 buy/sell=3/12 FAIL
+AKE      one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  14 wins=   3 dec=   23.31 del=   -7.96 kept=-0.342 still6=0.0 buy/sell=3/11 FAIL
+AKE      one    lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  14 wins=   3 dec=   23.31 del=   -7.96 kept=-0.342 still6=0.0 buy/sell=3/11 FAIL
+AKE      one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   8 wins=   1 dec=    6.97 del=   -2.17 kept=-0.31 still6=0.0 buy/sell=1/7 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+AKE      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=   4 wins=   1 dec=    5.15 del=    0.11 kept=0.022 still6=0.0 buy/sell=0/4 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=2 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -1.57 kept=-0.393 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=5 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -1.59 kept=-0.398 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=0 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   1 wins=   0 dec=    3.97 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n=   1 wins=   0 dec=    3.85 del=   -1.09 kept=-0.283 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  one    lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   14.71 del=    4.98 kept=0.338 still6=0.0 buy/sell=4/3 FAIL
+MUBARAK  one    lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   14.71 del=    4.98 kept=0.338 still6=0.0 buy/sell=4/3 FAIL
+MUBARAK  one    lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   14.71 del=    4.98 kept=0.338 still6=0.0 buy/sell=4/3 FAIL
+MUBARAK  one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   15.00 del=    5.27 kept=0.352 still6=0.0 buy/sell=4/3 FAIL
+MUBARAK  one    lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   15.00 del=    5.27 kept=0.352 still6=0.0 buy/sell=4/3 FAIL
+MUBARAK  one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   4 wins=   3 dec=    5.18 del=    0.86 kept=0.166 still6=0.0 buy/sell=2/2 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+MUBARAK  engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=   1 wins=   0 dec=    3.99 del=   -0.94 kept=-0.237 still6=0.0 buy/sell=1/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=2 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=5 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=0 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    one    lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.52 del=    0.52 kept=0.992 still6=0.0 buy/sell=2/0 FAIL
+TOKEN    one    lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.52 del=    0.52 kept=0.992 still6=0.0 buy/sell=2/0 FAIL
+TOKEN    one    lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.52 del=    0.52 kept=0.992 still6=0.0 buy/sell=2/0 FAIL
+TOKEN    one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.52 del=    0.51 kept=0.992 still6=0.0 buy/sell=2/0 FAIL
+TOKEN    one    lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.52 del=    0.51 kept=0.992 still6=0.0 buy/sell=2/0 FAIL
+TOKEN    one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   1 wins=   1 dec=    0.21 del=    0.21 kept=0.98 still6=0.0 buy/sell=1/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+TOKEN    engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=   0 wins=   0 dec=    0.00 del=    0.00 kept=None still6=None buy/sell=0/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   3 wins=   3 dec=    0.54 del=    0.08 kept=0.144 still6=0.0 buy/sell=3/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   3 wins=   3 dec=    0.54 del=    0.08 kept=0.144 still6=0.0 buy/sell=3/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.085 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=2 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.089 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=5 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   1 dec=    0.50 del=    0.01 kept=0.022 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=0 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.085 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.081 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   1 wins=   0 dec=    0.07 del=   -0.00 kept=-0.062 still6=0.0 buy/sell=1/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n=   2 wins=   0 dec=   -0.13 del=   -0.25 kept=1.923 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     one    lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   5 wins=   5 dec=    3.51 del=    2.56 kept=0.728 still6=0.024 buy/sell=5/0 FAIL
+AIOZ     one    lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   5 wins=   5 dec=    3.51 del=    2.56 kept=0.728 still6=0.024 buy/sell=5/0 FAIL
+AIOZ     one    lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   3 wins=   3 dec=    3.44 del=    2.49 kept=0.722 still6=0.025 buy/sell=3/0 FAIL
+AIOZ     one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   3 wins=   3 dec=    3.44 del=    2.48 kept=0.722 still6=0.025 buy/sell=3/0 FAIL
+AIOZ     one    lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   3 wins=   3 dec=    3.44 del=    2.48 kept=0.722 still6=0.025 buy/sell=3/0 FAIL
+AIOZ     one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   2 wins=   1 dec=    0.10 del=    0.03 kept=0.305 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+AIOZ     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=   2 wins=   2 dec=    0.50 del=    0.04 kept=0.084 still6=0.0 buy/sell=2/0 FAIL
+HANA     engine lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   8 wins=   6 dec=   24.33 del=   12.57 kept=0.517 still6=0.19 buy/sell=8/0 FAIL
+HANA     engine lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   8 wins=   6 dec=   24.33 del=   12.57 kept=0.517 still6=0.19 buy/sell=8/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=   8 wins=   6 dec=   24.33 del=   12.57 kept=0.517 still6=0.19 buy/sell=8/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   22.79 del=   11.28 kept=0.495 still6=0.198 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=2 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   4 dec=   22.79 del=   21.92 kept=0.962 still6=0.198 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=5 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   3 dec=   22.79 del=   10.50 kept=0.461 still6=0.198 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=0 | n=   8 wins=   6 dec=   26.24 del=   14.73 kept=0.561 still6=0.162 buy/sell=7/1 FAIL
+HANA     engine lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   22.79 del=   11.28 kept=0.495 still6=0.198 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=   7 wins=   5 dec=   23.05 del=   11.35 kept=0.492 still6=0.196 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=   6 wins=   5 dec=   20.99 del=    9.92 kept=0.473 still6=0.203 buy/sell=5/1 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=   6 wins=   5 dec=   10.13 del=    6.95 kept=0.686 still6=0.358 buy/sell=6/0 FAIL
+HANA     engine lat=2.0 b=1 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n=   7 wins=   4 dec=   22.79 del=   11.27 kept=0.495 still6=0.212 buy/sell=7/0 FAIL
+HANA     one    lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  26 wins=  22 dec=   68.58 del=   49.38 kept=0.72 still6=0.014 buy/sell=24/2 FAIL
+HANA     one    lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  24 wins=  20 dec=   64.91 del=   43.91 kept=0.676 still6=0.013 buy/sell=22/2 FAIL
+HANA     one    lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  23 wins=  19 dec=   64.78 del=   43.78 kept=0.676 still6=0.013 buy/sell=21/2 FAIL
+HANA     one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  16 wins=  13 dec=   56.81 del=   36.93 kept=0.65 still6=0.016 buy/sell=14/2 FAIL
+HANA     one    lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  17 wins=  13 dec=   52.71 del=   32.75 kept=0.621 still6=0.012 buy/sell=15/2 FAIL
+HANA     one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=  10 wins=   7 dec=   17.85 del=   11.27 kept=0.631 still6=0.02 buy/sell=8/2 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=   7 wins=   5 dec=   22.79 del=   11.28 kept=0.495 still6=0.198 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=   7 wins=   5 dec=   22.79 del=   11.28 kept=0.495 still6=0.198 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=   7 wins=   5 dec=   22.42 del=   10.91 kept=0.486 still6=0.218 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=   7 wins=   5 dec=   22.42 del=   10.91 kept=0.486 still6=0.218 buy/sell=7/0 FAIL
+HANA     engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=   7 wins=   5 dec=   22.42 del=   10.91 kept=0.486 still6=0.218 buy/sell=7/0 FAIL
+INV HANA     engine B=500 trades=5 delivered=6.48 transfers=2 ($0.01) net=6.47 /day=19.83 mtm end/low/high=96.83/-122.95/96.83
+INV HANA     engine B=1000 trades=5 delivered=6.48 transfers=2 ($0.01) net=6.47 /day=19.83 mtm end/low/high=193.66/-245.91/193.66
+INV HANA     engine B=2000 trades=7 delivered=11.28 transfers=0 ($0.0) net=11.28 /day=34.58 mtm end/low/high=387.32/-491.81/387.32
+INV HANA     one    B=500 trades=12 delivered=13.75 transfers=5 ($1.01) net=12.74 /day=39.05 mtm end/low/high=93.28/-132.96/93.28
+INV HANA     one    B=1000 trades=12 delivered=13.75 transfers=2 ($0.01) net=13.75 /day=42.15 mtm end/low/high=186.56/-265.92/186.56
+INV HANA     one    B=2000 trades=15 delivered=32.4 transfers=2 ($0.01) net=32.39 /day=99.29 mtm end/low/high=373.13/-531.85/373.13
+POP      engine lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 851 wins= 851 dec=  344.99 del=  345.59 kept=1.002 still6=0.732 buy/sell=842/9 PASS
+POP      engine lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 265 wins= 265 dec=   88.54 del=   88.49 kept=0.999 still6=0.562 buy/sell=261/4 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 112 wins= 112 dec=   27.94 del=   28.01 kept=1.003 still6=0.721 buy/sell=109/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  96 wins=  96 dec=   22.34 del=   22.32 kept=0.999 still6=0.665 buy/sell=93/3 PASS
+POP      engine lat=2.0 b=2 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  96 wins=  96 dec=   22.34 del=   22.19 kept=0.993 still6=0.665 buy/sell=93/3 PASS
+POP      engine lat=2.0 b=5 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  96 wins=  96 dec=   22.34 del=   21.90 kept=0.98 still6=0.665 buy/sell=93/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=0 | n= 101 wins= 101 dec=   23.33 del=   23.33 kept=1.0 still6=0.686 buy/sell=98/3 PASS
+POP      engine lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  74 wins=  74 dec=   19.00 del=   19.03 kept=1.002 still6=0.681 buy/sell=71/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n= 110 wins= 110 dec=   25.46 del=   25.50 kept=1.001 still6=0.696 buy/sell=107/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=  64 wins=  64 dec=   14.73 del=   14.83 kept=1.006 still6=0.643 buy/sell=59/5 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=  92 wins=  92 dec=   19.96 del=   19.97 kept=1.001 still6=0.795 buy/sell=88/4 PASS
+POP      engine lat=2.0 b=1 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n= 259 wins= 166 dec=   49.73 del=   49.68 kept=0.999 still6=0.56 buy/sell=255/4 PASS
+POP      one    lat=2.0 b=1 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=2326 wins=2322 dec=  964.39 del=  963.35 kept=0.999 still6=0.71 buy/sell=2300/26 PASS
+POP      one    lat=2.0 b=1 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 512 wins= 509 dec=  156.45 del=  156.86 kept=1.003 still6=0.355 buy/sell=503/9 PASS
+POP      one    lat=2.0 b=1 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 149 wins= 148 dec=   36.17 del=   35.15 kept=0.972 still6=0.443 buy/sell=142/7 PASS
+POP      one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n= 128 wins= 127 dec=   28.05 del=   26.99 kept=0.962 still6=0.443 buy/sell=120/8 PASS
+POP      one    lat=2.0 b=1 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n= 100 wins=  99 dec=   25.55 del=   24.69 kept=0.966 still6=0.39 buy/sell=93/7 PASS
+POP      one    lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n= 123 wins= 122 dec=   27.52 del=   26.78 kept=0.973 still6=0.554 buy/sell=116/7 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=  96 wins=  96 dec=   22.34 del=   22.32 kept=0.999 still6=0.665 buy/sell=93/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=  96 wins=  96 dec=   22.54 del=   22.52 kept=0.999 still6=0.6 buy/sell=93/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=  96 wins=  96 dec=   22.16 del=   22.11 kept=0.998 still6=0.601 buy/sell=93/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=  96 wins=  96 dec=   22.16 del=   22.11 kept=0.998 still6=0.601 buy/sell=93/3 PASS
+POP      engine lat=2.0 b=1 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=  96 wins=  96 dec=   22.16 del=   22.11 kept=0.998 still6=0.601 buy/sell=93/3 PASS
+INV POP      engine B=500 trades=93 delivered=20.75 transfers=8 ($5.22) net=15.53 /day=47.61 mtm end/low/high=24.18/-63.7/52.28
+INV POP      engine B=1000 trades=91 delivered=21.55 transfers=4 ($2.64) net=18.9 /day=57.94 mtm end/low/high=56.46/-127.4/112.89
+INV POP      engine B=2000 trades=96 delivered=22.32 transfers=2 ($1.38) net=20.94 /day=64.2 mtm end/low/high=116.98/-254.8/229.95
+INV POP      one    B=500 trades=109 delivered=24.4 transfers=8 ($5.32) net=19.09 /day=58.53 mtm end/low/high=23.91/-63.7/67.74
+INV POP      one    B=1000 trades=127 delivered=26.33 transfers=4 ($2.66) net=23.68 /day=72.6 mtm end/low/high=55.93/-127.4/141.11
+INV POP      one    B=2000 trades=128 delivered=26.99 transfers=2 ($1.39) net=25.6 /day=78.48 mtm end/low/high=115.92/-254.8/286.44
+EXIT=0

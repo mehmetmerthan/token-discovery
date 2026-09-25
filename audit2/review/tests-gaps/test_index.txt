@@ -1,0 +1,1575 @@
+tests/test_amm.py:42:    def test_rejects_non_positive_reserves(self, kwargs):
+tests/test_amm.py:47:    def test_rejects_invalid_fee(self, fee):
+tests/test_amm.py:51:    def test_rejects_non_positive_weights(self):
+tests/test_amm.py:55:    def test_rejects_non_positive_concentration(self):
+tests/test_amm.py:61:    def test_eq2_constant_product(self, pool):
+tests/test_amm.py:64:    def test_direction_aware_price_is_reciprocal(self, pool):
+tests/test_amm.py:68:    def test_weighted_pool_price_accounts_for_weights(self):
+tests/test_amm.py:80:    def test_invariant_matches_conservation_function(self, pool):
+tests/test_amm.py:85:    def test_eq3_is_ratio_of_input_to_reserve(self, pool):
+tests/test_amm.py:89:    def test_exact_slippage_never_exceeds_the_approximation(self, pool):
+tests/test_amm.py:96:    def test_approximations_converge_for_small_trades(self):
+tests/test_amm.py:103:    def test_slippage_is_monotone_in_size(self, pool):
+tests/test_amm.py:110:    def test_zero_input_has_zero_slippage(self, pool):
+tests/test_amm.py:113:    def test_rejects_negative_and_infinite_input(self, pool):
+tests/test_amm.py:121:    def test_matches_uniswap_v2_closed_form(self, pool):
+tests/test_amm.py:129:    def test_output_identity_holds_exactly(self, pool):
+tests/test_amm.py:141:    def test_output_identity_holds_for_buy_side(self, pool):
+tests/test_amm.py:152:    def test_output_is_always_below_the_marginal_rate(self, pool):
+tests/test_amm.py:156:    def test_output_never_drains_the_reserve(self, pool):
+tests/test_amm.py:160:    def test_zero_in_zero_out(self, pool):
+tests/test_amm.py:163:    def test_weighted_pool_reduces_to_cpmm_at_equal_weights(self, pool):
+tests/test_amm.py:176:    def test_weighted_pool_identity_holds(self):
+tests/test_amm.py:199:    def test_round_trips_with_amount_out(self, pool, amount):
+tests/test_amm.py:205:    def test_round_trips_on_weighted_pools(self):
+tests/test_amm.py:219:    def test_rejects_draining_the_pool(self, pool):
+tests/test_amm.py:223:    def test_zero_out_needs_zero_in(self, pool):
+tests/test_amm.py:228:    def test_invariant_grows_by_the_fee(self, pool):
+tests/test_amm.py:233:    def test_zero_fee_pool_preserves_the_invariant(self):
+tests/test_amm.py:238:    def test_selling_base_lowers_the_price(self, pool):
+tests/test_amm.py:241:    def test_buying_base_raises_the_price(self, pool):
+tests/test_amm.py:244:    def test_reserves_move_by_gross_input(self, pool):
+tests/test_amm.py:251:    def test_splitting_a_swap_is_worse_once_a_fee_applies(self, pool):
+tests/test_amm.py:262:    def test_splitting_is_neutral_without_a_fee(self):
+tests/test_amm.py:278:    def test_eq12_matches_closed_form_for_a_base_trade(self, mempool_pool):
+tests/test_amm.py:290:    def test_eq18_matches_closed_form_for_a_quote_trade(self, mempool_pool):
+tests/test_amm.py:300:    def test_fair_and_fee_ordering_diverge(self, mempool_pool):
+tests/test_amm.py:314:    def test_divergence_grows_with_volume(self, mempool_pool):
+tests/test_amm.py:333:    def test_divergence_matches_published_magnitude(self, mempool_pool):
+tests/test_amm.py:349:    def test_impact_cap_is_respected(self, pool):
+tests/test_amm.py:356:    def test_impact_cap_on_weighted_pool(self):
+tests/test_amm.py:371:    def test_rejects_invalid_budget(self, pool, budget):
+tests/test_amm.py:375:    def test_deeper_pool_allows_larger_trade(self):
+tests/test_amm.py:384:    def test_concentration_deepens_effective_reserves(self):
+tests/test_amm.py:393:    def test_concentration_does_not_move_the_spot_price(self):
+tests/test_amm.py:401:def test_opposite_flips_the_side():
+tests/test_analyse_blocks_relocation.py:38:def test_walking_order_is_eaten_at_every_new_price_by_default() -> None:
+tests/test_analyse_blocks_relocation.py:47:def test_walking_order_is_counted_once_when_recognised_by_size() -> None:
+tests/test_analyse_blocks_relocation.py:55:def test_relocation_window_expires() -> None:
+tests/test_analyse_blocks_relocation.py:64:def test_genuinely_new_order_of_another_size_is_still_taken() -> None:
+tests/test_analyse_blocks_relocation.py:71:def test_bounded_replay_accepts_the_option() -> None:
+tests/test_analyse_blocks_relocation.py:80:def test_partial_take_is_remembered_while_the_level_is_unchanged() -> None:
+tests/test_book_memory.py:37:    def test_a_fill_is_subtracted_from_the_next_snapshot(self):
+tests/test_book_memory.py:46:    def test_a_level_taken_whole_disappears(self):
+tests/test_book_memory.py:53:    def test_a_level_that_left_the_book_is_forgotten(self):
+tests/test_book_memory.py:67:    def test_an_unchanged_level_is_held_past_the_window(self):
+tests/test_book_memory.py:80:    def test_only_the_growth_of_a_level_after_the_window_is_new_liquidity(self):
+tests/test_book_memory.py:91:    def test_a_level_that_shrank_is_still_the_order_we_took_from(self):
+tests/test_book_memory.py:98:    def test_inside_the_window_a_grown_level_is_still_reduced(self):
+tests/test_book_memory.py:105:    def test_sequence_zero_never_means_unchanged(self):
+tests/test_book_memory.py:111:    def test_an_equal_sequence_is_the_same_book(self):
+tests/test_book_memory.py:118:    def test_the_refusal_is_the_filling_routes_alone(self):
+tests/test_book_memory.py:128:    def test_other_symbols_are_untouched(self):
+tests/test_book_memory.py:135:    def test_an_empty_fill_records_nothing(self):
+tests/test_book_memory.py:167:    def test_without_memory_the_same_bid_is_eaten_twice(self):
+tests/test_book_memory.py:173:    def test_with_memory_it_is_eaten_once(self):
+tests/test_book_memory.py:183:    def test_new_liquidity_at_a_new_price_trades(self):
+tests/test_book_memory.py:197:    def test_an_unchanged_bid_is_never_eaten_again(self):
+tests/test_book_memory.py:204:    def test_a_refilled_bid_trades_again_after_the_window(self):
+tests/test_book_memory.py:211:    def test_an_unchanged_sequence_is_refused(self):
+tests/test_book_memory.py:217:    def test_a_moved_sequence_is_evaluated(self):
+tests/test_book_memory.py:223:    def test_the_record_matches_the_fill(self):
+tests/test_book_memory.py:234:    def test_the_report_carries_the_counters(self):
+tests/test_cex_fees.py:52:    def test_rate_times_coefficient(self):
+tests/test_cex_fees.py:56:    def test_a_missing_coefficient_means_class_a(self):
+tests/test_cex_fees.py:60:    def test_a_missing_rate_is_unknown_not_free(self):
+tests/test_cex_fees.py:65:    def test_apply_tickers_records_the_fee_and_its_source(self):
+tests/test_cex_fees.py:82:    def test_two_point_adopts_the_token_market(self):
+tests/test_cex_fees.py:88:    def test_triangular_needs_the_bridge_market_too(self):
+tests/test_cex_fees.py:96:    def test_unchanged_fees_report_no_change(self):
+tests/test_cex_fees.py:102:    def test_as_dict_shows_the_fee_and_its_source(self):
+tests/test_cex_fees.py:112:    def test_uses_the_route_fee_with_the_kcs_discount(self):
+tests/test_cex_fees.py:119:    def test_falls_back_to_the_configured_schedule(self):
+tests/test_cex_fees.py:124:    def test_the_bridge_market_keeps_its_own_class(self):
+tests/test_cex_fees.py:133:    def test_a_two_point_taker_pays_the_market_fee_once(self):
+tests/test_cex_fees.py:142:    def test_slippage_no_longer_smuggles_in_a_second_fee(self):
+tests/test_cex_fees.py:148:    def test_triangular_taker_charges_both_legs_at_their_own_fee(self):
+tests/test_cex_fees.py:162:    def test_the_papers_single_schedule_is_unchanged(self):
+tests/test_cex_fees.py:168:    def test_class_three_costs_sixteen_bps_more_per_leg(self):
+tests/test_cex_fees.py:179:    def test_the_ake_shape(self):
+tests/test_cex_fees.py:220:    def test_buy_dex_sell_cex_has_two_exchange_legs(self):
+tests/test_cex_fees.py:228:    def test_each_leg_pays_its_own_market_fee(self):
+tests/test_cex_fees.py:237:    def test_the_bridge_bought_back_is_what_was_spent(self):
+tests/test_cex_fees.py:245:    def test_the_bridge_is_not_charged_twice(self):
+tests/test_cex_fees.py:255:    def test_a_thin_bridge_book_aborts_the_cycle(self):
+tests/test_cex_fees.py:282:    def test_a_reclassified_market_is_repriced_mid_run(self):
+tests/test_cex_fees.py:299:    def test_a_ticker_without_a_rate_leaves_the_schedule_alone(self):
+tests/test_chain_confirmation.py:27:    def test_exact_reserves_are_used_verbatim(self):
+tests/test_chain_confirmation.py:36:    def test_price_only_read_synthesises_depth_at_the_true_price(self):
+tests/test_chain_confirmation.py:46:    def test_synthesised_reserves_preserve_tvl(self):
+tests/test_chain_confirmation.py:55:    def test_usd_price_scales_with_the_native_price(self):
+tests/test_chain_confirmation.py:61:    def test_repricing_refreshes_the_snapshot_timestamp(self):
+tests/test_chain_confirmation.py:67:    def test_feed_sourced_pool_is_not_marked_chain_priced(self):
+tests/test_chain_confirmation.py:71:    def test_rejects_a_non_positive_price(self, price):
+tests/test_chain_confirmation.py:75:    def test_cannot_synthesise_without_tvl(self):
+tests/test_chain_confirmation.py:163:    def test_chain_price_replaces_the_feed_price_before_booking(self):
+tests/test_chain_confirmation.py:173:    def test_trades_are_labelled_with_their_price_source(self):
+tests/test_chain_confirmation.py:182:    def test_a_gap_the_chain_denies_is_not_traded(self):
+tests/test_chain_confirmation.py:196:    def test_a_gap_the_chain_confirms_is_traded(self):
+tests/test_chain_confirmation.py:205:    def test_a_large_feed_chain_disagreement_does_not_veto_the_trade(self):
+tests/test_chain_confirmation.py:229:    def test_a_sub_floor_profit_is_not_booked(self):
+tests/test_chain_confirmation.py:250:    def test_a_profit_above_the_floor_is_booked(self):
+tests/test_chain_confirmation.py:258:    def test_losses_are_always_booked(self):
+tests/test_chain_confirmation.py:301:    def test_budget_reflects_contemporaneous_flow(self):
+tests/test_chain_confirmation.py:310:    def test_the_slower_venue_binds(self):
+tests/test_chain_confirmation.py:321:    def test_a_thinning_market_stops_earning_but_keeps_what_it_earned(self):
+tests/test_chain_confirmation.py:346:    def test_budget_depletes_as_the_route_trades(self):
+tests/test_chain_confirmation.py:365:    def test_a_trade_is_trimmed_rather_than_refused(self):
+tests/test_chain_confirmation.py:375:    def test_an_exhausted_budget_declines_the_trade(self):
+tests/test_chain_confirmation.py:383:    def test_a_trade_inside_budget_passes_untouched(self):
+tests/test_chain_confirmation.py:391:    def test_warmup_lets_a_fresh_run_trade(self):
+tests/test_chain_confirmation.py:403:    def test_missing_volume_data_does_not_halt_trading(self):
+tests/test_chain_confirmation.py:410:    def test_a_zero_rate_disables_the_cap(self):
+tests/test_chain_confirmation.py:416:    def test_the_cap_actually_limits_a_live_run(self):
+tests/test_chain_confirmation.py:433:    def test_unsupported_chain_is_skipped_by_default(self):
+tests/test_chain_confirmation.py:444:    def test_unsupported_chain_trades_on_feed_when_allowed(self):
+tests/test_chain_confirmation.py:454:    def test_a_failed_read_is_skipped_not_silently_trusted(self):
+tests/test_chain_confirmation.py:463:    def test_disabling_rpc_restores_feed_pricing(self):
+tests/test_chain_confirmation.py:473:    def test_no_rpc_client_means_no_skipping(self):
+tests/test_chain_confirmation.py:490:    def test_a_failed_route_stops_consuming_budget(self):
+tests/test_chain_confirmation.py:501:    def test_confirmable_routes_keep_their_slots(self):
+tests/test_chain_confirmation.py:514:    def test_feed_priced_mode_does_not_block_anything(self):
+tests/test_chain_confirmation.py:526:    def test_divergence_is_recorded(self):
+tests/test_chain_confirmation.py:535:    def test_significant_divergence_is_counted(self):
+tests/test_chain_confirmation.py:544:    def test_small_divergence_is_not_flagged(self):
+tests/test_chain_confirmation.py:553:    def test_confirmations_are_capped_per_tick(self):
+tests/test_chain_confirmation.py:562:    def test_zero_confirmation_cap_tracks_the_evaluation_cap(self):
+tests/test_chain_confirmation.py:578:    def test_an_unreadable_pool_is_recorded_separately(self):
+tests/test_chain_confirmation.py:588:    def test_tick_report_carries_the_confirmation_count(self):
+tests/test_chain_confirmation.py:598:    def test_supports_known_and_unknown_chains(self):
+tests/test_chain_confirmation.py:604:    def test_configured_endpoints_override_defaults(self):
+tests/test_chain_confirmation.py:608:    def test_configured_endpoints_can_add_a_chain(self):
+tests/test_chain_confirmation.py:612:    def test_identity_cache_avoids_repeat_lookups(self):
+tests/test_chain_confirmation.py:621:    def test_unidentifiable_pools_are_not_retried(self):
+tests/test_chain_confirmation.py:626:    def test_empty_request_list_short_circuits(self):
+tests/test_chain_confirmation.py:629:    def test_chain_price_reports_whether_depth_is_exact(self):
+tests/test_chain_gas.py:65:    def test_the_measured_bsc_swap(self):
+tests/test_chain_gas.py:70:    def test_nothing_known_is_nothing_charged(self):
+tests/test_chain_gas.py:74:    def test_the_fallback_table_carries_the_measured_values(self):
+tests/test_chain_gas.py:82:    def test_the_route_is_priced_from_the_chain_and_labelled(self):
+tests/test_chain_gas.py:98:    def test_it_is_read_once_per_refresh_interval(self):
+tests/test_chain_gas.py:104:    def test_a_failed_read_falls_back_to_the_table(self):
+tests/test_chain_gas.py:113:    def test_a_failed_re_read_keeps_the_last_chain_reading(self):
+tests/test_chain_gas.py:147:    def test_a_good_read_resets_the_failure_count(self):
+tests/test_chain_gas.py:166:    def test_a_long_pause_is_not_bridged_by_an_old_reading(self):
+tests/test_chain_gas.py:178:    def test_no_native_price_falls_back_to_the_table(self):
+tests/test_chain_gas.py:185:    def test_a_configured_override_is_not_read(self):
+tests/test_chain_gas.py:196:    def test_switched_off_it_keeps_the_table(self):
+tests/test_chain_gas.py:205:    def test_the_settings_load_from_config_yaml(self):
+tests/test_conditional_drift.py:27:    def test_open_gap_followups_build_the_conditional_sample(self):
+tests/test_conditional_drift.py:41:    def test_a_widening_gap_is_a_favourable_draw(self):
+tests/test_conditional_drift.py:49:    def test_the_direction_sign_is_honoured(self):
+tests/test_conditional_drift.py:58:    def test_without_gap_flags_the_draw_is_adverse_only(self):
+tests/test_conditional_drift.py:72:    def test_a_follow_up_only_closes_the_sample_once(self):
+tests/test_conditional_drift.py:79:    def test_a_late_follow_up_is_dropped(self):
+tests/test_conditional_drift.py:85:    def test_a_shorter_latency_never_scales_the_move_down(self):
+tests/test_conditional_drift.py:93:    def test_a_longer_latency_scales_the_move_up_by_root_time(self):
+tests/test_conditional_drift.py:102:    def test_the_screen_does_not_open_the_gap(self):
+tests/test_conditional_drift.py:112:    def test_a_chain_confirmed_marketable_candidate_opens_it(self):
+tests/test_conditional_drift.py:126:    def test_a_feed_priced_evaluation_does_not_open_it(self):
+tests/test_conditional_drift.py:133:    def test_a_gap_below_the_trade_condition_is_not_open(self):
+tests/test_conditional_drift.py:145:    def test_observe_chain_closes_the_open_sample(self):
+tests/test_conditional_drift.py:176:    def test_a_route_flagged_last_cycle_is_read_again(self):
+tests/test_costs_profit.py:41:    def test_round_trip(self):
+tests/test_costs_profit.py:44:    def test_known_values(self):
+tests/test_costs_profit.py:50:    def test_kcs_discount_matches_the_paper(self):
+tests/test_costs_profit.py:56:    def test_no_discount_when_kcs_not_held(self):
+tests/test_costs_profit.py:62:    def test_eq6_two_point_excludes_taker_terms(self, paper_fees):
+tests/test_costs_profit.py:69:    def test_eq7_triangular_sums_five_terms_to_65bps(self, paper_fees):
+tests/test_costs_profit.py:80:    def test_triangular_always_costs_more_than_two_point(self, paper_fees):
+tests/test_costs_profit.py:87:    def test_stable_conversion_is_added_only_when_requested(self):
+tests/test_costs_profit.py:95:    def test_total_usd_includes_fixed_gas(self, paper_fees):
+tests/test_costs_profit.py:100:    def test_breakeven_amortises_gas_over_notional(self):
+tests/test_costs_profit.py:110:    def test_breakeven_is_infinite_for_zero_notional(self, paper_fees):
+tests/test_costs_profit.py:114:    def test_as_dict_is_serialisable(self, paper_fees):
+tests/test_costs_profit.py:120:    def test_eq9_sums_withdrawal_and_wrapping(self):
+tests/test_costs_profit.py:131:    def test_economies_of_scale_in_rotation(self):
+tests/test_costs_profit.py:141:    def test_rejects_negative_notional(self):
+tests/test_costs_profit.py:147:    def test_reproduces_the_worked_example(self, paper_fees):
+tests/test_costs_profit.py:155:    def test_drift_erodes_the_realised_spread(self, paper_fees):
+tests/test_costs_profit.py:165:    def test_drift_can_turn_a_trade_unprofitable(self, paper_fees):
+tests/test_costs_profit.py:170:    def test_gas_reduces_the_net_spread(self):
+tests/test_costs_profit.py:179:    def test_net_spread_is_zero_for_zero_notional(self, paper_fees):
+tests/test_costs_profit.py:185:    def test_solves_for_the_gas_breakeven_size(self):
+tests/test_costs_profit.py:195:    def test_infinite_when_spread_does_not_cover_variable_costs(self):
+tests/test_costs_profit.py:200:    def test_zero_when_there_is_no_gas(self, paper_fees):
+tests/test_costs_profit.py:206:    def test_accumulates_cash_flows(self):
+tests/test_costs_profit.py:214:    def test_losing_trip_is_reported_as_such(self):
+tests/test_costs_profit.py:221:    def test_abort_marks_and_returns_self(self):
+tests/test_costs_profit.py:226:    def test_zero_notional_gives_zero_spread(self):
+tests/test_costs_profit.py:231:    def test_legs_are_recorded_in_order(self):
+tests/test_costs_profit.py:239:    def test_totals_partition_correctly(self):
+tests/test_costs_profit.py:252:    def test_merge_is_additive(self):
+tests/test_costs_profit.py:264:    def test_travel_counts_are_tracked(self):
+tests/test_costs_profit.py:273:    def test_version_label_selects_the_right_fee(self):
+tests/test_costs_profit.py:277:    def test_unknown_dex_falls_back_to_the_conservative_default(self):
+tests/test_costs_profit.py:280:    def test_gas_lookup_and_override(self):
+tests/test_costs_profit.py:284:    def test_unknown_chain_uses_the_default_gas(self):
+tests/test_costs_profit.py:289:    def test_roi(self):
+tests/test_costs_profit.py:293:    def test_monthly_equivalent_matches_the_papers_reporting(self):
+tests/test_costs_profit.py:297:    def test_annualise_is_linear_not_compounded(self):
+tests/test_costs_profit.py:300:    def test_zero_period_returns_zero(self):
+tests/test_declared_fee.py:27:    def test_the_fee_selector_is_derived_correctly(self):
+tests/test_declared_fee.py:44:    def test_raw_to_basis_points(self, raw, expected_bps):
+tests/test_declared_fee.py:47:    def test_the_tier_that_broke_the_headline(self):
+tests/test_declared_fee.py:54:    def test_a_concentrated_pool_records_its_tier(self):
+tests/test_declared_fee.py:67:    def test_a_constant_product_pool_has_no_tier(self):
+tests/test_declared_fee.py:80:    def test_a_chain_price_carries_it_through(self):
+tests/test_declared_fee.py:86:    def test_a_chain_price_without_a_tier_defaults_to_none(self):
+tests/test_declared_fee.py:100:    def test_a_declared_tier_replaces_the_venue_guess(self):
+tests/test_declared_fee.py:105:    def test_a_cheaper_tier_is_applied_just_the_same(self):
+tests/test_declared_fee.py:111:    def test_no_declared_tier_leaves_the_venue_fee_untouched(self):
+tests/test_declared_fee.py:116:    def test_a_zero_tier_is_honoured_rather_than_treated_as_absent(self):
+tests/test_declared_fee.py:121:    def test_the_fee_reaches_the_pricing_model(self):
+tests/test_declared_fee.py:126:    def test_repricing_still_sets_price_and_source(self):
+tests/test_declared_fee.py:137:    def test_a_seventy_five_bps_error_swamps_a_forty_bps_edge(self):
+tests/test_depth_audit.py:47:    def test_a_trade_inside_the_ceiling_is_untouched(self):
+tests/test_depth_audit.py:51:    def test_a_trade_above_the_ceiling_is_trimmed_to_it(self):
+tests/test_depth_audit.py:57:    def test_a_trade_exactly_at_the_ceiling_passes(self):
+tests/test_depth_audit.py:62:    def test_a_ceiling_below_the_economic_floor_refuses_outright(self):
+tests/test_depth_audit.py:71:    def test_an_unaudited_route_sizes_as_before(self):
+tests/test_depth_audit.py:78:    def test_a_clean_pool_at_full_capital_is_not_capped(self):
+tests/test_depth_audit.py:86:    def test_a_refusal_is_not_counted_as_verified(self):
+tests/test_depth_audit.py:93:    def test_an_unquotable_venue_is_reported_apart_from_a_refusal(self):
+tests/test_depth_audit.py:107:    def test_the_summary_names_each_outcome(self):
+tests/test_depth_both_sides.py:93:    def test_every_size_is_asked_in_both_directions(self, monkeypatch):
+tests/test_depth_both_sides.py:104:    def test_the_ceiling_is_the_size_both_sides_honour(self, monkeypatch):
+tests/test_depth_both_sides.py:113:    def test_the_buy_side_is_sized_in_quote_units(self, monkeypatch):
+tests/test_depth_both_sides.py:125:    def test_the_model_is_priced_from_the_chain_not_the_feed(self, monkeypatch):
+tests/test_depth_both_sides.py:134:    def test_without_a_reader_the_feed_price_still_serves(self, monkeypatch):
+tests/test_depth_both_sides.py:142:    def test_a_failed_chain_read_falls_back_to_the_feed(self, monkeypatch):
+tests/test_depth_both_sides.py:150:    def test_the_avalanche_router_is_registered(self):
+tests/test_discovery.py:32:    def test_consistent_reserves_are_kept_as_reported(self):
+tests/test_discovery.py:48:    def test_mismatched_reserves_are_synthesised_from_tvl(self):
+tests/test_discovery.py:68:    def test_unlabelled_concentrated_pool_is_detected_from_data(self):
+tests/test_discovery.py:87:    def test_labelled_v3_is_synthesised_even_when_reserves_look_consistent(self):
+tests/test_discovery.py:99:    def test_concentration_factor_is_carried_through(self):
+tests/test_discovery.py:118:    def test_unpriceable_records_are_rejected(self, kwargs):
+tests/test_discovery.py:131:    def test_mismatched_record_without_tvl_is_rejected(self):
+tests/test_discovery.py:151:    def test_parses_a_well_formed_record(self, client):
+tests/test_discovery.py:158:    def test_parsed_pool_always_prices_consistently(self, client):
+tests/test_discovery.py:171:    def test_rejects_records_with_no_reserves(self, client):
+tests/test_discovery.py:176:    def test_rejects_records_missing_token_addresses(self, client):
+tests/test_discovery.py:181:    def test_applies_dex_fee_table(self, client):
+tests/test_discovery.py:185:    def test_fee_override_takes_precedence(self):
+tests/test_discovery.py:190:    def test_versioned_fee_override(self):
+tests/test_discovery.py:195:    def test_malformed_record_returns_none_rather_than_raising(self, client):
+tests/test_discovery.py:200:    def test_pool_already_oriented_is_returned_unchanged(self):
+tests/test_discovery.py:204:    def test_pool_is_inverted_when_token_is_the_quote(self):
+tests/test_discovery.py:222:    def test_inversion_reciprocates_the_native_price(self):
+tests/test_discovery.py:229:    def test_inversion_recovers_the_quote_tokens_usd_price(self):
+tests/test_discovery.py:242:    def test_inversion_preserves_price_consistency(self):
+tests/test_discovery.py:253:    def test_double_inversion_is_the_identity(self):
+tests/test_discovery.py:265:    def test_returns_none_when_token_is_absent(self):
+tests/test_discovery.py:268:    def test_returns_none_when_price_is_unusable(self):
+tests/test_discovery.py:282:    def test_accepts_a_healthy_pool(self, config):
+tests/test_discovery.py:285:    def test_rejects_thin_liquidity(self, config):
+tests/test_discovery.py:290:    def test_rejects_dead_pools(self, config):
+tests/test_discovery.py:295:    def test_rejects_freshly_deployed_pools(self, config):
+tests/test_discovery.py:298:    def test_rejects_aggregator_churned_pools(self, config):
+tests/test_discovery.py:304:    def test_rejects_price_divergence_beyond_tolerance(self, config):
+tests/test_discovery.py:310:    def test_accepts_a_plausible_arbitrage_gap(self, config):
+tests/test_discovery.py:313:    def test_excludes_concentrated_pools_when_configured(self, config):
+tests/test_discovery.py:318:    def test_counts_synthetic_depth_acceptances_separately(self, config):
+tests/test_discovery.py:326:    def test_rejects_internally_inconsistent_reserves(self, config):
+tests/test_discovery.py:333:    def test_summary_is_sorted_by_frequency(self, config):
+tests/test_discovery.py:342:    def test_ranks_by_depth(self):
+tests/test_discovery.py:347:    def test_respects_the_limit(self):
+tests/test_discovery.py:351:    def test_prefers_exact_reserves_on_a_tie(self):
+tests/test_discovery.py:364:    def test_wrapped_natives_map_to_cex_tickers(self, wrapped, expected):
+tests/test_discovery.py:367:    def test_unknown_symbols_are_passed_through_uppercased(self):
+tests/test_discovery.py:370:    def test_stablecoins_are_recognised(self):
+tests/test_discovery.py:388:    def test_known_chains_map(self, kucoin, dexscreener):
+tests/test_discovery.py:391:    def test_unknown_chain_maps_to_none(self):
+tests/test_discovery.py:394:    def test_mapping_is_case_insensitive(self):
+tests/test_discovery.py:397:    def test_every_mapped_value_is_lowercase(self):
+tests/test_discovery.py:410:    def test_accepts_a_listed_withdrawable_token(self):
+tests/test_discovery.py:417:    def test_rejects_non_usdt_markets(self):
+tests/test_discovery.py:422:    def test_rejects_disabled_markets(self):
+tests/test_discovery.py:428:    def test_rejects_illiquid_markets(self):
+tests/test_discovery.py:436:    def test_rejects_wide_cex_spreads(self):
+tests/test_discovery.py:443:    def test_rejects_tokens_that_cannot_be_withdrawn(self):
+tests/test_discovery.py:452:    def test_allows_non_withdrawable_when_filter_disabled(self):
+tests/test_discovery.py:462:    def test_chain_allowlist_is_enforced(self):
+tests/test_discovery.py:470:    def test_blocked_chains_are_dropped(self):
+tests/test_discovery.py:478:    def test_expensive_chains_are_dropped_by_gas_filter(self):
+tests/test_discovery.py:486:    def test_bridge_prices_are_collected(self):
+tests/test_discovery.py:508:    def test_stable_quoted_pool_yields_a_two_point_route(self):
+tests/test_discovery.py:521:    def test_usdc_quoted_pool_flags_a_stable_conversion(self):
+tests/test_discovery.py:532:    def test_volatile_quoted_pool_yields_a_triangular_route(self):
+tests/test_discovery.py:549:    def test_triangular_route_is_dropped_when_the_bridge_is_unlisted(self):
+tests/test_discovery.py:560:    def test_strategies_can_be_disabled(self):
+tests/test_discovery.py:573:    def test_concentrated_pools_carry_a_caveat_note(self):
+tests/test_discovery.py:583:    def test_route_carries_the_chain_token_and_gas(self):
+tests/test_discovery.py:597:    def test_same_pool_is_kept_once(self):
+tests/test_discovery.py:602:    def test_limit_is_applied_after_ranking_by_depth(self):
+tests/test_discovery.py:612:    def test_route_id_is_unique_per_configuration(self):
+tests/test_drift_cap.py:44:    def test_a_favourable_draw_is_cut_at_the_widest_gap(self):
+tests/test_drift_cap.py:58:    def test_a_draw_inside_the_gap_is_untouched(self):
+tests/test_drift_cap.py:65:    def test_an_adverse_draw_is_never_capped(self):
+tests/test_drift_cap.py:73:    def test_without_history_the_absolute_ceiling_applies(self):
+tests/test_drift_cap.py:80:    def test_the_absolute_ceiling_still_binds_without_history(self):
+tests/test_drift_cap.py:87:    def test_the_zama_trade(self):
+tests/test_drift_cap.py:97:    def test_as_dict_carries_the_legs(self):
+tests/test_engine.py:42:    def test_two_point_splits_over_four_buckets(self):
+tests/test_engine.py:50:    def test_triangular_reserves_a_bridge_bucket(self):
+tests/test_engine.py:58:    def test_capital_is_configurable(self):
+tests/test_engine.py:74:    def test_eq22_bid_is_bound_by_the_scarcest_bucket(self, config):
+tests/test_engine.py:85:    def test_eq23_ask_draws_on_different_buckets(self, config):
+tests/test_engine.py:94:    def test_max_trade_cap_binds(self, config):
+tests/test_engine.py:103:    def test_depth_caps_bind(self, config):
+tests/test_engine.py:112:    def test_eq24_triangular_bid_also_needs_the_bridge(self, config):
+tests/test_engine.py:126:    def test_below_min_volume_no_quote_is_placed(self, config):
+tests/test_engine.py:138:    def test_paper_worked_example_volumes(self):
+tests/test_engine.py:161:    def test_no_action_when_balanced(self):
+tests/test_engine.py:167:    def test_depleted_token_at_cex_narrows_the_bid(self):
+tests/test_engine.py:176:    def test_disabled_by_configuration(self):
+tests/test_engine.py:184:    def test_rotation_moves_inventory_and_charges_the_fee(self):
+tests/test_engine.py:195:    def test_rotation_is_refused_without_funds(self):
+tests/test_engine.py:201:    def test_rotation_is_refused_when_withdrawals_are_disabled(self):
+tests/test_engine.py:209:    def test_rotation_is_refused_when_the_fee_exceeds_the_amount(self):
+tests/test_engine.py:220:    def test_eq26_27_two_point_prices(self):
+tests/test_engine.py:227:    def test_eq28_29_triangular_prices_use_the_bridge(self):
+tests/test_engine.py:238:    def test_asymmetric_spreads_are_supported(self):
+tests/test_engine.py:248:    def test_reference_price_for_two_point_is_the_pool_price(self):
+tests/test_engine.py:252:    def test_marketability_detection(self):
+tests/test_engine.py:264:    def test_marketability_on_invalid_book_is_false(self):
+tests/test_engine.py:270:    def test_deviation_bps(self):
+tests/test_engine.py:277:    def test_auto_spread_clears_breakeven_by_the_target_margin(self):
+tests/test_engine.py:286:    def test_auto_spread_widens_on_expensive_chains(self):
+tests/test_engine.py:292:    def test_auto_spread_respects_bounds(self):
+tests/test_engine.py:299:    def test_fixed_spread_is_honoured(self):
+tests/test_engine.py:309:    def test_dex_cap_scales_with_pool_depth(self):
+tests/test_engine.py:318:    def test_cex_cap_uses_the_thinner_side(self):
+tests/test_engine.py:326:    def test_cex_cap_on_invalid_book_is_zero(self):
+tests/test_engine.py:346:    def test_screen_places_a_quote_when_nothing_is_resting(self, bot):
+tests/test_engine.py:353:    def test_screen_holds_a_resting_quote_when_prices_are_stable(self, bot):
+tests/test_engine.py:360:    def test_screen_requotes_after_a_dex_price_deviation(self, bot):
+tests/test_engine.py:375:    def test_a_wide_dex_move_is_routed_to_execution_not_a_requote(self, bot):
+tests/test_engine.py:384:    def test_screen_flags_a_crossed_quote_for_execution(self, bot):
+tests/test_engine.py:393:    def test_screen_flags_a_wide_taker_edge(self, bot):
+tests/test_engine.py:400:    def test_screen_ignores_a_missing_book(self, bot):
+tests/test_engine.py:404:    def test_evaluate_executes_a_taker_cycle_on_a_wide_gap(self, bot):
+tests/test_engine.py:416:    def test_evaluate_fills_a_resting_quote_that_the_market_crosses(self, bot):
+tests/test_engine.py:429:    def test_evaluate_rests_a_quote_when_nothing_is_executable(self, bot):
+tests/test_engine.py:437:    def test_evaluate_is_inert_on_an_unusable_book(self, bot):
+tests/test_engine.py:441:    def test_quote_from_the_cheap_pass_clears_breakeven(self):
+tests/test_engine.py:470:    def test_quote_spread_scales_with_route_cost(self):
+tests/test_engine.py:495:    def test_autorebalance_never_quotes_below_the_floor(self):
+tests/test_engine.py:505:    def test_edge_samples_accumulate_for_the_report(self, bot):
+tests/test_engine.py:535:    def test_rebuilt_price_must_agree_with_the_feed(self):
+tests/test_engine.py:548:    def test_agreeing_price_passes_the_check(self):
+tests/test_engine.py:555:    def test_triangular_bridge_error_is_caught(self):
+tests/test_engine.py:574:    def test_implausible_edge_is_not_traded(self):
+tests/test_engine.py:585:    def test_a_large_but_credible_edge_still_trades(self):
+tests/test_engine.py:594:    def test_the_same_stale_gap_is_not_banked_twice(self):
+tests/test_engine.py:611:    def test_a_moved_price_allows_trading_again(self):
+tests/test_engine.py:628:    def test_a_stale_pool_snapshot_is_not_traded(self):
+tests/test_engine.py:643:    def test_a_fresh_pool_snapshot_passes(self):
+tests/test_engine.py:651:    def test_evaluate_also_refuses_a_stale_snapshot(self):
+tests/test_engine.py:658:    def test_the_repeat_guard_can_be_disabled(self):
+tests/test_engine.py:671:    def test_samples_are_kept(self):
+tests/test_engine.py:726:    def test_runs_for_the_configured_duration(self):
+tests/test_engine.py:734:    def test_zero_duration_does_no_work(self):
+tests/test_engine.py:740:    def test_captures_a_wide_gap_as_a_trade(self):
+tests/test_engine.py:748:    def test_no_trade_when_venues_agree(self):
+tests/test_engine.py:755:    def test_orderbooks_are_only_fetched_for_flagged_routes(self):
+tests/test_engine.py:766:    def test_tick_callback_receives_reports(self):
+tests/test_engine.py:805:    def test_a_failing_cycle_is_skipped_and_the_run_continues(self):
+tests/test_engine.py:817:    def test_the_failure_counter_resets_after_a_good_cycle(self):
+tests/test_engine.py:827:    def test_a_permanently_broken_run_stops_instead_of_spinning(self):
+tests/test_engine.py:839:    def test_cancellation_is_not_swallowed_as_a_tick_failure(self):
+tests/test_engine.py:891:    def test_every_surviving_cycle_is_handed_to_the_checkpointer(self):
+tests/test_engine.py:901:    def test_trades_reach_the_checkpointer_as_they_book(self):
+tests/test_engine.py:910:    def test_a_run_without_a_checkpointer_still_works(self):
+tests/test_engine.py:919:    def test_bridge_prices_are_extracted_from_usdt_markets(self):
+tests/test_engine.py:929:    def test_two_point_routes_use_a_unit_bridge_price(self):
+tests/test_engine.py:932:    def test_triangular_route_resolves_its_bridge(self):
+tests/test_engine.py:937:    def test_refresh_preserves_route_orientation(self):
+tests/test_engine.py:954:    def test_unmatchable_refresh_keeps_the_previous_snapshot(self):
+tests/test_engine.py:983:    def test_a_fresh_route_rests_no_quote(self):
+tests/test_engine.py:994:    def test_a_market_whose_edge_never_clears_cost_never_gets_a_quote(self):
+tests/test_engine.py:1002:    def test_a_market_that_has_shown_a_usable_gap_is_quoted(self):
+tests/test_engine.py:1010:    def test_the_gate_judges_the_ninetieth_percentile_not_the_maximum(self):
+tests/test_engine.py:1016:    def test_warmup_blocks_even_a_wide_edge(self):
+tests/test_engine.py:1024:    def test_implausible_samples_cannot_certify_a_route(self):
+tests/test_engine.py:1034:    def test_the_gate_can_be_switched_off(self):
+tests/test_engine.py:1040:    def test_taker_only_never_rests_a_quote_however_good_the_edge(self):
+tests/test_engine.py:1052:    def test_taker_edge_is_still_reported_under_taker_only(self):
+tests/test_engine.py:1079:    def test_ethereum_gas_demands_a_large_trade(self):
+tests/test_engine.py:1084:    def test_a_cheap_chain_keeps_the_venue_minimum(self):
+tests/test_engine.py:1089:    def test_bsc_sits_between_the_two(self):
+tests/test_engine.py:1093:    def test_a_tighter_gas_budget_raises_the_floor(self):
+tests/test_engine.py:1097:    def test_a_disabled_budget_falls_back_to_the_venue_minimum(self):
+tests/test_engine.py:1101:    def test_the_floor_is_never_below_the_venue_minimum(self):
+tests/test_engine.py:1106:    def test_the_anyone_trade_would_now_be_refused(self):
+tests/test_engine.py:1111:    def test_the_winning_trades_would_still_be_allowed(self):
+tests/test_engine.py:1117:    def test_no_quote_is_rested_below_the_floor(self):
+tests/test_engine.py:1158:    def test_the_resting_quote_never_exceeds_the_participation_budget(self):
+tests/test_engine.py:1167:    def test_a_deep_market_still_gets_a_full_size_quote(self):
+tests/test_engine.py:1188:    def test_a_market_with_no_flow_rests_nothing(self):
+tests/test_engine.py:1224:    def test_a_resting_quote_clears_breakeven_at_the_smallest_fill(self):
+tests/test_engine.py:1236:    def test_the_worst_case_spread_is_wider_than_the_full_size_one(self):
+tests/test_engine.py:1247:    def test_a_gasless_route_prices_the_same_either_way(self):
+tests/test_engine.py:1256:    def test_taker_marketability_still_uses_the_full_size_spread(self):
+tests/test_engine.py:1302:    def test_a_pool_past_the_ceiling_is_not_traded(self):
+tests/test_engine.py:1307:    def test_a_pool_inside_the_ceiling_is_unaffected(self):
+tests/test_engine.py:1312:    def test_the_boundary_is_inclusive(self):
+tests/test_engine.py:1316:    def test_a_zero_ceiling_disables_the_guard(self):
+tests/test_engine.py:1329:    def test_the_ceiling_now_applies_to_the_realised_spread(self):
+tests/test_engine.py:1333:    def test_a_bot_counts_refused_outcomes(self):
+tests/test_engine_integrated.py:67:    def test_the_bots_new_counters_reach_the_summary(self):
+tests/test_engine_integrated.py:93:    def test_the_data_quality_section_prints_them(self):
+tests/test_engine_integrated.py:112:    def test_own_samples_and_priced_cycles_are_printed(self):
+tests/test_engine_integrated.py:132:    def test_the_coin_flip_line_is_gone(self):
+tests/test_engine_integrated.py:138:    def test_the_realism_table_splits_drift_draws_three_ways(self):
+tests/test_engine_integrated.py:148:    def test_gas_source_is_a_column_and_a_csv_field(self, tmp_path):
+tests/test_engine_integrated.py:188:    def test_confirmation_stats_carry_them(self):
+tests/test_engine_integrated.py:201:    def test_the_chain_section_prints_them(self):
+tests/test_engine_integrated.py:215:    def test_transfer_changes_print_with_the_chain_reader_off(self):
+tests/test_engine_integrated.py:228:    def test_two_routes_sharing_a_memory_count_it_once(self):
+tests/test_engine_integrated.py:253:    def test_a_bridge_market_is_counted_too(self):
+tests/test_engine_integrated.py:266:    def test_private_memories_on_one_market_are_both_counted(self):
+tests/test_engine_integrated.py:278:    def test_a_summary_without_markets_dedupes_the_routes(self):
+tests/test_engine_integrated.py:295:    def test_a_bot_builds_its_memories_with_the_configured_window(self):
+tests/test_engine_integrated.py:304:    def test_the_engines_shared_memories_use_it(self):
+tests/test_engine_integrated.py:340:    def test_a_pair_caps_each_side_by_the_side_it_walks(self):
+tests/test_engine_integrated.py:348:    def test_one_figure_still_caps_both(self):
+tests/test_engine_integrated.py:355:    def test_a_sell_is_not_capped_by_a_thin_ask_side(self):
+tests/test_engine_review2.py:72:    def test_the_first_gap_is_held_back_and_the_next_one_trades(self):
+tests/test_engine_review2.py:86:    def test_a_full_pool_of_other_routes_does_not_stand_in(self):
+tests/test_engine_review2.py:95:    def test_switched_off_the_pool_is_drawn_again(self):
+tests/test_engine_review2.py:102:    def test_without_drift_modelling_nothing_is_held_back(self):
+tests/test_engine_review2.py:107:    def test_a_feed_priced_cycle_is_not_held_back(self):
+tests/test_engine_review2.py:117:    def test_the_default_config_holds_back(self):
+tests/test_engine_review2.py:122:    def test_the_count_reaches_the_report(self):
+tests/test_engine_review2.py:144:    def test_a_widening_elsewhere_is_charged_as_zero(self):
+tests/test_engine_review2.py:152:    def test_an_adverse_pooled_move_is_still_charged(self):
+tests/test_engine_review2.py:162:    def test_below_min_samples_the_most_adverse_is_charged(self):
+tests/test_engine_review2.py:170:    def test_one_sample_is_charged_whole(self):
+tests/test_engine_review2.py:175:    def test_all_widening_charges_the_least_favourable(self):
+tests/test_engine_review2.py:179:    def test_at_min_samples_the_route_bootstraps(self):
+tests/test_engine_review2.py:192:    def test_ethereum_credits_no_more_than_the_widening_seen(self):
+tests/test_engine_review2.py:199:    def test_ethereum_still_scales_an_adverse_move_up(self):
+tests/test_engine_review2.py:203:    def test_bsc_still_scales_a_widening_down(self):
+tests/test_engine_review2.py:232:    def test_the_reviewers_case_ranks_the_winner_first(self):
+tests/test_engine_review2.py:249:    def test_a_measured_loss_counts_against_the_score(self):
+tests/test_engine_review2.py:256:    def test_favourable_follow_ups_add_no_headroom(self):
+tests/test_engine_review2.py:261:    def test_a_losing_token_is_not_listed_as_a_structural_edge(self):
+tests/test_engine_review2.py:272:    def test_csvs_carry_the_drift_charge(self, tmp_path):
+tests/test_engine_review2.py:288:    def test_the_cycle_carries_its_transfers_and_the_running_net(self):
+tests/test_engine_review2.py:317:    def test_ticks_jsonl_names_gross_and_net(self, tmp_path):
+tests/test_engine_review2.py:344:    def test_two_decimals_sign_before_the_dollar(self, value, text):
+tests/test_engine_review2.py:347:    def test_the_header_prints_them_so(self):
+tests/test_engine_review2.py:361:    def test_screen_and_evaluate_count_no_gap(self):
+tests/test_engine_review2.py:373:    def test_the_report_labels_them_apart(self):
+tests/test_evm_trade.py:154:    def test_a_zero_minimum_is_refused(self):
+tests/test_evm_trade.py:159:    def test_a_minimum_above_the_quote_can_never_fill(self):
+tests/test_evm_trade.py:163:    def test_slippage_beyond_the_ceiling_is_refused(self):
+tests/test_evm_trade.py:168:    def test_a_concentrated_swap_without_its_tier_is_refused(self):
+tests/test_evm_trade.py:173:    def test_a_solidly_swap_without_its_factory_is_refused(self):
+tests/test_evm_trade.py:177:    def test_a_zero_amount_is_refused(self):
+tests/test_evm_trade.py:181:    def test_a_deadline_is_always_set(self):
+tests/test_evm_trade.py:187:    def test_v3_encodes_the_router02_struct_inline(self):
+tests/test_evm_trade.py:195:    def test_v3_carries_the_minimum_into_the_calldata(self):
+tests/test_evm_trade.py:201:    def test_v3_refuses_an_implausible_tier(self):
+tests/test_evm_trade.py:207:    def test_v2_encodes_a_dynamic_path(self):
+tests/test_evm_trade.py:213:    def test_v2_refuses_a_one_token_path(self):
+tests/test_evm_trade.py:217:    def test_solidly_carries_the_stable_flag_and_factory(self):
+tests/test_evm_trade.py:227:    def test_an_address_of_the_wrong_length_is_refused(self):
+tests/test_evm_trade.py:234:    async def test_a_matching_factory_is_accepted(self):
+tests/test_evm_trade.py:241:    async def test_a_mismatched_factory_is_refused(self):
+tests/test_evm_trade.py:248:    async def test_an_unknown_venue_is_refused_rather_than_guessed(self):
+tests/test_evm_trade.py:256:    async def test_unarmed_builds_and_signs_but_does_not_send(self):
+tests/test_evm_trade.py:265:    async def test_armed_sends(self):
+tests/test_evm_trade.py:275:    async def test_a_reverting_simulation_is_not_sent(self):
+tests/test_evm_trade.py:283:    async def test_output_below_the_minimum_is_not_sent(self):
+tests/test_evm_trade.py:291:    async def test_an_insufficient_balance_is_refused(self):
+tests/test_evm_trade.py:297:    async def test_gas_above_the_ceiling_is_refused(self):
+tests/test_evm_trade.py:314:    async def test_a_v2_swap_is_simulated_at_its_real_output(self):
+tests/test_evm_trade.py:327:    async def test_a_solidly_swap_is_simulated_at_its_real_output(self):
+tests/test_evm_trade.py:341:    async def test_a_v2_output_below_the_minimum_is_still_refused(self):
+tests/test_evm_trade.py:349:    async def test_an_array_of_the_wrong_length_is_refused_not_guessed(self):
+tests/test_evm_trade.py:363:    async def test_an_existing_allowance_is_not_topped_up(self):
+tests/test_evm_trade.py:368:    async def test_unbounded_headroom_is_refused(self):
+tests/test_evm_trade.py:377:    async def test_a_mined_revert_is_not_a_success(self):
+tests/test_evm_trade.py:386:    async def test_gas_cost_is_reported_from_the_receipt(self):
+tests/test_evm_trade.py:400:    def test_the_key_is_never_rendered(self):
+tests/test_evm_trade.py:406:    def test_signing_without_a_chain_id_is_refused(self):
+tests/test_evm_trade.py:412:    def test_a_watch_only_wallet_cannot_sign(self):
+tests/test_evm_trade.py:418:    def test_a_malformed_key_is_not_echoed(self):
+tests/test_evm_trade.py:425:    def test_absence_is_not_an_error(self):
+tests/test_evm_trade.py:428:    def test_a_real_key_derives_its_published_address(self):
+tests/test_evm_trade.py:433:    def test_a_signed_transaction_is_raw_hex(self):
+tests/test_execution.py:75:    def test_frictionless_profit_matches_closed_form(self):
+tests/test_execution.py:92:    def test_no_spread_means_no_profit(self):
+tests/test_execution.py:98:    def test_fees_erode_the_spread(self):
+tests/test_execution.py:112:    def test_gas_is_charged_once_per_swap(self):
+tests/test_execution.py:120:    def test_slippage_is_booked_to_the_ledger(self):
+tests/test_execution.py:129:    def test_stable_conversion_is_charged_when_required(self):
+tests/test_execution.py:137:    def test_maker_fee_is_charged_on_the_limit_order(self):
+tests/test_execution.py:147:    def test_frictionless_profit_matches_closed_form(self):
+tests/test_execution.py:159:    def test_repurchases_exactly_the_quantity_sold(self):
+tests/test_execution.py:167:    def test_aborts_when_the_pool_cannot_supply_the_quantity(self):
+tests/test_execution.py:181:    def test_rejects_degenerate_fills(self, notional, price):
+tests/test_execution.py:187:    def test_rejects_an_unknown_side(self):
+tests/test_execution.py:192:    def test_rejects_an_invalid_book(self):
+tests/test_execution.py:201:    def test_profits_when_the_dex_is_cheaper(self):
+tests/test_execution.py:211:    def test_profits_when_the_cex_is_cheaper(self):
+tests/test_execution.py:217:    def test_loses_when_prices_agree(self):
+tests/test_execution.py:225:    def test_taker_fees_are_charged(self):
+tests/test_execution.py:235:    def test_aborts_when_the_book_is_too_thin(self):
+tests/test_execution.py:244:    def test_rejects_non_positive_notional(self, notional):
+tests/test_execution.py:252:    def test_maker_bid_closes_through_the_bridge_market(self):
+tests/test_execution.py:261:    def test_maker_ask_buys_the_bridge_back(self):
+tests/test_execution.py:268:    def test_triangular_is_costlier_than_two_point_for_the_same_gap(self):
+tests/test_execution.py:283:    def test_aborts_without_a_bridge_book(self):
+tests/test_execution.py:288:    def test_aborts_when_the_bridge_price_is_missing(self):
+tests/test_execution.py:293:    def test_aborts_when_bridge_depth_is_exhausted(self):
+tests/test_execution.py:303:    def test_taker_cycle_round_trips_the_bridge(self):
+tests/test_execution.py:312:    def test_buying_an_exact_quantity_respects_the_book(self):
+tests/test_execution.py:325:    def test_ledger_costs_reconcile_with_the_profit_gap(self):
+tests/test_execution.py:338:    def test_every_cost_line_is_populated_for_a_triangular_cycle(self):
+tests/test_execution_drift.py:32:    def test_a_sample_pairs_with_the_first_one_a_horizon_later(self):
+tests/test_execution_drift.py:37:    def test_drift_is_absolute_so_direction_does_not_cancel(self):
+tests/test_execution_drift.py:43:    def test_a_longer_horizon_skips_intermediate_samples(self):
+tests/test_execution_drift.py:48:    def test_a_gap_wider_than_twice_the_horizon_is_dropped(self):
+tests/test_execution_drift.py:52:    def test_a_gap_inside_twice_the_horizon_is_kept(self):
+tests/test_execution_drift.py:56:    def test_a_horizon_longer_than_the_series_yields_nothing(self):
+tests/test_execution_drift.py:61:    def test_an_empty_series_is_safe(self):
+tests/test_execution_drift.py:64:    def test_a_zero_price_is_skipped_rather_than_dividing(self):
+tests/test_execution_drift.py:68:    def test_a_flat_pool_drifts_zero_rather_than_failing(self):
+tests/test_execution_drift.py:74:    def test_it_reads_the_tail_not_the_average(self):
+tests/test_execution_drift.py:80:    def test_an_empty_sample_is_zero_rather_than_an_error(self):
+tests/test_execution_drift.py:83:    def test_it_never_runs_off_the_end(self):
+tests/test_execution_drift_model.py:45:    def test_it_is_not_ready_without_enough_history(self):
+tests/test_execution_drift_model.py:51:    def test_it_becomes_ready_at_the_threshold(self):
+tests/test_execution_drift_model.py:54:    def test_a_flat_pool_drifts_nothing(self):
+tests/test_execution_drift_model.py:61:    def test_a_zero_or_negative_price_is_ignored(self):
+tests/test_execution_drift_model.py:67:    def test_samples_are_normalised_by_elapsed_time(self):
+tests/test_execution_drift_model.py:79:    def test_a_longer_latency_drifts_further(self):
+tests/test_execution_drift_model.py:84:    def test_it_scales_as_the_square_root_of_time(self):
+tests/test_execution_drift_model.py:94:    def test_chain_latencies_reflect_block_times(self):
+tests/test_execution_drift_model.py:102:    def test_the_same_seed_gives_the_same_sequence(self):
+tests/test_execution_drift_model.py:107:    def test_different_seeds_diverge(self):
+tests/test_execution_drift_model.py:116:    def test_without_follow_ups_every_draw_is_adverse(self):
+tests/test_execution_drift_model.py:129:    def test_the_magnitude_comes_from_observed_moves(self):
+tests/test_execution_drift_model.py:149:    def test_a_route_without_history_is_counted_not_silently_passed(self):
+tests/test_execution_drift_model.py:156:    def test_drift_can_turn_a_thin_win_into_a_loss(self):
+tests/test_execution_drift_model.py:169:    def test_it_records_the_displacement_as_a_leg(self):
+tests/test_execution_drift_model.py:176:    def test_turning_it_off_restores_the_old_behaviour(self):
+tests/test_execution_drift_model.py:184:    def test_gains_and_costs_are_tracked_apart(self):
+tests/test_execution_drift_model.py:199:    def test_the_seed_is_stable_across_processes(self):
+tests/test_fee_persistence.py:42:    def test_a_declared_fee_is_carried_onto_the_refreshed_record(self):
+tests/test_fee_persistence.py:52:    def test_a_cheaper_declared_tier_survives_too(self):
+tests/test_fee_persistence.py:58:    def test_a_table_fee_is_not_pinned_by_the_merge(self):
+tests/test_fee_persistence.py:66:    def test_the_refreshed_price_still_wins(self):
+tests/test_fee_persistence.py:74:    def test_an_unmatched_refresh_still_keeps_the_previous_snapshot(self):
+tests/test_fee_persistence.py:80:    def test_repeated_refreshes_do_not_erode_it(self):
+tests/test_fee_persistence.py:89:    def test_a_fresh_pool_is_marked_as_a_table_guess(self):
+tests/test_fee_persistence.py:92:    def test_repricing_without_a_tier_leaves_the_marker_alone(self):
+tests/test_fee_persistence.py:98:    def test_repricing_with_a_tier_sets_the_marker(self):
+tests/test_fee_persistence.py:102:    def test_a_declared_pool_reconfirmed_without_a_tier_keeps_it(self):
+tests/test_fix_book_report.py:87:    def test_run_total_is_trades_less_transfers(self):
+tests/test_fix_book_report.py:121:    def test_report_json_carries_gross_transfers_and_net(self, tmp_path):
+tests/test_fix_book_report.py:142:    def test_score_and_ranking_use_net(self):
+tests/test_fix_book_report.py:151:    def test_verdict_does_not_call_a_net_loser_profitable(self):
+tests/test_fix_book_report.py:166:    def test_trade_table_shows_gross_transfers_and_net(self):
+tests/test_fix_book_report.py:181:    def test_two_routes_hold_two_routes_of_capital(self):
+tests/test_fix_book_report.py:193:    def test_one_route_is_unchanged(self):
+tests/test_fix_book_report.py:204:    def test_below_floor_and_aborted_are_printed(self):
+tests/test_fix_book_report.py:217:    def test_sent_below_floor_is_printed_when_the_bot_counts_it(self):
+tests/test_fix_book_report.py:228:    def test_failed_cycles_are_printed(self):
+tests/test_fix_book_report.py:262:    def test_each_side_is_measured_from_its_own_touch(self):
+tests/test_fix_book_report.py:270:    def test_a_wide_book_is_traded(self):
+tests/test_fix_book_report.py:279:    def test_route_capacity_is_the_side_walked(self):
+tests/test_fix_book_report.py:308:    def test_an_untraded_route_is_sized_by_the_side_it_screened(self):
+tests/test_fix_book_report.py:368:    def test_an_order_moved_one_tick_is_not_eaten_again(self):
+tests/test_fix_book_report.py:385:    def test_an_order_walked_down_the_book_is_followed(self):
+tests/test_fix_book_report.py:399:    def test_a_same_size_grid_reads_as_one_level_not_a_hundred(self):
+tests/test_fix_book_report.py:421:    def test_an_order_that_blinks_out_and_returns_in_place_is_the_same_order(self):
+tests/test_fix_book_report.py:434:    def test_an_order_that_moves_onto_a_price_just_vacated_is_found(self):
+tests/test_fix_book_report.py:445:    def test_a_partial_take_follows_the_order(self):
+tests/test_fix_book_report.py:453:    def test_the_match_is_one_to_one(self):
+tests/test_fix_book_report.py:466:    def test_a_level_already_standing_is_someone_elses(self):
+tests/test_fix_book_report.py:475:    def test_a_different_size_is_new_liquidity(self):
+tests/test_fix_book_report.py:483:    def test_after_the_window_a_reappearance_is_new_liquidity(self):
+tests/test_fix_book_report.py:493:    def test_inside_the_window_a_later_reappearance_is_the_same_order(self):
+tests/test_fix_book_report.py:503:    def test_zero_window_restores_the_price_keyed_memory(self):
+tests/test_fix_book_report.py:510:    def test_the_config_key_defaults_to_the_analysers_window(self):
+tests/test_fix_book_report.py:517:    def test_the_sequence_refusal_still_stands(self):
+tests/test_fix_book_report.py:527:    def test_one_token_of_growth_frees_one_token(self):
+tests/test_fix_book_report.py:545:    def test_the_level_is_counted_refilled_once(self):
+tests/test_fix_drift_impact.py:79:    def test_a_stale_feed_gap_opens_no_sample(self):
+tests/test_fix_drift_impact.py:92:    def test_a_chain_only_gap_that_is_traded_opens_a_sample(self):
+tests/test_fix_drift_impact.py:114:    def test_the_engine_follows_up_what_evaluation_found_not_the_screen(self):
+tests/test_fix_drift_impact.py:148:    def test_a_route_short_of_samples_borrows_the_runs_pooled_ones(self):
+tests/test_fix_drift_impact.py:163:    def test_the_route_that_owns_the_reversals_is_charged_them(self):
+tests/test_fix_drift_impact.py:182:    def test_a_single_own_follow_up_outranks_the_pool(self):
+tests/test_fix_drift_impact.py:192:    def test_one_busy_route_cannot_drown_the_pool(self):
+tests/test_fix_drift_impact.py:210:    def test_with_no_follow_ups_anywhere_the_move_is_only_ever_adverse(self):
+tests/test_fix_drift_impact.py:221:    def test_a_bot_with_pooled_samples_drifts_where_it_used_to_pass(self):
+tests/test_fix_drift_impact.py:237:    def test_a_favourable_move_is_scaled_down_to_a_shorter_latency(self):
+tests/test_fix_drift_impact.py:246:    def test_an_adverse_move_is_still_charged_whole(self):
+tests/test_fix_drift_impact.py:252:    def test_the_favourable_cap_still_applies(self):
+tests/test_fix_drift_impact.py:281:    def test_the_repeat_guard_does_not_erase_our_swap(self):
+tests/test_fix_drift_impact.py:304:    def test_one_quiet_cycle_does_not_erase_our_swap(self):
+tests/test_fix_drift_impact.py:312:    def test_the_observed_pool_moving_past_our_swap_still_clears_it(self):
+tests/test_fix_drift_impact.py:328:    def test_the_impact_halves_over_one_half_life(self):
+tests/test_fix_drift_impact.py:336:    def test_a_long_decayed_swap_is_dropped(self):
+tests/test_fix_drift_impact.py:344:    def test_zero_half_life_never_decays(self):
+tests/test_fix_drift_impact.py:353:    def test_the_half_life_is_configured(self):
+tests/test_fix_drift_impact.py:357:    def test_the_default_decays_no_faster_than_any_measured_pool(self):
+tests/test_fix_drift_impact.py:396:    def test_a_sent_cycle_that_drifts_under_the_floor_is_booked(self):
+tests/test_fix_drift_impact.py:422:    def test_a_sent_cycle_that_drifts_into_a_loss_is_booked(self):
+tests/test_fix_drift_impact.py:432:    def test_a_cycle_decided_under_the_floor_is_not_sent(self):
+tests/test_fix_drift_impact.py:458:    def test_a_buy_on_exchange_trade_at_its_widest_gap_is_booked(self):
+tests/test_fix_drift_impact.py:473:    def test_the_sell_side_at_its_widest_gap_is_still_booked(self):
+tests/test_fix_drift_impact.py:490:    def test_the_basis_conversion(self):
+tests/test_fix_drift_impact.py:496:    def test_a_gap_wider_than_ever_seen_is_still_refused(self):
+tests/test_fix_drift_impact.py:507:    def test_the_audits_cases_pass_on_the_conversion_alone(self):
+tests/test_fix_drift_impact.py:521:    def test_two_routes_on_one_market_cannot_eat_the_same_order(self):
+tests/test_fix_drift_impact.py:538:    def test_a_bot_built_alone_keeps_a_private_memory(self):
+tests/test_fix_drift_impact.py:544:    def test_the_engine_shares_memory_and_the_drift_pool(self):
+tests/test_fix_drift_impact.py:560:    def test_in_one_engine_tick_the_second_route_sees_the_first_routes_fills(self):
+tests/test_fix_drift_impact.py:591:    def test_with_a_sequenced_book_the_second_route_prices_the_reduced_book(self):
+tests/test_gap_persistence.py:57:    def test_a_higher_cex_bid_is_a_sell_side_gap(self):
+tests/test_gap_persistence.py:60:    def test_a_lower_cex_ask_is_a_buy_side_gap(self):
+tests/test_gap_persistence.py:63:    def test_the_better_direction_wins(self):
+tests/test_gap_persistence.py:66:    def test_a_straddling_book_gives_no_gap(self):
+tests/test_gap_persistence.py:69:    def test_degenerate_inputs_are_zero_not_an_exception(self):
+tests/test_gap_persistence.py:76:    def test_a_single_run_is_one_episode(self):
+tests/test_gap_persistence.py:82:    def test_separate_runs_are_separate_episodes(self):
+tests/test_gap_persistence.py:87:    def test_a_series_with_no_gap_has_no_episodes(self):
+tests/test_gap_persistence.py:90:    def test_an_episode_still_open_at_the_end_is_censored(self):
+tests/test_gap_persistence.py:96:    def test_a_sampling_dropout_censors_rather_than_bridges(self):
+tests/test_gap_persistence.py:104:    def test_the_threshold_is_breakeven_not_zero(self):
+tests/test_gap_persistence.py:110:    def test_a_margin_raises_the_bar(self):
+tests/test_gap_persistence.py:115:    def test_peak_and_mean_describe_the_episode(self):
+tests/test_gap_persistence.py:125:    def test_an_episode_reaching_the_horizon_survives(self):
+tests/test_gap_persistence.py:129:    def test_a_short_completed_episode_counts_as_a_death(self):
+tests/test_gap_persistence.py:133:    def test_a_short_censored_episode_counts_as_neither(self):
+tests/test_gap_persistence.py:138:    def test_a_long_censored_episode_still_counts_as_surviving(self):
+tests/test_gap_persistence.py:143:    def test_episode_and_sample_weighting_can_disagree_sharply(self):
+tests/test_gap_persistence.py:162:    def test_samples_are_grouped_by_route_and_ordered(self, tmp_path):
+tests/test_gap_persistence.py:175:    def test_malformed_and_blank_lines_are_skipped(self, tmp_path):
+tests/test_http_clients.py:19:    def test_burst_is_served_immediately(self):
+tests/test_http_clients.py:29:    def test_sustained_rate_is_throttled(self):
+tests/test_http_clients.py:40:    def test_rejects_a_non_positive_rate(self):
+tests/test_http_clients.py:46:    def test_round_trips_a_value(self, tmp_path):
+tests/test_http_clients.py:51:    def test_missing_key_returns_none(self, tmp_path):
+tests/test_http_clients.py:54:    def test_expired_entry_is_ignored(self, tmp_path):
+tests/test_http_clients.py:60:    def test_zero_ttl_disables_expiry_check(self, tmp_path):
+tests/test_http_clients.py:65:    def test_corrupt_entry_is_treated_as_a_miss(self, tmp_path):
+tests/test_http_clients.py:71:    def test_unserialisable_value_does_not_raise(self, tmp_path):
+tests/test_http_clients.py:74:    def test_distinct_keys_do_not_collide(self, tmp_path):
+tests/test_http_clients.py:127:    def test_returns_decoded_json(self):
+tests/test_http_clients.py:136:    def test_client_errors_are_not_retried(self):
+tests/test_http_clients.py:144:    def test_server_errors_are_retried_then_raise(self):
+tests/test_http_clients.py:151:    def test_retry_recovers_after_a_transient_failure(self):
+tests/test_http_clients.py:159:    def test_rate_limit_response_sleeps_then_retries(self):
+tests/test_http_clients.py:172:    def test_safe_variant_swallows_errors(self):
+tests/test_http_clients.py:183:    def test_cache_prevents_a_second_request(self, tmp_path):
+tests/test_http_clients.py:196:    def test_use_without_context_manager_is_an_error(self):
+tests/test_http_clients.py:219:    def test_parses_symbols(self):
+tests/test_http_clients.py:239:    def test_parses_currencies_with_contract_addresses(self):
+tests/test_http_clients.py:265:    def test_chains_without_an_id_are_skipped(self):
+tests/test_http_clients.py:274:    def test_orderbook_is_parsed(self):
+tests/test_http_clients.py:289:    def test_orderbook_error_response_returns_none(self):
+tests/test_http_clients.py:296:    def test_empty_orderbook_returns_none(self):
+tests/test_http_clients.py:303:    def test_depth_selects_the_endpoint(self):
+tests/test_http_clients.py:310:    def test_fetch_orderbooks_drops_failures(self):
+tests/test_http_clients.py:326:    def test_empty_symbol_list_short_circuits(self):
+tests/test_http_clients.py:331:    def test_merges_ticker_data(self):
+tests/test_http_clients.py:346:    def test_symbols_without_tickers_are_preserved(self):
+tests/test_http_clients.py:356:    def test_coerces_safely(self, value, expected):
+tests/test_http_clients.py:361:    def test_token_pools_are_parsed(self):
+tests/test_http_clients.py:367:    def test_non_list_payload_is_ignored(self):
+tests/test_http_clients.py:371:    def test_fetch_many_maps_results_to_requests(self):
+tests/test_http_clients.py:380:    def test_fetch_many_with_no_requests(self):
+tests/test_http_clients.py:384:    def test_refresh_pairs_handles_a_dict_payload(self):
+tests/test_http_clients.py:389:    def test_refresh_pairs_batches_requests(self):
+tests/test_http_clients.py:395:    def test_refresh_pools_groups_by_chain(self):
+tests/test_inventory_spent.py:35:    def test_an_ask_spends_exchange_token_and_onchain_quote(self):
+tests/test_inventory_spent.py:47:    def test_a_bid_is_the_mirror_image(self):
+tests/test_inventory_spent.py:59:    def test_a_triangular_bid_spends_the_exchange_bridge_not_settlement(self):
+tests/test_inventory_spent.py:72:    def test_the_total_is_conserved(self, strategy, bid):
+tests/test_inventory_spent.py:82:    def test_repeated_asks_exhaust_the_side(self, strategy):
+tests/test_inventory_spent.py:92:    def test_trading_the_other_way_refills_it(self):
+tests/test_inventory_spent.py:100:    def test_no_bucket_goes_negative(self):
+tests/test_inventory_spent.py:126:    def test_settle_moves_the_buckets_for_every_side_label(self, side, bid):
+tests/test_inventory_spent.py:143:    def test_profit_still_lands_in_settlement(self):
+tests/test_jupiter.py:52:    def test_raw_amounts_are_scaled_by_decimals(self):
+tests/test_jupiter.py:57:    def test_executable_price_is_output_per_input(self):
+tests/test_jupiter.py:62:    def test_spot_price_removes_this_trade_s_own_impact(self):
+tests/test_jupiter.py:68:    def test_zero_impact_leaves_the_price_unchanged(self):
+tests/test_jupiter.py:72:    def test_negative_impact_is_handled(self):
+tests/test_jupiter.py:78:    def test_absurd_impact_falls_back_to_the_executable_price(self, impact):
+tests/test_jupiter.py:83:    def test_zero_input_gives_zero_price(self):
+tests/test_jupiter.py:91:    def test_decimal_asymmetry_is_respected(self):
+tests/test_jupiter.py:99:    def test_extracts_labels_in_order(self):
+tests/test_jupiter.py:108:    def test_falls_back_to_amm_key(self):
+tests/test_jupiter.py:112:    def test_missing_route_plan_is_empty(self):
+tests/test_jupiter.py:115:    def test_malformed_legs_are_skipped(self):
+tests/test_jupiter.py:171:    def test_known_mints_are_preseeded(self):
+tests/test_jupiter.py:178:    def test_token_search_result_is_cached(self):
+tests/test_jupiter.py:188:    def test_matches_by_address_field_too(self):
+tests/test_jupiter.py:195:    def test_falls_back_to_the_first_entry(self):
+tests/test_jupiter.py:201:    def test_unknown_token_without_chain_fallback_is_none(self):
+tests/test_jupiter.py:208:    def test_chain_fallback_supplies_decimals(self):
+tests/test_jupiter.py:224:    def test_parses_a_quote(self):
+tests/test_jupiter.py:248:    def test_sends_the_requested_amount(self):
+tests/test_jupiter.py:259:    def test_non_positive_amount_returns_none(self, amount):
+tests/test_jupiter.py:269:    def test_zero_output_returns_none(self):
+tests/test_jupiter.py:279:    def test_malformed_payload_returns_none(self):
+tests/test_jupiter.py:289:    def test_unknown_decimals_returns_none(self):
+tests/test_jupiter.py:302:    def test_http_error_raises_and_is_swallowed_by_quote(self):
+tests/test_jupiter.py:312:    def test_price_in_usdc_sizes_from_the_hint(self):
+tests/test_jupiter.py:328:    def test_price_in_usdc_rejects_degenerate_inputs(self, notional, hint):
+tests/test_jupiter.py:338:    def test_use_without_context_manager_is_an_error(self):
+tests/test_jupiter.py:345:    def test_requests_are_spaced_out(self):
+tests/test_jupiter.py:389:    def test_stable_quoted_pool_uses_the_native_price(self):
+tests/test_jupiter.py:396:    def test_volatile_quoted_pool_falls_back_to_price_usd(self):
+tests/test_jupiter.py:403:    def test_wrapped_stable_is_recognised(self):
+tests/test_jupiter.py:407:    def test_missing_native_price_falls_back(self):
+tests/test_jupiter.py:419:    def test_divergence_compares_feed_against_jupiter_spot(self, tmp_path):
+tests/test_jupiter.py:432:    def test_edge_is_computed_on_the_executable_price(self, tmp_path):
+tests/test_jupiter.py:444:    def test_slot_lag_is_clamped_at_zero(self, tmp_path):
+tests/test_jupiter.py:453:    def test_slot_lag_converts_to_seconds(self, tmp_path):
+tests/test_jupiter.py:462:    def test_missing_feed_record_yields_nothing(self, tmp_path):
+tests/test_jupiter.py:471:    def test_zero_feed_price_yields_nothing(self, tmp_path):
+tests/test_jupiter.py:480:    def test_record_is_schema_compatible_with_the_evm_analyser(self, tmp_path):
+tests/test_jupiter.py:494:    def test_records_the_route_for_interpretation(self, tmp_path):
+tests/test_jupiter.py:507:    def test_cooldown_pushes_the_next_allowed_request_out(self):
+tests/test_jupiter.py:520:    def test_default_rate_is_conservative(self):
+tests/test_jupiter.py:526:    def test_one_quote_serves_every_pool_of_a_token(self, tmp_path):
+tests/test_jupiter.py:581:    def test_coerces_safely(self, value, expected):
+tests/test_keccak.py:41:    def test_known_digests(self, message, digest):
+tests/test_keccak.py:44:    def test_it_is_not_sha3(self):
+tests/test_keccak.py:50:    def test_input_longer_than_one_block_is_absorbed(self):
+tests/test_keccak.py:55:    def test_a_block_boundary_is_handled(self):
+tests/test_keccak.py:77:    def test_derived_matches_documented(self, signature, constant):
+tests/test_keccak.py:80:    def test_a_selector_is_four_bytes(self):
+tests/test_keccak.py:83:    def test_the_erc20_transfer_selector_is_the_published_one(self):
+tests/test_keccak.py:89:    def test_keccak_imports_without_eth_hash_or_pycryptodome(self):
+tests/test_keccak.py:113:    def test_the_tax_screen_still_re_exports_them(self):
+tests/test_live_accounting.py:60:    async def test_the_swap_after_an_approval_is_sent(self, tmp_path):
+tests/test_live_accounting.py:74:    def test_an_approval_counts_as_a_transaction_not_as_notional(self, tmp_path):
+tests/test_live_accounting.py:82:    def test_the_daily_transaction_cap_binds_approvals_too(self, tmp_path):
+tests/test_live_accounting.py:154:    async def test_a_completed_cycle_is_settled_at_its_realised_pnl(self, tmp_path):
+tests/test_live_accounting.py:170:    async def test_a_reverted_swap_frees_its_slot_and_books_the_gas(self, tmp_path):
+tests/test_live_accounting.py:182:    async def test_losses_reach_the_daily_limit_and_halt(self, tmp_path):
+tests/test_live_accounting.py:195:    async def test_a_cycle_that_cannot_price_its_gas_is_refused_before_it_starts(self, tmp_path):
+tests/test_live_accounting.py:209:    def test_exposure_is_written_and_reloaded(self, tmp_path):
+tests/test_live_accounting.py:223:    def test_a_restart_does_not_reopen_the_daily_notional(self, tmp_path):
+tests/test_live_accounting.py:233:    def test_an_unreadable_record_halts_rather_than_starting_from_zero(self, tmp_path):
+tests/test_live_accounting.py:241:    def test_the_record_is_plain_json(self, tmp_path):
+tests/test_live_accounting.py:250:    def test_the_roll_resets_the_days_pnl(self, tmp_path):
+tests/test_live_accounting.py:257:    def test_yesterdays_losses_do_not_count_against_today(self, tmp_path):
+tests/test_live_accounting.py:265:    def test_an_open_position_outlives_midnight(self, tmp_path):
+tests/test_live_accounting.py:274:    def test_a_halt_outlives_the_roll(self, tmp_path):
+tests/test_live_accounting.py:290:    async def test_a_swap_refused_after_its_approval_still_books_the_approvals_gas(self, tmp_path):
+tests/test_live_accounting.py:314:    def test_the_rails_say_when_the_books_did_not_reach_the_disk(self, tmp_path):
+tests/test_live_accounting.py:323:    async def test_no_transaction_is_sent_that_the_books_do_not_hold(self, tmp_path):
+tests/test_live_accounting.py:340:    async def test_no_order_is_sent_that_the_books_do_not_hold(self):
+tests/test_live_accounting.py:360:def test_exposure_round_trips_through_a_dict():
+tests/test_live_cex_idempotency.py:214:    async def test_the_reviews_repro_a_settled_hedge_whose_answer_was_lost_is_sent_once(self):
+tests/test_live_cex_idempotency.py:230:    async def test_the_unwind_plan_for_it_looks_the_hedge_up_and_sells_nothing(self):
+tests/test_live_cex_idempotency.py:242:    async def test_a_settled_hedge_is_found_in_the_done_list_and_booked(self):
+tests/test_live_cex_idempotency.py:252:    async def test_a_done_list_that_lags_is_read_again_not_answered_by_a_resend(self):
+tests/test_live_cex_idempotency.py:261:    async def test_a_done_list_that_never_shows_it_leaves_the_hedge_unknown(self):
+tests/test_live_cex_idempotency.py:269:    async def test_an_order_still_active_is_found_by_its_client_oid(self):
+tests/test_live_cex_idempotency.py:277:    async def test_a_post_that_never_arrived_is_not_sent_again_either(self):
+tests/test_live_cex_idempotency.py:287:    async def test_an_unanswerable_lookup_halts_instead_of_resending(self):
+tests/test_live_cex_idempotency.py:297:    async def test_a_definitive_refusal_is_not_retried(self):
+tests/test_live_cex_idempotency.py:308:    async def test_a_rate_limit_is_retried_as_the_same_order(self):
+tests/test_live_cex_idempotency.py:317:    async def test_rate_limit_retries_stay_bounded(self):
+tests/test_live_cex_idempotency.py:327:    async def test_a_timeout_after_sending_is_uncertain_not_rejected(self):
+tests/test_live_cex_idempotency.py:335:    async def test_an_exchange_error_code_is_a_rejection_with_its_code(self):
+tests/test_live_cex_idempotency.py:345:    async def test_the_caller_names_the_client_oid(self):
+tests/test_live_cex_idempotency.py:354:    async def test_a_client_oid_that_could_escape_the_lookup_path_is_refused(self):
+tests/test_live_cex_idempotency.py:362:    async def test_lookup_states(self):
+tests/test_live_cex_idempotency.py:384:    def test_there_is_no_absent_state_to_resend_on(self):
+tests/test_live_cex_idempotency.py:390:    async def test_the_lookup_is_a_get_and_goes_out_unarmed(self):
+tests/test_live_cycle.py:178:    async def test_an_unsent_swap_never_reaches_the_cex(self):
+tests/test_live_cycle.py:187:    async def test_a_reverted_swap_never_reaches_the_cex(self):
+tests/test_live_cycle.py:199:    async def test_a_refused_plan_never_reaches_the_cex(self):
+tests/test_live_cycle.py:207:    async def test_a_halted_bot_does_not_swap_either(self):
+tests/test_live_cycle.py:216:    async def test_a_plan_that_trades_the_wrong_way_is_refused(self):
+tests/test_live_cycle.py:227:    async def test_both_legs_complete(self):
+tests/test_live_cycle.py:235:    async def test_a_dex_buy_is_hedged_by_a_cex_sell_and_vice_versa(self):
+tests/test_live_cycle.py:247:    async def test_a_rehearsed_hedge_after_a_real_swap_is_an_open_position(self):
+tests/test_live_cycle.py:257:    async def test_a_swap_and_a_hedge_armed_differently_are_refused(self):
+tests/test_live_cycle.py:272:    async def test_a_rate_limit_is_retried(self):
+tests/test_live_cycle.py:282:    async def test_a_send_with_no_answer_is_looked_up_and_never_resent(self):
+tests/test_live_cycle.py:295:    async def test_a_persistent_refusal_leaves_us_exposed(self):
+tests/test_live_cycle.py:304:    async def test_retries_are_bounded(self):
+tests/test_live_cycle.py:311:    async def test_being_exposed_halts_the_bot(self):
+tests/test_live_cycle.py:322:    async def test_the_exposure_names_the_transaction_and_the_side(self):
+tests/test_live_cycle.py:330:    async def test_a_fee_that_cannot_be_priced_halts_with_the_position_open(self):
+tests/test_live_cycle.py:354:    async def test_an_interrupted_hedge_is_exposed_unknown_and_halts(self, interruption):
+tests/test_live_cycle.py:372:    async def test_an_interruption_before_the_hedge_exists_is_exposed_not_unknown(self):
+tests/test_live_cycle.py:395:    async def test_an_interruption_while_reading_the_fill_leaves_it_unknown(self):
+tests/test_live_cycle.py:409:    async def test_a_cycle_already_booked_is_not_recorded_twice(self):
+tests/test_live_delivery.py:120:    async def test_it_is_the_balance_across_the_swaps_block(self):
+tests/test_live_delivery.py:129:    async def test_a_token_that_keeps_a_share_shows_as_less(self):
+tests/test_live_delivery.py:137:    async def test_without_pinned_reads_the_receipts_transfer_events_are_used(self):
+tests/test_live_delivery.py:149:    async def test_a_delivery_that_cannot_be_measured_is_none_not_zero(self):
+tests/test_live_delivery.py:156:    def test_transfer_events_net_what_came_in_against_what_went_out(self):
+tests/test_live_delivery.py:219:    async def test_the_hedge_sells_what_arrived_not_what_was_simulated(self):
+tests/test_live_delivery.py:228:    async def test_a_sale_is_booked_at_the_quote_that_arrived(self):
+tests/test_live_delivery.py:237:    async def test_a_delivery_under_the_minimum_is_booked_and_then_stops_the_bot(self):
+tests/test_live_delivery.py:246:    async def test_an_unmeasured_delivery_is_hedged_on_the_simulation_and_left_open(self):
+tests/test_live_delivery.py:255:    async def test_nothing_arriving_is_not_hedged(self):
+tests/test_live_delivery.py:265:    async def test_the_real_trader_and_cycle_hedge_the_measured_balance_change(self):
+tests/test_live_execution.py:49:    def test_the_signature_matches_an_independent_hmac(self):
+tests/test_live_execution.py:54:    def test_the_passphrase_is_signed_not_sent_in_clear(self):
+tests/test_live_execution.py:61:    def test_the_query_string_is_part_of_the_signature(self):
+tests/test_live_execution.py:67:    def test_the_body_is_part_of_the_signature(self):
+tests/test_live_execution.py:72:    def test_the_method_is_part_of_the_signature(self):
+tests/test_live_execution.py:77:    def test_the_timestamp_is_part_of_the_signature(self):
+tests/test_live_execution.py:82:    def test_version_two_is_declared(self):
+tests/test_live_execution.py:86:    def test_the_url_is_the_base_plus_the_signed_endpoint(self):
+tests/test_live_execution.py:157:    async def test_placing_an_order_unarmed_sends_nothing(self):
+tests/test_live_execution.py:165:    async def test_reading_balances_unarmed_is_a_real_read(self):
+tests/test_live_execution.py:176:    async def test_a_rehearsal_still_validates_its_arguments(self):
+tests/test_live_execution.py:189:    async def test_both_sides_are_sized_in_base_units_with_a_limit(self):
+tests/test_live_execution.py:202:    async def test_each_order_carries_a_unique_client_id(self):
+tests/test_live_execution.py:218:    def test_the_selector_leads(self):
+tests/test_live_execution.py:222:    def test_the_dynamic_array_offset_is_two_words(self):
+tests/test_live_execution.py:229:    def test_the_path_length_and_members_follow(self):
+tests/test_live_execution.py:237:    def test_a_malformed_address_is_refused(self):
+tests/test_live_execution.py:241:    def test_a_three_hop_path_encodes(self):
+tests/test_live_execution.py:254:    def test_amounts_decode_in_order(self):
+tests/test_live_execution.py:257:    def test_a_length_mismatch_is_refused_not_guessed(self):
+tests/test_live_execution.py:261:    def test_a_truncated_return_is_refused(self):
+tests/test_live_execution.py:269:    def test_agreement_is_zero_bps(self):
+tests/test_live_execution.py:273:    def test_a_router_paying_more_is_positive(self):
+tests/test_live_execution.py:277:    def test_a_router_paying_less_is_negative(self):
+tests/test_live_execution.py:282:    def test_a_zero_model_does_not_divide(self):
+tests/test_live_execution.py:286:    def test_price_is_out_over_in(self):
+tests/test_live_execution.py:292:    def test_the_traded_venues_have_routers(self):
+tests/test_live_execution.py:297:    def test_an_unknown_venue_returns_none_rather_than_a_guess(self):
+tests/test_live_execution.py:301:    def test_lookup_is_case_insensitive(self):
+tests/test_live_execution.py:304:    def test_every_registered_router_is_an_address(self):
+tests/test_live_hardening.py:26:    def test_the_evm_trader_cannot_be_armed_afterwards(self):
+tests/test_live_hardening.py:32:    def test_the_evm_trader_cannot_be_disarmed_afterwards_either(self):
+tests/test_live_hardening.py:37:    def test_other_attributes_still_move(self):
+tests/test_live_hardening.py:42:    def test_the_kucoin_trader_has_no_setter(self):
+tests/test_live_hardening.py:50:    def test_a_signed_request_redacts_its_headers(self):
+tests/test_live_hardening.py:57:    def test_an_order_result_carrying_the_request_is_safe_to_print(self):
+tests/test_live_hardening.py:67:    def test_an_armed_system_may_approve(self, tmp_path):
+tests/test_live_hardening.py:71:    def test_an_unarmed_system_still_may_not(self, tmp_path):
+tests/test_live_hardening.py:76:    def test_a_zero_notional_order_is_still_refused(self, tmp_path):
+tests/test_live_ioc.py:153:    async def test_a_sell_is_an_ioc_limit_at_the_bid_less_the_margin(self):
+tests/test_live_ioc.py:166:    async def test_a_buy_is_an_ioc_limit_at_the_ask_plus_the_margin(self):
+tests/test_live_ioc.py:178:    async def test_the_limit_rounds_toward_the_stricter_side(self):
+tests/test_live_ioc.py:184:    def test_the_margin_is_bounded(self):
+tests/test_live_ioc.py:190:    def test_there_is_no_market_order_left_to_call(self):
+tests/test_live_ioc.py:197:    async def test_a_full_fill_is_confirmed_from_the_order(self):
+tests/test_live_ioc.py:207:    async def test_the_pnl_uses_what_filled_not_what_was_asked(self):
+tests/test_live_ioc.py:215:    async def test_a_partial_fill_is_an_open_position(self):
+tests/test_live_ioc.py:226:    async def test_nothing_filled_is_the_whole_position_open(self):
+tests/test_live_ioc.py:234:    async def test_a_residual_under_dust_settles(self):
+tests/test_live_ioc.py:256:    async def test_a_fill_that_cannot_be_read_is_unknown_and_halts(self):
+tests/test_live_ioc.py:267:    async def test_the_request_is_a_limit_ioc_with_rounded_fields(self):
+tests/test_live_ioc.py:283:    async def test_an_order_worth_less_than_the_minimum_is_refused(self):
+tests/test_live_low_findings.py:76:    def test_the_swap_is_the_periphery_struct_with_its_deadline(self):
+tests/test_live_low_findings.py:92:    async def test_its_output_is_the_single_word_it_returns(self):
+tests/test_live_low_findings.py:96:    def test_the_rehearsal_reads_the_struct_back_with_its_deadline(self):
+tests/test_live_low_findings.py:106:    async def test_an_endpoint_serving_another_chain_is_refused_before_signing(self):
+tests/test_live_low_findings.py:114:    async def test_the_rehearsal_is_refused_the_same_way(self):
+tests/test_live_low_findings.py:119:    async def test_a_chain_the_table_does_not_name_is_refused(self):
+tests/test_live_low_findings.py:127:    async def test_a_spike_is_refused_without_anyone_setting_a_ceiling(self):
+tests/test_live_low_findings.py:134:    def test_each_traded_chain_has_one(self):
+tests/test_live_low_findings.py:140:    def test_it_cannot_be_switched_off(self):
+tests/test_live_low_findings.py:144:    def test_a_chain_without_a_default_needs_one_set(self):
+tests/test_live_low_findings.py:152:    async def test_an_approval_covers_the_swap_to_the_last_unit(self):
+tests/test_live_low_findings.py:169:    async def test_a_router_quote_keeps_its_integer_answer(self):
+tests/test_live_low_findings.py:183:    def test_the_rehearsal_sizes_and_bounds_in_exact_arithmetic(self):
+tests/test_live_low_findings.py:191:    def test_a_wallet_dumped_as_a_dict_does_not_hold_the_key_in_clear(self):
+tests/test_live_low_findings.py:200:    def test_the_wallet_still_signs_with_the_key_it_hides(self):
+tests/test_live_low_findings.py:208:    def test_credentials_dumped_as_a_dict_do_not_hold_the_secret(self):
+tests/test_live_low_findings.py:213:    def test_a_traceback_with_locals_from_loading_the_key_does_not_show_it(self, monkeypatch):
+tests/test_live_low_findings.py:226:    def test_a_traceback_with_locals_from_signing_does_not_show_the_secret(self, monkeypatch):
+tests/test_live_low_findings.py:239:    def test_a_secret_is_redacted_however_it_is_printed(self):
+tests/test_live_once.py:75:    def test_no_gap_is_no_direction_and_says_why(self):
+tests/test_live_once.py:81:    def test_cheap_on_the_exchange_is_buy_there_sell_on_chain(self):
+tests/test_live_once.py:88:    def test_dear_on_the_exchange_is_buy_on_chain_sell_there(self):
+tests/test_live_once.py:94:    def test_spread_is_break_even_plus_margin_clamped_as_the_engine_computes_it(self):
+tests/test_live_once.py:111:    def test_the_markets_own_fee_class_raises_the_bar(self):
+tests/test_live_once.py:121:    def test_a_triangular_route_is_refused(self):
+tests/test_live_once.py:131:    def test_walks_stop_at_the_limit(self):
+tests/test_live_once.py:135:    def test_a_buy_on_chain_is_priced_at_the_bids_less_the_fee_and_gas(self):
+tests/test_live_once.py:146:    def test_a_sale_on_chain_is_priced_at_the_asks_plus_the_fee(self):
+tests/test_live_once.py:154:    def test_a_hedge_the_book_cannot_fill_inside_its_limit_is_a_problem_with_no_pnl(self):
+tests/test_live_once.py:163:    def test_a_hedge_below_the_exchange_minimum_is_a_problem(self):
+tests/test_live_once.py:188:    def test_no_condition_no_trade(self):
+tests/test_live_once.py:192:    def test_condition_met_but_no_quote_in_that_direction(self):
+tests/test_live_once.py:196:    def test_condition_met_but_the_hedge_cannot_fill(self):
+tests/test_live_once.py:201:    def test_condition_met_but_the_executable_pnl_is_below_the_minimum(self):
+tests/test_live_once.py:206:    def test_both_agree_is_a_trade(self):
+tests/test_live_once.py:213:    def test_raw_units_are_exact_at_eighteen_decimals(self):
+tests/test_live_once.py:219:    def test_raw_units_round_down(self):
+tests/test_live_once.py:222:    def test_the_quote_side_in_its_own_decimals(self):
+tests/test_live_once.py:227:    def test_a_sale_on_chain_is_sized_on_the_exchanges_increment(self):
+tests/test_live_once.py:233:    def test_min_out_is_integer_and_bounded(self):
+tests/test_live_once.py:242:    def test_the_gas_budget_covers_an_approval_only_when_one_is_needed(self):
+tests/test_live_once.py:247:    def test_every_shortfall_is_named(self):
+tests/test_live_once.py:256:    def test_a_funded_wallet_has_no_problems(self):
+tests/test_live_once.py:262:    def test_a_sale_hedge_needs_the_base_with_headroom(self):
+tests/test_live_once.py:266:    def test_a_buy_hedge_needs_the_quote_at_its_limit_and_fee(self):
+tests/test_live_once.py:272:    def test_the_phrase_names_the_token_and_the_size(self):
+tests/test_live_once.py:279:    def test_only_the_exact_phrase_confirms(self, answer, ok):
+tests/test_live_once.py:282:    def test_a_decision_confirmed_too_late_is_decided_again(self):
+tests/test_live_once.py:299:    def test_a_dry_run_expects_nothing_to_have_moved(self):
+tests/test_live_once.py:304:    def test_a_completed_cycle_moves_both_venues_by_what_they_reported(self):
+tests/test_live_once.py:326:    def test_an_outcome_not_known_has_no_expected_balance(self, outcome, fragment):
+tests/test_live_override.py:51:    def test_a_solidity_mapping_is_keccak_of_key_then_slot(self):
+tests/test_live_override.py:54:    def test_a_vyper_mapping_is_keccak_of_slot_then_key(self):
+tests/test_live_override.py:57:    def test_an_allowance_nests_the_spender_inside_the_owner(self):
+tests/test_live_override.py:63:    def test_openzeppelin_5_namespace(self):
+tests/test_live_override.py:69:    def test_merge_combines_storage_words_per_address(self):
+tests/test_live_override.py:101:    async def test_calls_and_estimates_carry_the_override_as_their_third_parameter(self):
+tests/test_live_override.py:114:    async def test_send_raw_is_refused_and_nothing_reaches_the_transport(self):
+tests/test_live_override.py:120:    def test_the_transport_underneath_is_not_reachable_through_the_view(self):
+tests/test_live_override.py:129:    async def test_public_reads_are_the_real_chains(self):
+tests/test_live_override.py:135:    async def test_an_overridden_native_balance_reads_back_as_overridden(self):
+tests/test_live_override.py:139:    def test_the_view_declares_itself_fictional(self):
+tests/test_live_override.py:167:    async def test_the_balance_slot_is_found_where_it_is(self, slot, layout):
+tests/test_live_override.py:172:    async def test_the_allowance_slot_is_found_where_it_is(self):
+tests/test_live_override.py:177:    async def test_a_computed_balance_is_not_found_and_says_so(self):
+tests/test_live_override.py:184:    def test_the_probe_value_is_not_a_plausible_balance(self):
+tests/test_live_override.py:190:    async def test_the_approval_is_returned_with_its_fields_and_its_real_hash(self):
+tests/test_live_override.py:209:    async def test_the_swap_is_returned_when_the_allowance_is_in_place(self):
+tests/test_live_post_broadcast.py:124:    async def test_the_audit_log_names_the_transaction_before_it_is_sent(self, tmp_path):
+tests/test_live_post_broadcast.py:144:    async def test_the_hash_is_the_signed_transactions_own_not_the_nodes_word(self, tmp_path):
+tests/test_live_post_broadcast.py:156:    async def test_an_audit_log_that_cannot_be_written_sends_nothing(self, tmp_path):
+tests/test_live_post_broadcast.py:170:    async def test_a_send_that_raised_but_reached_the_chain_is_found_by_its_hash(self, tmp_path):
+tests/test_live_post_broadcast.py:181:    async def test_a_send_that_raised_and_is_never_seen_is_unknown_and_halts(self, tmp_path):
+tests/test_live_post_broadcast.py:199:    async def test_a_receipt_read_that_fails_is_asked_again(self, tmp_path):
+tests/test_live_post_broadcast.py:211:    async def test_no_receipt_in_time_is_unknown_not_failed(self, tmp_path):
+tests/test_live_post_broadcast.py:222:    async def test_a_swap_is_waited_for_until_its_own_deadline_has_passed(self, tmp_path):
+tests/test_live_post_broadcast.py:256:    async def test_an_unknown_swap_is_exposed_halted_and_not_hedged(self, tmp_path):
+tests/test_live_post_broadcast.py:275:    async def test_an_approval_of_unknown_outcome_stops_the_swap_behind_it(self, tmp_path):
+tests/test_live_post_broadcast.py:287:    def test_a_v3_swap_on_a_router02_goes_out_inside_multicall_with_its_deadline(self):
+tests/test_live_post_broadcast.py:299:    def test_the_multicall_encoding_is_the_abis(self, sizes):
+tests/test_live_post_broadcast.py:307:    def test_multicall_results_decode_what_the_abi_encodes(self):
+tests/test_live_post_broadcast.py:312:    def test_a_truncated_multicall_return_is_refused_not_read_past(self):
+tests/test_live_post_broadcast.py:318:    async def test_the_simulated_output_is_read_from_inside_the_multicall(self, tmp_path):
+tests/test_live_post_broadcast.py:323:    async def test_a_router_whose_abi_is_unverified_is_refused_before_anything_is_spent(
+tests/test_live_post_broadcast.py:332:    def test_the_bare_struct_is_still_what_goes_inside(self):
+tests/test_live_post_broadcast.py:336:    def test_the_rehearsal_reads_the_wrapped_swap_back_with_its_deadline(self):
+tests/test_live_post_broadcast.py:352:    def test_every_price_is_raised_past_the_stuck_one(self):
+tests/test_live_post_broadcast.py:357:    def test_a_zero_price_is_still_raised(self):
+tests/test_live_post_broadcast.py:361:    def test_never_below_what_the_chain_asks_now(self):
+tests/test_live_post_broadcast.py:365:    def test_unknown_fees_cannot_be_outbid(self):
+tests/test_live_post_broadcast.py:370:    async def test_unarmed_the_cancel_is_built_and_signed_but_not_sent(self):
+tests/test_live_post_broadcast.py:384:    async def test_armed_it_goes_out_even_while_halted(self, tmp_path):
+tests/test_live_post_broadcast.py:400:    async def test_unarmed_rails_refuse_it(self, tmp_path):
+tests/test_live_post_broadcast.py:408:    async def test_a_nonce_already_mined_has_nothing_to_cancel(self, tmp_path):
+tests/test_live_post_broadcast.py:415:    async def test_the_gas_ceiling_binds_it_raised_by_the_bump(self, tmp_path):
+tests/test_live_post_broadcast.py:422:    def test_the_rails_let_a_cancel_through_a_halt_but_not_past_arming(self, tmp_path):
+tests/test_live_preflight.py:110:    async def test_a_signed_read_is_sent_unarmed_and_an_order_is_not(self):
+tests/test_live_preflight.py:122:    def test_two_is_the_default(self):
+tests/test_live_preflight.py:125:    def test_the_environment_can_declare_three(self):
+tests/test_live_preflight.py:131:    def test_a_version_this_module_cannot_sign_is_refused(self):
+tests/test_live_preflight.py:140:    async def test_a_trade_only_key_on_a_classic_account_passes(self):
+tests/test_live_preflight.py:156:    async def test_a_key_that_can_withdraw_is_refused_and_no_order_follows(self):
+tests/test_live_preflight.py:168:    async def test_a_high_frequency_account_is_refused_and_its_own_balances_read(self):
+tests/test_live_preflight.py:178:    async def test_a_key_record_that_cannot_be_read_is_a_refusal(self):
+tests/test_live_preflight.py:186:    async def test_a_key_without_spot_trading_or_of_another_version_is_named(self):
+tests/test_live_preflight.py:193:    async def test_short_balances_and_a_far_clock_are_named_but_do_not_bar_the_key(self):
+tests/test_live_preflight.py:204:    async def test_a_refused_key_stops_the_cycle_before_the_swap(self):
+tests/test_live_preflight.py:238:    async def test_it_passes_a_good_account_and_prints_no_secret(self):
+tests/test_live_preflight.py:250:    async def test_it_fails_a_key_that_can_withdraw(self):
+tests/test_live_preflight.py:259:    def test_needs_are_exact_decimals(self):
+tests/test_live_rails_both_legs.py:105:    async def test_a_kill_file_stops_the_hedge(self, tmp_path):
+tests/test_live_rails_both_legs.py:115:    async def test_an_order_over_the_per_order_cap_is_not_sent(self, tmp_path):
+tests/test_live_rails_both_legs.py:124:    async def test_a_hedge_may_run_a_little_over_the_cap_it_closes(self, tmp_path):
+tests/test_live_rails_both_legs.py:133:    async def test_the_daily_cap_binds_the_exchange_side_too(self, tmp_path):
+tests/test_live_rails_both_legs.py:145:    async def test_the_order_is_on_the_books_before_it_is_sent(self, tmp_path):
+tests/test_live_rails_both_legs.py:156:    def test_an_armed_trader_without_rails_is_refused(self):
+tests/test_live_rails_both_legs.py:161:    async def test_a_rehearsal_is_refused_by_the_same_caps(self, tmp_path):
+tests/test_live_rails_both_legs.py:172:    async def test_an_order_the_rails_cannot_value_is_refused(self, tmp_path):
+tests/test_live_rails_both_legs.py:202:    async def test_a_plan_worth_more_than_the_caller_says_is_refused(self, tmp_path):
+tests/test_live_rails_both_legs.py:212:    async def test_without_a_caller_figure_the_derived_one_meets_the_cap(self, tmp_path):
+tests/test_live_rails_both_legs.py:221:    async def test_a_sale_is_valued_at_the_pools_own_answer(self, tmp_path):
+tests/test_live_rails_both_legs.py:233:    async def test_an_agreeing_caller_figure_passes(self, tmp_path):
+tests/test_live_rails_both_legs.py:240:    async def test_a_plan_that_does_not_say_which_side_is_dollars_is_refused(self, tmp_path):
+tests/test_live_rails_both_legs.py:246:    def test_an_armed_swapper_without_rails_is_refused(self):
+tests/test_live_rails_both_legs.py:255:    async def test_no_approval_is_sent_for_a_swap_the_caps_will_refuse(self, tmp_path):
+tests/test_live_rails_both_legs.py:271:    async def test_a_resend_after_a_rate_limit_is_booked_once(self, tmp_path):
+tests/test_live_rails_both_legs.py:289:    async def test_a_resend_still_stops_at_the_kill_switch(self, tmp_path):
+tests/test_live_rails_both_legs.py:301:    async def test_one_client_oid_cannot_name_a_second_order(self, tmp_path):
+tests/test_live_rails_both_legs.py:353:    async def test_a_hedge_over_the_exchanges_daily_cap_stops_the_cycle_first(self, tmp_path):
+tests/test_live_rails_both_legs.py:366:    async def test_a_day_whose_orders_the_swap_would_use_up_stops_the_cycle_first(self, tmp_path):
+tests/test_live_rails_both_legs.py:378:    async def test_a_cycle_inside_every_cap_runs_both_legs(self, tmp_path):
+tests/test_live_rails_both_legs.py:388:    def test_legs_with_different_rails_are_refused(self, tmp_path):
+tests/test_live_rails_both_legs.py:397:    def test_a_cycle_given_no_rails_keeps_its_legs_books(self, tmp_path):
+tests/test_live_round_two.py:234:    async def test_it_is_recorded_as_exposure_and_halts(self, tmp_path, interrupt):
+tests/test_live_round_two.py:256:    async def test_after_a_sale_on_chain_the_plan_buys_back_what_was_sold(self, tmp_path):
+tests/test_live_round_two.py:270:    async def test_execute_leaves_the_delivery_to_the_caller(self, tmp_path):
+tests/test_live_round_two.py:278:    async def test_without_an_interruption_the_cycle_still_measures_and_hedges(self, tmp_path):
+tests/test_live_round_two.py:299:    def test_it_is_open(self):
+tests/test_live_round_two.py:305:    def test_a_cycle_record_accounts_for_it(self):
+tests/test_live_round_two.py:310:    def test_it_can_be_resolved_by_its_hash(self, tmp_path):
+tests/test_live_round_two.py:358:    def test_the_books_as_reported_agree(self):
+tests/test_live_round_two.py:367:    def test_what_two_percent_of_a_balance_let_through_is_now_a_difference(self, missing, kucoin_usdt):
+tests/test_live_round_two.py:375:    def test_a_cent_of_rounding_is_not_a_difference(self):
+tests/test_live_round_two.py:381:    def test_a_fee_paid_in_kcs_as_kucoin_records_it_is_its_own_reading(self):
+tests/test_live_round_two.py:390:    def test_a_kcs_deduction_of_the_whole_fee_is_not_that_reading(self):
+tests/test_live_round_two.py:397:    def test_a_balance_not_read_after_the_cycle_is_a_difference(self):
+tests/test_live_round_two.py:403:    def test_live_once_reconciles_with_it(self):
+tests/test_live_round_two.py:415:    async def test_the_wait_asks_again(self):
+tests/test_live_round_two.py:423:    async def test_a_mined_swap_is_not_left_unknown(self, tmp_path):
+tests/test_live_round_two.py:431:    async def test_the_transport_moves_to_the_next_endpoint(self):
+tests/test_live_round_two.py:474:    def test_an_ambiguous_code_on_a_write_is_uncertain(self, code):
+tests/test_live_round_two.py:479:    def test_a_code_that_proves_refusal_is_a_refusal(self, code):
+tests/test_live_round_two.py:484:    def test_a_rate_limit_is_still_the_one_refusal_worth_resending(self):
+tests/test_live_round_two.py:489:    def test_a_read_creates_nothing_so_its_codes_are_refusals(self):
+tests/test_live_round_two.py:494:    async def test_an_accepted_order_without_an_id_is_uncertain(self):
+tests/test_live_round_two.py:510:    async def test_the_status_tool_then_looks_the_hedge_up_instead_of_selling_again(self):
+tests/test_live_round_two.py:533:    def test_a_second_holder_is_refused_and_a_released_lock_is_free(self, tmp_path):
+tests/test_live_round_two.py:542:    def test_a_lock_left_behind_is_reported_not_broken(self, tmp_path):
+tests/test_live_round_two.py:548:    def test_the_rails_check_the_books_on_disk_not_their_copy(self, tmp_path):
+tests/test_live_round_two.py:559:    async def test_live_once_refuses_a_directory_another_process_holds(self, tmp_path, capsys):
+tests/test_live_round_two.py:618:    async def test_a_hedge_the_cap_would_refuse_at_a_better_delivery_refuses_the_cycle(self, tmp_path):
+tests/test_live_round_two.py:632:    async def test_a_delivery_above_what_was_cleared_is_hedged_up_to_it(self, tmp_path):
+tests/test_live_round_two.py:648:    async def test_the_swaps_intent_carries_its_deadline(self, tmp_path):
+tests/test_live_round_two.py:656:    def test_a_nonce_nobody_holds_before_the_deadline_means_wait(self):
+tests/test_live_round_two.py:663:    def test_a_mined_unknown_swap_is_restated_as_the_hedge_to_place(self):
+tests/test_live_round_two.py:677:    def test_an_unfound_hedge_is_settled_from_the_balances(self):
+tests/test_live_round_two.py:684:    async def test_live_once_will_not_start_on_an_open_audit_log(self, tmp_path, capsys):
+tests/test_live_rpc.py:158:    async def test_every_numeric_field_sent_to_the_node_is_a_hex_string(self):
+tests/test_live_rpc.py:183:    async def test_the_estimate_carries_no_chain_id_or_nonce(self):
+tests/test_live_rpc.py:202:    async def test_a_strict_node_now_estimates_the_swap(self):
+tests/test_live_rpc.py:269:    async def test_a_node_that_refuses_the_request_is_skipped(self):
+tests/test_live_rpc.py:279:    async def test_the_endpoint_that_answered_is_tried_first_next_time(self):
+tests/test_live_rpc.py:288:    async def test_a_revert_is_an_answer_and_is_not_asked_again(self):
+tests/test_live_rpc.py:298:    async def test_when_every_endpoint_refuses_nothing_was_learned(self):
+tests/test_live_rpc.py:305:    async def test_the_shared_client_keeps_its_own_rule(self):
+tests/test_live_safety.py:44:    def test_the_default_is_not_armed(self, tmp_path):
+tests/test_live_safety.py:47:    def test_an_unarmed_system_refuses_every_order(self, tmp_path):
+tests/test_live_safety.py:52:    def test_arming_is_checked_before_the_caps(self, tmp_path):
+tests/test_live_safety.py:60:    def test_a_trade_inside_every_cap_passes(self, tmp_path):
+tests/test_live_safety.py:63:    def test_the_per_trade_cap_binds(self, tmp_path):
+tests/test_live_safety.py:67:    def test_a_non_positive_notional_is_refused(self, tmp_path):
+tests/test_live_safety.py:72:    def test_the_daily_notional_cap_counts_what_was_recorded(self, tmp_path):
+tests/test_live_safety.py:81:    def test_open_positions_are_capped(self, tmp_path):
+tests/test_live_safety.py:88:    def test_settling_frees_a_position_slot(self, tmp_path):
+tests/test_live_safety.py:95:    def test_the_order_count_is_capped(self, tmp_path):
+tests/test_live_safety.py:103:    def test_a_new_day_rolls_the_daily_counters(self, tmp_path):
+tests/test_live_safety.py:115:    def test_reaching_the_loss_limit_halts_rather_than_declines(self, tmp_path):
+tests/test_live_safety.py:121:    def test_a_halt_outlives_a_recovery_in_the_book(self, tmp_path):
+tests/test_live_safety.py:132:    def test_a_kill_file_stops_trading(self, tmp_path):
+tests/test_live_safety.py:139:    def test_the_kill_file_is_read_before_our_own_accounting(self, tmp_path):
+tests/test_live_safety.py:146:    def test_halting_writes_a_file_that_survives_a_restart(self, tmp_path):
+tests/test_live_safety.py:157:    def test_events_are_appended_as_json_lines(self, tmp_path):
+tests/test_live_safety.py:164:    def test_every_line_carries_a_timestamp(self, tmp_path):
+tests/test_live_safety.py:170:    def test_an_unwritable_audit_log_halts_trading(self, tmp_path, monkeypatch):
+tests/test_live_safety.py:184:    def test_matching_balances_report_nothing(self):
+tests/test_live_safety.py:187:    def test_dust_is_within_tolerance(self):
+tests/test_live_safety.py:190:    def test_a_real_divergence_is_reported(self):
+tests/test_live_safety.py:194:    def test_an_asset_missing_from_the_venue_is_a_divergence(self):
+tests/test_live_safety.py:197:    def test_an_unexpected_asset_is_also_a_divergence(self):
+tests/test_live_safety.py:202:    def test_absent_credentials_are_none_not_an_error(self):
+tests/test_live_safety.py:206:    def test_partial_credentials_are_treated_as_absent(self):
+tests/test_live_safety.py:209:    def test_complete_credentials_load(self):
+tests/test_live_safety.py:215:    def test_whitespace_only_counts_as_absent(self):
+tests/test_live_safety.py:219:    def test_require_names_what_is_missing(self):
+tests/test_live_safety.py:223:    def test_the_secret_never_appears_in_a_repr(self):
+tests/test_live_scripts.py:47:    def test_every_trader_and_the_rails_are_built_with_armed_false_literally(self, name):
+tests/test_live_scripts.py:60:    def test_any_call_naming_armed_passes_the_literal_false(self, name):
+tests/test_live_scripts.py:70:    def test_nothing_assigns_arming_the_rails_or_the_rpc_after_construction(self, name):
+tests/test_live_scripts.py:88:    def test_nothing_reaches_around_the_seals(self, name):
+tests/test_live_scripts.py:97:    def test_nothing_assigns_through_a_call(self, name):
+tests/test_live_scripts.py:132:    def test_the_review_edits_would_be_caught(self, snippet, monkeypatch):
+tests/test_live_scripts.py:155:    def test_no_flag_environment_or_config_key_mentions_arming(self, name):
+tests/test_live_scripts.py:168:    def test_the_confirmation_refuses_piped_input(self, monkeypatch, capsys):
+tests/test_live_scripts.py:178:    def test_a_v2_swap_decodes_back_to_its_arguments(self):
+tests/test_live_scripts.py:191:    def test_a_wrong_path_offset_is_caught(self):
+tests/test_live_scripts.py:204:    def test_token_addresses_come_as_symbol_equals_address(self):
+tests/test_live_scripts.py:211:    def test_the_exposure_names_the_chain_symbol_and_tokens(self):
+tests/test_live_scripts.py:219:    def test_without_an_exposure_the_last_planned_cycle_does(self):
+tests/test_live_scripts.py:242:    def test_the_kucoin_traders_arming_and_rails_are_fixed(self, name):
+tests/test_live_scripts.py:250:    def test_the_kucoin_trader_has_no_dict_to_write_around_the_guard(self):
+tests/test_live_scripts.py:256:    def test_the_kucoin_traders_working_state_still_moves(self):
+tests/test_live_scripts.py:262:    def test_the_evm_traders_arming_rails_and_rpc_are_fixed(self, name):
+tests/test_live_scripts.py:273:    def test_the_rails_arming_is_fixed(self, tmp_path):
+tests/test_live_scripts.py:283:    def test_the_evm_trader_has_no_dict_to_write_around_the_seal(self):
+tests/test_live_scripts.py:294:    def test_the_rails_have_no_dict_to_write_around_the_seal(self, tmp_path):
+tests/test_live_second_review.py:38:    async def test_a_plan_without_its_pools_factory_is_refused_unasked(self):
+tests/test_live_second_review.py:45:    async def test_a_verification_is_not_reused_for_another_factory(self):
+tests/test_live_second_review.py:54:    async def test_the_same_factory_is_verified_once(self):
+tests/test_live_second_review.py:61:    async def test_an_unreadable_router_factory_is_a_refusal(self):
+tests/test_live_second_review.py:71:    def test_live_once_stops_when_the_pools_factory_cannot_be_read(self):
+tests/test_live_second_review.py:109:    def test_what_the_signer_would_choke_on_is_refused_first(self, overrides, words, monkeypatch):
+tests/test_live_second_review.py:116:    def test_a_checksummed_or_lowercase_address_passes(self):
+tests/test_live_second_review.py:121:    def test_an_error_inside_the_real_signer_leaves_no_frame_behind(self):
+tests/test_live_second_review.py:133:    def test_a_signer_error_quoting_the_key_is_withheld(self, monkeypatch):
+tests/test_live_second_review.py:151:    def test_a_valid_transaction_still_signs(self):
+tests/test_live_second_review.py:195:    def test_the_cycle_prices_include_kcs_from_the_tickers(self):
+tests/test_live_second_review.py:200:    def test_an_unreadable_kcs_ticker_is_left_out_not_priced_at_zero(self):
+tests/test_live_second_review.py:205:    async def test_a_complete_cycle_with_a_kcs_fee_is_booked_not_halted(self):
+tests/test_live_second_review.py:219:    def test_the_kcs_balance_is_read_and_expected_to_pay_the_fee(self):
+tests/test_live_status.py:62:    def test_a_transaction_written_down_and_then_mined_is_resolved(self):
+tests/test_live_status.py:69:    def test_an_intent_alone_or_an_unknown_is_unresolved(self):
+tests/test_live_status.py:81:    def test_the_latest_exposure_wins(self):
+tests/test_live_status.py:86:    def test_an_unreadable_line_is_reported_not_dropped(self, tmp_path):
+tests/test_live_status.py:92:    def test_the_books_are_read_without_the_rails(self, tmp_path):
+tests/test_live_status.py:102:    def test_a_pending_nonce_is_the_gap_between_pending_and_mined(self):
+tests/test_live_status.py:111:    def test_an_unmined_transactions_nonce_says_what_can_still_happen_to_it(self, nonce, words):
+tests/test_live_status.py:118:    def test_an_unknown_swap_is_resolved_first_and_nothing_is_hedged(self):
+tests/test_live_status.py:131:    def test_a_hedge_that_may_exist_is_looked_up_not_re_placed(self):
+tests/test_live_status.py:142:    def test_a_partial_sale_leaves_tokens_held_which_are_sold_at_the_bid_less_the_margin(self):
+tests/test_live_status.py:159:    def test_an_unfilled_buy_leaves_tokens_owed_which_are_bought_at_the_ask_plus_the_margin(self):
+tests/test_live_status.py:172:    def test_a_remainder_below_the_exchange_minimum_is_flattened_on_chain_or_held(self):
+tests/test_live_status.py:178:    def test_an_unmeasured_delivery_is_measured_before_anything_is_flattened(self):
+tests/test_live_status.py:184:    def test_nothing_delivered_is_nothing_to_flatten(self):
+tests/test_live_status.py:190:    def test_a_hedge_filled_in_full_is_nothing_to_flatten(self):
+tests/test_live_status.py:225:    async def test_open_orders_are_a_signed_get_sent_unarmed(self):
+tests/test_live_status.py:235:    async def test_a_malformed_symbol_never_reaches_the_url(self):
+tests/test_live_status.py:257:    def test_resolving_by_the_swaps_hash_clears_the_exposure_and_its_plan(self, tmp_path):
+tests/test_live_status.py:269:    def test_resolving_by_the_hedges_client_oid_works_too(self, tmp_path):
+tests/test_live_status.py:274:    def test_a_later_exposure_is_still_reported(self, tmp_path):
+tests/test_live_status.py:284:    def test_an_unknown_transaction_is_resolved_by_its_hash(self, tmp_path):
+tests/test_live_status.py:291:    def test_a_reference_to_nothing_open_writes_nothing(self, tmp_path):
+tests/test_live_status.py:303:    def test_the_cli_refuses_a_reference_to_nothing_open(self, tmp_path, capsys):
+tests/test_live_symbol_rules.py:92:    def test_the_public_answer_parses_as_decimals(self):
+tests/test_live_symbol_rules.py:100:    def test_a_missing_increment_is_refused_not_defaulted(self):
+tests/test_live_symbol_rules.py:107:    async def test_the_trader_loads_them_from_the_public_endpoint_and_keeps_them(self):
+tests/test_live_symbol_rules.py:118:    async def test_stale_rules_are_read_again(self):
+tests/test_live_symbol_rules.py:127:    def test_a_size_rounds_down_to_the_base_increment(self):
+tests/test_live_symbol_rules.py:131:    def test_funds_round_down_to_the_quote_increment(self):
+tests/test_live_symbol_rules.py:134:    def test_a_float_is_read_as_its_shortest_decimal(self):
+tests/test_live_symbol_rules.py:139:    def test_an_increment_that_is_not_a_power_of_ten(self):
+tests/test_live_symbol_rules.py:142:    def test_rounding_never_crosses_up_through_an_increment(self):
+tests/test_live_symbol_rules.py:148:    def test_prices_round_toward_the_stricter_side(self):
+tests/test_live_symbol_rules.py:157:    async def test_the_sent_size_is_a_multiple_of_the_increment(self):
+tests/test_live_symbol_rules.py:165:    async def test_the_sent_price_is_on_the_price_grid(self):
+tests/test_live_symbol_rules.py:173:    async def test_a_size_below_the_minimum_is_refused(self):
+tests/test_live_symbol_rules.py:180:    async def test_a_value_below_the_minimum_is_refused(self):
+tests/test_live_symbol_rules.py:187:    async def test_a_market_closed_to_trading_is_refused(self):
+tests/test_live_symbol_rules.py:218:    async def test_a_hedge_below_the_minimum_stops_the_cycle_before_the_swap(self):
+tests/test_live_symbol_rules.py:232:    async def test_a_placeable_hedge_lets_the_swap_go(self):
+tests/test_live_symbol_rules.py:243:    async def test_a_symbol_whose_rules_cannot_be_read_stops_the_cycle(self):
+tests/test_longrun.py:32:    def test_count_is_observations_seen_not_retained(self):
+tests/test_longrun.py:39:    def test_mean_min_max_are_exact_beyond_capacity(self):
+tests/test_longrun.py:47:    def test_empty_sample_is_falsey_and_safe(self):
+tests/test_longrun.py:54:    def test_is_truncated_flags_when_the_figure_became_a_sample(self):
+tests/test_longrun.py:61:    def test_capacity_must_be_positive(self):
+tests/test_longrun.py:69:    def test_retained_size_stops_growing_at_capacity(self):
+tests/test_longrun.py:83:    def test_early_observations_survive_a_long_stream(self):
+tests/test_longrun.py:97:    def test_sample_mean_tracks_the_stream_mean(self):
+tests/test_longrun.py:110:    def test_two_halves_are_represented_in_proportion(self):
+tests/test_longrun.py:120:    def test_percentiles_interpolate_over_the_retained_values(self):
+tests/test_longrun.py:128:    def test_single_value_percentile_is_that_value(self):
+tests/test_longrun.py:134:    def test_share_at_least_counts_the_retained_sample(self):
+tests/test_longrun.py:169:    def test_ticks_are_appended_one_json_object_per_line(self, tmp_path):
+tests/test_longrun.py:180:    def test_extra_fields_ride_along_with_the_tick(self, tmp_path):
+tests/test_longrun.py:186:    def test_trades_are_appended_as_they_book(self, tmp_path):
+tests/test_longrun.py:199:    def test_a_partial_run_is_readable_before_it_finishes(self, tmp_path):
+tests/test_longrun.py:215:    def test_a_second_run_appends_rather_than_truncating(self, tmp_path):
+tests/test_longrun.py:223:    def test_directory_is_created_on_open(self, tmp_path):
+tests/test_longrun.py:229:    def test_recording_without_open_is_a_no_op(self, tmp_path):
+tests/test_longrun.py:236:    def test_an_unserialisable_record_is_logged_not_raised(self, tmp_path):
+tests/test_longrun.py:248:    def test_not_due_immediately_after_construction(self, tmp_path):
+tests/test_longrun.py:252:    def test_due_once_the_interval_has_passed(self, tmp_path):
+tests/test_longrun.py:256:    def test_marking_a_snapshot_resets_the_clock(self, tmp_path):
+tests/test_longrun.py:264:    def test_a_zero_interval_disables_snapshots(self, tmp_path):
+tests/test_longrun.py:279:    def test_a_second_run_is_refused(self, tmp_path):
+tests/test_longrun.py:288:    def test_the_directory_is_reusable_once_released(self, tmp_path):
+tests/test_longrun.py:295:    def test_the_claim_is_released_even_when_the_run_raises(self, tmp_path):
+tests/test_longrun.py:301:    def test_a_stale_lock_names_itself_in_the_error(self, tmp_path):
+tests/test_longrun.py:311:    def test_separate_directories_do_not_contend(self, tmp_path):
+tests/test_orderbook.py:32:    def test_from_raw_parses_kucoin_string_arrays(self):
+tests/test_orderbook.py:43:    def test_from_raw_drops_zero_size_levels(self):
+tests/test_orderbook.py:50:    def test_from_raw_resorts_out_of_order_levels(self):
+tests/test_orderbook.py:62:    def test_valid_book(self, book):
+tests/test_orderbook.py:65:    def test_empty_side_is_invalid(self):
+tests/test_orderbook.py:69:    def test_crossed_book_is_invalid(self):
+tests/test_orderbook.py:73:    def test_invalid_book_reports_infinite_spread(self):
+tests/test_orderbook.py:79:    def test_mid_and_spread(self, book):
+tests/test_orderbook.py:85:    def test_single_level_fill_has_no_slippage(self, book):
+tests/test_orderbook.py:93:    def test_multi_level_fill_computes_eq4_average(self, book):
+tests/test_orderbook.py:100:    def test_slippage_is_eq5_against_best_ask(self, book):
+tests/test_orderbook.py:105:    def test_exhaustion_is_reported(self, book):
+tests/test_orderbook.py:111:    def test_exact_book_consumption_is_not_exhausted(self, book):
+tests/test_orderbook.py:116:    def test_non_positive_budget_returns_empty(self, book, budget):
+tests/test_orderbook.py:119:    def test_empty_book_returns_empty_fill(self):
+tests/test_orderbook.py:124:    def test_single_level_fill(self, book):
+tests/test_orderbook.py:130:    def test_multi_level_average(self, book):
+tests/test_orderbook.py:136:    def test_slippage_is_a_positive_cost_for_sellers(self, book):
+tests/test_orderbook.py:142:    def test_exhaustion(self, book):
+tests/test_orderbook.py:147:    def test_zero_size_returns_empty(self, book):
+tests/test_orderbook.py:152:    def test_crossing_both_sides_always_loses(self, book):
+tests/test_orderbook.py:160:    def test_depth_within_band_counts_only_close_levels(self, book):
+tests/test_orderbook.py:165:    def test_wider_band_includes_more_levels(self, book):
+tests/test_orderbook.py:170:    def test_depth_on_invalid_book_is_zero(self):
+tests/test_orderbook.py:175:    def test_bid_is_filled_only_by_asks_at_or_below_it(self, book):
+tests/test_orderbook.py:179:    def test_bid_captures_crossing_ask_depth(self, book):
+tests/test_orderbook.py:183:    def test_ask_is_filled_only_by_bids_at_or_above_it(self, book):
+tests/test_orderbook.py:186:    def test_ask_captures_crossing_bid_depth(self, book):
+tests/test_orderbook.py:190:    def test_marketable_quote_sees_only_the_crossing_side(self, book):
+tests/test_outcome_believable.py:54:    def test_br_is_refused(self):
+tests/test_outcome_believable.py:60:    def test_anyone_is_refused(self):
+tests/test_outcome_believable.py:66:    def test_ake_is_allowed(self):
+tests/test_outcome_believable.py:74:    def test_an_outcome_inside_the_observed_range_passes(self):
+tests/test_outcome_believable.py:78:    def test_an_outcome_exactly_at_the_bound_passes(self):
+tests/test_outcome_believable.py:83:    def test_costs_count_toward_the_implied_gap(self):
+tests/test_outcome_believable.py:89:    def test_the_absolute_ceiling_still_applies(self):
+tests/test_outcome_believable.py:94:    def test_a_route_without_history_falls_back_to_the_ceiling(self):
+tests/test_outcome_believable.py:100:    def test_too_few_samples_is_treated_as_no_history(self):
+tests/test_outcome_believable.py:104:    def test_a_zero_notional_cannot_divide(self):
+tests/test_outcome_believable.py:110:    def test_loosening_it_admits_a_wider_outcome(self):
+tests/test_outcome_believable.py:117:    def test_the_shipped_default_is_one(self):
+tests/test_own_impact.py:51:    def test_nothing_pending_returns_the_observed_pool(self):
+tests/test_own_impact.py:56:    def test_a_pending_sell_makes_the_next_sell_worse(self):
+tests/test_own_impact.py:63:    def test_a_pending_sell_does_not_make_a_buy_cheaper(self):
+tests/test_own_impact.py:69:    def test_disabled_returns_the_observed_pool(self):
+tests/test_own_impact.py:75:    def test_same_direction_swaps_compose(self):
+tests/test_own_impact.py:93:    def test_clears_once_the_market_has_moved_past_our_impact(self):
+tests/test_own_impact.py:100:    def test_keeps_it_while_the_market_moves_the_other_way(self):
+tests/test_own_impact.py:106:    def test_keeps_it_while_the_market_has_not_reached_it(self):
+tests/test_own_impact.py:125:    def test_the_second_trade_is_priced_worse_with_impact(self):
+tests/test_own_impact.py:134:    def test_a_cycle_priced_with_our_swap_but_not_sent_is_not_a_trade(self):
+tests/test_own_impact.py:155:    def test_the_repeat_guard_and_drift_see_the_observed_pool(self):
+tests/test_own_impact.py:167:    def test_a_gap_closed_on_the_feed_does_not_forget_the_impact(self):
+tests/test_own_impact.py:177:    def test_a_deep_pool_is_barely_affected(self):
+tests/test_pipeline.py:96:    def test_builds_a_two_point_route_from_a_stable_pool(self):
+tests/test_pipeline.py:110:    def test_builds_a_triangular_route_from_a_weth_pool(self):
+tests/test_pipeline.py:124:    def test_pool_with_a_divergent_price_is_rejected(self):
+tests/test_pipeline.py:132:    def test_a_pool_reached_from_both_tokens_is_kept_once(self):
+tests/test_pipeline.py:148:    def test_funnel_reports_the_full_pipeline(self):
+tests/test_pipeline.py:157:    def test_no_pools_yields_no_routes(self):
+tests/test_pipeline.py:162:    def test_max_routes_is_enforced(self):
+tests/test_pipeline.py:178:    def test_max_pools_per_token_caps_the_polling_budget(self):
+tests/test_pipeline.py:193:    def test_pools_on_the_wrong_chain_are_ignored(self):
+tests/test_pipeline.py:199:    def test_lookups_are_deduplicated(self):
+tests/test_pipeline.py:212:    def test_listed_addresses_are_collected(self):
+tests/test_pipeline.py:224:    def test_counterparty_detection(self):
+tests/test_pipeline.py:231:    def test_paper_replication_passes(self):
+tests/test_quote_dispatch.py:73:    def test_the_struct_form_is_used_not_the_flat_one(self):
+tests/test_quote_dispatch.py:88:    def test_a_v2_pool_goes_to_the_v2_router(self):
+tests/test_quote_dispatch.py:93:    def test_a_v3_pool_goes_to_the_quoter(self):
+tests/test_quote_dispatch.py:98:    def test_a_v3_pool_is_never_sent_to_the_v2_router(self):
+tests/test_quote_dispatch.py:104:    def test_a_v3_pool_without_a_tier_is_not_quoted_at_all(self):
+tests/test_quote_dispatch.py:110:    def test_an_unknown_v2_venue_returns_none(self):
+tests/test_quote_dispatch.py:115:    def test_a_failing_call_returns_none_rather_than_a_number(self):
+tests/test_quote_dispatch.py:127:    def test_the_declared_tier_is_encoded_in_pips(self, bps, pips):
+tests/test_quote_dispatch.py:132:    def test_two_tiers_produce_different_calls(self):
+tests/test_quote_dispatch.py:141:    def test_members_are_encoded_inline_in_order(self):
+tests/test_quote_dispatch.py:150:    def test_a_malformed_address_is_refused(self):
+tests/test_quote_dispatch.py:154:    def test_the_amount_out_is_the_first_return_word(self):
+tests/test_quote_dispatch.py:158:    def test_a_short_return_is_refused(self):
+tests/test_quote_dispatch.py:164:    def test_pancakeswap_has_its_own_deployment(self):
+tests/test_quote_dispatch.py:168:    def test_a_chain_without_a_quoter_returns_none(self):
+tests/test_quote_dispatch.py:171:    def test_every_registered_quoter_is_an_address(self):
+tests/test_realism_report.py:29:    def test_an_inverted_pool_keeps_its_reserve_and_fee_source(self):
+tests/test_realism_report.py:54:    def test_flat_fee_profit_restores_the_pre_audit_number(self):
+tests/test_realism_report.py:68:    def test_a_class_a_market_has_no_fee_gap(self):
+tests/test_realism_report.py:76:    def test_the_impact_and_drift_legs_are_read(self):
+tests/test_realism_report.py:89:    def test_a_settled_record_carries_it_to_the_file(self):
+tests/test_realism_report.py:106:    def test_the_realism_section_is_rendered_for_traded_tokens(self):
+tests/test_report_config.py:24:    def test_capital_defaults_to_one_thousand(self):
+tests/test_report_config.py:27:    def test_max_trade_derives_from_the_fraction(self):
+tests/test_report_config.py:31:    def test_explicit_max_trade_wins(self):
+tests/test_report_config.py:36:    def test_capital_is_dynamically_changeable(self):
+tests/test_report_config.py:45:    def test_missing_path_returns_defaults(self):
+tests/test_report_config.py:48:    def test_missing_file_raises(self):
+tests/test_report_config.py:52:    def test_yaml_overlays_defaults(self, tmp_path):
+tests/test_report_config.py:69:    def test_unknown_section_is_rejected(self):
+tests/test_report_config.py:73:    def test_unknown_key_is_rejected(self):
+tests/test_report_config.py:78:    def test_lists_are_coerced_to_tuples(self):
+tests/test_report_config.py:82:    def test_round_trips_to_json(self):
+tests/test_report_config.py:90:    def test_capital_override(self):
+tests/test_report_config.py:94:    def test_duration_and_interval_override(self):
+tests/test_report_config.py:100:    def test_fixed_spread_disables_auto_spread(self):
+tests/test_report_config.py:105:    def test_chain_allowlist_is_parsed(self):
+tests/test_report_config.py:115:    def test_strategy_selection(self, flag, two_point, triangular):
+tests/test_report_config.py:120:    def test_no_concentrated_flag(self):
+tests/test_report_config.py:124:    def test_shipped_config_does_not_pin_the_confirmation_cap(self):
+tests/test_report_config.py:129:    def test_the_default_is_taker_only(self):
+tests/test_report_config.py:134:    def test_enable_maker_turns_the_book_back_on(self):
+tests/test_report_config.py:138:    def test_taker_only_flag_is_still_accepted(self):
+tests/test_report_config.py:143:    def test_shipped_config_rejects_taxed_tokens(self):
+tests/test_report_config.py:146:    def test_shipped_config_enables_checkpointing(self):
+tests/test_report_config.py:152:    def test_pool_filter_flags(self):
+tests/test_report_config.py:161:    def test_evm_only_restricts_to_confirmable_chains(self):
+tests/test_report_config.py:169:    def test_explicit_chains_win_over_evm_only(self):
+tests/test_report_config.py:175:    def test_max_evaluations_flag(self):
+tests/test_report_config.py:180:    def test_checkpoint_interval_flag(self):
+tests/test_report_config.py:187:    def test_checkpoint_interval_can_be_switched_off(self):
+tests/test_report_config.py:191:    def test_engine_honours_the_configured_evaluation_cap(self):
+tests/test_report_config.py:201:    def test_explicit_engine_override_still_wins(self):
+tests/test_report_config.py:212:    def test_no_chain_confirm_disables_rpc(self):
+tests/test_report_config.py:216:    def test_allow_unconfirmed_permits_feed_priced_routes(self):
+tests/test_report_config.py:220:    def test_chain_confirmation_is_on_by_default(self):
+tests/test_report_config.py:225:    def test_no_cache_flag_zeroes_the_ttl(self):
+tests/test_report_config.py:229:    def test_default_command_is_run(self):
+tests/test_report_config.py:277:    def test_rolls_routes_up_by_token(self):
+tests/test_report_config.py:281:    def test_totals_are_summed(self):
+tests/test_report_config.py:286:    def test_win_rate_counts_only_positive_trades(self):
+tests/test_report_config.py:294:    def test_roi_is_relative_to_the_capital_base(self):
+tests/test_report_config.py:300:    def test_monthly_roi_extrapolates_the_window(self):
+tests/test_report_config.py:308:    def test_hourly_profit_uses_the_run_duration(self):
+tests/test_report_config.py:314:    def test_zero_duration_does_not_divide_by_zero(self):
+tests/test_report_config.py:319:    def test_edge_statistics_are_computed(self):
+tests/test_report_config.py:326:    def test_ranking_is_by_score_then_profit(self):
+tests/test_report_config.py:336:    def test_ranked_respects_a_limit(self):
+tests/test_report_config.py:340:    def test_untraded_token_scores_on_structure_alone(self):
+tests/test_report_config.py:348:    def test_headroom_is_edge_minus_breakeven(self):
+tests/test_report_config.py:355:    def test_strategy_label_reflects_the_routes(self):
+tests/test_report_config.py:359:    def test_mixed_strategies_are_labelled_both(self):
+tests/test_report_config.py:371:    def test_as_dict_is_json_serialisable(self):
+tests/test_report_config.py:390:    def test_participation_caps_the_projection(self):
+tests/test_report_config.py:396:    def test_the_slower_venue_binds(self):
+tests/test_report_config.py:403:    def test_never_exceeds_the_unconstrained_projection(self):
+tests/test_report_config.py:408:    def test_no_headroom_means_nothing_sustainable(self):
+tests/test_report_config.py:415:    def test_it_appears_in_the_report_and_the_json(self):
+tests/test_report_config.py:424:    def test_empty_is_zero(self):
+tests/test_report_config.py:427:    def test_single_value(self):
+tests/test_report_config.py:430:    def test_interpolates(self):
+tests/test_report_config.py:433:    def test_matches_known_quantile(self):
+tests/test_report_config.py:439:    def test_unviable_and_unprofitable_scores_zero(self):
+tests/test_report_config.py:443:    def test_profit_raises_the_score(self):
+tests/test_report_config.py:448:    def test_capacity_weights_the_score(self):
+tests/test_report_config.py:459:    def test_table_renders_headers_and_rows(self):
+tests/test_report_config.py:463:    def test_empty_table_is_handled(self):
+tests/test_report_config.py:466:    def test_summary_contains_the_key_sections(self):
+tests/test_report_config.py:472:    def test_summary_explains_an_empty_result(self):
+tests/test_report_config.py:477:    def test_monthly_projection_is_withheld_for_a_short_run(self):
+tests/test_report_config.py:483:    def test_monthly_projection_is_shown_for_a_long_run(self):
+tests/test_report_config.py:501:    def test_chain_confirmation_section_renders(self):
+tests/test_report_config.py:506:    def test_unreadable_pools_are_reported(self):
+tests/test_report_config.py:514:    def test_unsupported_chains_are_reported_separately(self):
+tests/test_report_config.py:521:    def test_disabled_confirmation_is_called_out(self):
+tests/test_report_config.py:526:    def test_absent_confirmation_stats_render_nothing(self):
+tests/test_report_config.py:530:    def test_data_quality_section_reports_rejections(self):
+tests/test_report_config.py:541:    def test_participation_limits_are_reported(self):
+tests/test_report_config.py:550:    def test_data_quality_section_is_omitted_when_clean(self):
+tests/test_report_config.py:554:    def test_summary_survives_zero_tokens(self):
+tests/test_report_config.py:562:    def test_all_files_are_written(self, tmp_path):
+tests/test_report_config.py:570:    def test_report_json_is_valid(self, tmp_path):
+tests/test_report_config.py:577:    def test_tokens_csv_is_ranked(self, tmp_path):
+tests/test_report_config.py:590:    def test_trades_csv_has_one_row_per_trade(self, tmp_path):
+tests/test_report_config.py:596:    def test_routes_csv_carries_pool_detail(self, tmp_path):
+tests/test_report_config.py:604:    def test_routes_csv_carries_turnover(self, tmp_path):
+tests/test_report_config.py:613:    def test_output_directory_is_created(self, tmp_path):
+tests/test_report_config.py:628:    def test_a_duplicate_key_is_refused(self, tmp_path):
+tests/test_report_config.py:636:    def test_the_error_names_the_key_and_line(self, tmp_path):
+tests/test_report_config.py:644:    def test_a_duplicate_section_is_refused(self, tmp_path):
+tests/test_report_config.py:653:    def test_the_same_key_in_different_sections_is_fine(self, tmp_path):
+tests/test_report_config.py:663:    def test_the_shipped_config_has_no_duplicates(self):
+tests/test_rotation_delay.py:38:    def test_a_withdrawal_lands_after_the_delay_less_its_fee(self):
+tests/test_rotation_delay.py:57:    def test_the_total_counts_what_is_in_transit(self):
+tests/test_rotation_delay.py:66:    def test_the_legacy_call_is_instant(self):
+tests/test_rotation_delay.py:74:    def test_below_the_exchange_minimum_is_refused(self):
+tests/test_rotation_delay.py:88:    def test_disabled_withdrawals_are_refused(self):
+tests/test_rotation_delay.py:97:    def test_a_fee_larger_than_the_amount_is_refused(self):
+tests/test_rotation_delay.py:108:    def test_a_token_deposit_pays_gas_and_waits(self):
+tests/test_rotation_delay.py:121:    def test_the_quote_asset_needs_its_own_exchange_listing(self):
+tests/test_rotation_delay.py:130:    def test_a_stablecoin_deposit_refills_settlement(self):
+tests/test_rotation_delay.py:142:    def test_a_stablecoin_withdrawal_pays_its_own_fee(self):
+tests/test_rotation_delay.py:154:    def test_a_bridge_deposit_lands_in_the_bridge_bucket(self):
+tests/test_rotation_delay.py:179:    def test_low_buckets_are_refilled_from_the_other_venue(self):
+tests/test_rotation_delay.py:188:    def test_nothing_is_scheduled_twice(self):
+tests/test_rotation_delay.py:194:    def test_the_funds_arrive_and_the_side_can_trade_again(self):
+tests/test_rotation_delay.py:203:    def test_the_cost_comes_out_of_profit(self):
+tests/test_rotation_delay.py:211:    def test_disabled_means_nothing_moves(self):
+tests/test_rotation_delay.py:217:    def test_a_transfer_waits_for_the_opposite_gap_first(self):
+tests/test_rotation_delay.py:227:    def test_a_bucket_that_recovers_resets_its_patience(self):
+tests/test_rotation_delay.py:237:    def test_the_shipped_default_waits_ten_minutes(self):
+tests/test_rotation_delay.py:241:    def test_a_transfer_is_paid_from_what_the_route_has_netted(self):
+tests/test_rotation_delay.py:257:    def test_the_shipped_default_requires_twice_the_cost(self):
+tests/test_rotation_delay.py:261:    def test_a_preview_moves_nothing(self):
+tests/test_rotation_delay.py:275:    def test_a_refused_transfer_is_counted(self):
+tests/test_rotation_delay.py:284:    def test_the_screen_settles_and_rebalances_every_cycle(self):
+tests/test_scan_venues.py:47:def test_evm_addresses_are_lowercased_and_solana_mints_keep_case():
+tests/test_scan_venues.py:56:def test_stables_wrapped_majors_and_leveraged_tokens_are_excluded():
+tests/test_scan_venues.py:63:def test_counter_tokens_must_be_bridgeable_to_dollars():
+tests/test_scan_venues.py:70:def test_only_protocol_fixed_dex_fees_are_known():
+tests/test_scan_venues.py:81:def test_pair_oriented_when_token_is_base():
+tests/test_scan_venues.py:90:def test_pair_oriented_when_token_is_quote():
+tests/test_scan_venues.py:101:def test_native_counter_is_valued_from_the_cex_not_the_feed():
+tests/test_scan_venues.py:113:def test_pair_with_unpriceable_counter_is_rejected():
+tests/test_scan_venues.py:119:def test_pick_best_pools_keeps_the_most_liquid_above_the_floor():
+tests/test_scan_venues.py:130:def test_unknown_fee_screens_at_floor_then_evaluates_at_assumed():
+tests/test_scan_venues.py:142:def test_raw_gap_both_directions():
+tests/test_scan_venues.py:148:def test_price_mismatch_is_relative():
+tests/test_scan_venues.py:153:def test_dex_leg_inverse_and_charges():
+tests/test_scan_venues.py:161:def test_transfer_taxes_are_charged_on_the_right_side():
+tests/test_scan_venues.py:168:def test_scale_calibrates_the_model_to_a_quote():
+tests/test_scan_venues.py:178:def test_flat_market_loses_both_ways():
+tests/test_scan_venues.py:189:def test_buy_cex_sell_dex_net_matches_hand_calculation():
+tests/test_scan_venues.py:198:def test_cex_walk_is_capped_at_displayed_depth():
+tests/test_scan_venues.py:209:def test_sizes_above_the_quoted_size_are_never_best():
+tests/test_scan_venues.py:216:def test_depth_within_gap():
+tests/test_scan_venues.py:223:def test_levels2_accepts_okx_four_field_levels():
+tests/test_scan_venues.py:230:def test_kucoin_fee_comes_from_the_ticker_class():
+tests/test_scan_venues.py:246:def test_gate_fee_is_a_percentage_and_flags_are_inverted():
+tests/test_scan_venues.py:255:def test_bitget_skips_tokenized_stocks_and_reads_string_flags():
+tests/test_scan_venues.py:270:def test_htx_uses_base_chain_not_the_currency_chain_code():
+tests/test_scan_venues.py:279:def test_mexc_address_is_chainless():
+tests/test_scan_venues.py:289:def test_book_parsers_for_each_shape():
+tests/test_scan_venues.py:309:def test_build_routes_contract_inferred_and_chainless():
+tests/test_scan_venues.py:334:def test_build_routes_rejects_closed_transfers_low_volume_and_mismatch():
+tests/test_scan_venues.py:353:def test_require_known_transfers_drops_unpublished_status():
+tests/test_scan_venues.py:365:def test_goplus_evm_taxes_and_blocks():
+tests/test_scan_venues.py:373:def test_goplus_rate_limit_is_a_failed_lookup_not_a_clean_token():
+tests/test_scan_venues.py:382:def test_goplus_solana_transfer_fee():
+tests/test_scan_venues.py:388:def test_tax_getter_without_a_simulated_figure_fails_closed():
+tests/test_scan_venues.py:398:def test_open_while_tax_unknown_is_flagged_when_the_token_is_taxed_elsewhere():
+tests/test_scan_venues.py:410:def test_screen_adds_the_known_tax_for_the_dex_side():
+tests/test_scan_venues.py:417:def test_consensus_mid_excludes_own_venue():
+tests/test_scan_venues.py:435:def test_episodes_split_only_on_a_closed_sample():
+tests/test_scan_venues.py:443:def test_states_and_ceiling():
+tests/test_scan_venues.py:460:def test_pending_confirmation_is_unknown_not_open():
+tests/test_scan_venues.py:470:def test_percentile():
+tests/test_scan_venues.py:523:def test_case_a_untaxed_episode_of_a_taxed_token_is_recosted_away():
+tests/test_scan_venues.py:534:def test_untaxed_row_that_still_clears_after_the_tax_is_kept_and_flagged():
+tests/test_scan_venues.py:543:def test_a_row_measured_at_a_lower_dynamic_tax_is_recosted_at_the_largest():
+tests/test_scan_venues.py:556:def test_unpriceable_tax_getter_drops_the_tokens_untaxed_rows():
+tests/test_scan_venues.py:563:def test_case_b_goplus_without_figures_is_unchecked_not_clean():
+tests/test_scan_venues.py:570:def test_case_c_feed_only_rows_are_unknown_never_open():
+tests/test_scan_venues.py:579:def test_every_sample_of_a_v4_pool_is_unknown_open_closed_or_absent():
+tests/test_scan_venues.py:588:def test_cl_pool_without_an_executable_quote_is_unknown():
+tests/test_scan_venues.py:602:def test_case_d_venue_outlier_and_wide_gap_need_a_manual_check():
+tests/test_scan_venues.py:614:def test_a_stale_feed_gap_alone_does_not_send_a_confirmed_route_to_manual():
+tests/test_scan_venues.py:622:def test_a_wide_confirmed_gap_in_one_direction_sends_both_to_manual():
+tests/test_scan_venues.py:634:def test_an_episode_opened_on_an_outlier_venue_is_listed_not_counted():
+tests/test_scan_venues.py:654:def test_a_largest_episode_on_a_moving_cex_book_is_not_clean():
+tests/test_scan_venues.py:668:def test_case_e_one_resting_order_flickering_is_one_episode():
+tests/test_scan_venues.py:677:def test_a_reopening_at_the_same_top_price_is_the_same_order_whatever_the_vwap():
+tests/test_scan_venues.py:693:def test_level_sizes_identify_the_order_when_recorded():
+tests/test_scan_venues.py:705:def test_case_f_no_day_figure_from_a_few_samples():
+tests/test_scan_venues.py:714:def test_time_base_is_the_sample_timestamps_capped_at_two_intervals():
+tests/test_scan_venues.py:719:def test_withdrawal_is_charged_once_per_bucket_refill():
+tests/test_scan_venues.py:734:def test_unpublished_withdrawal_fee_and_usdt_leg_are_flagged():
+tests/test_scan_venues.py:745:def test_a_venue_without_a_published_fee_pays_the_fee_others_publish_for_the_token():
+tests/test_scan_venues.py:761:def test_net_total_skips_episodes_that_lose_after_their_own_transfer_share():
+tests/test_scan_venues.py:775:def test_report_marks_a_repeated_pool_and_prints_one_total_across_classes(tmp_path, capsys):
+tests/test_scan_venues.py:791:def test_totals_count_one_pool_once_across_venues():
+tests/test_scan_venues.py:812:def test_scanner_records_the_taking_side_levels():
+tests/test_scripts_rpc.py:47:    def test_decode_uint_reads_the_requested_word(self):
+tests/test_scripts_rpc.py:52:    def test_decode_uint_rejects_a_missing_word(self):
+tests/test_scripts_rpc.py:56:    def test_decode_address_takes_the_low_20_bytes(self):
+tests/test_scripts_rpc.py:60:    def test_decode_int_handles_positive_values(self):
+tests/test_scripts_rpc.py:63:    def test_decode_int_handles_two_s_complement_negatives(self):
+tests/test_scripts_rpc.py:68:    def test_decode_int_boundary(self):
+tests/test_scripts_rpc.py:74:    def test_decodes_three_words(self):
+tests/test_scripts_rpc.py:82:    def test_rejects_truncated_data(self):
+tests/test_scripts_rpc.py:86:    def test_solidly_uint256_reserves_decode_identically(self):
+tests/test_scripts_rpc.py:96:    def test_decodes_sqrt_price_and_tick(self):
+tests/test_scripts_rpc.py:101:    def test_tolerates_pancakeswap_wider_fee_field(self):
+tests/test_scripts_rpc.py:106:    def test_rejects_truncated_data(self):
+tests/test_scripts_rpc.py:112:    def test_matches_the_live_aero_usdc_pool(self):
+tests/test_scripts_rpc.py:121:    def test_equal_decimals_is_a_plain_ratio(self):
+tests/test_scripts_rpc.py:124:    def test_decimal_scaling_is_applied(self):
+tests/test_scripts_rpc.py:131:    def test_rejects_non_positive_reserves(self, reserves):
+tests/test_scripts_rpc.py:137:    def test_matches_the_live_vvv_usdc_pool(self):
+tests/test_scripts_rpc.py:145:    def test_unit_sqrt_price_is_parity(self):
+tests/test_scripts_rpc.py:148:    def test_doubling_sqrt_price_quadruples_price(self):
+tests/test_scripts_rpc.py:153:    def test_decimal_difference_is_undone(self):
+tests/test_scripts_rpc.py:158:    def test_rejects_non_positive_input(self):
+tests/test_scripts_rpc.py:162:    def test_extreme_values_do_not_overflow(self):
+tests/test_scripts_rpc.py:168:    def test_v2_and_v3_decoders_agree_on_the_same_price(self):
+tests/test_scripts_rpc.py:189:    def test_detects_rate_limit_messages(self, message):
+tests/test_scripts_rpc.py:192:    def test_detects_rate_limit_inside_a_batch(self):
+tests/test_scripts_rpc.py:196:    def test_ordinary_errors_are_not_rate_limits(self):
+tests/test_scripts_rpc.py:199:    def test_successful_response_is_not_rate_limited(self):
+tests/test_scripts_rpc.py:204:    def test_unknown_chain_raises(self):
+tests/test_scripts_rpc.py:209:    def test_known_chains_have_multiple_endpoints(self):
+tests/test_scripts_rpc.py:215:    def test_use_without_context_manager_is_an_error(self):
+tests/test_scripts_rpc.py:224:    def test_cex_above_dex_means_sell_on_cex(self):
+tests/test_scripts_rpc.py:228:    def test_cex_below_dex_means_buy_on_cex(self):
+tests/test_scripts_rpc.py:232:    def test_aligned_prices_give_a_negative_edge(self):
+tests/test_scripts_rpc.py:239:    def test_missing_inputs_give_nan(self, args):
+tests/test_scripts_rpc.py:251:    def test_stablecoins_are_par(self):
+tests/test_scripts_rpc.py:255:    def test_wrapped_native_resolves_through_its_cex_market(self):
+tests/test_scripts_rpc.py:259:    def test_unlisted_quote_asset_gives_zero(self):
+tests/test_scripts_rpc.py:262:    def test_zero_prices_give_zero(self):
+tests/test_scripts_rpc.py:294:    def test_reads_pools_from_a_report(self, tmp_path):
+tests/test_scripts_rpc.py:300:    def test_filters_by_chain(self, tmp_path):
+tests/test_scripts_rpc.py:303:    def test_filters_by_token(self, tmp_path):
+tests/test_scripts_rpc.py:307:    def test_deduplicates_repeated_pools(self, tmp_path):
+tests/test_scripts_rpc.py:340:    def test_floor_reflects_the_last_printed_digit(self):
+tests/test_scripts_rpc.py:345:    def test_small_prices_carry_a_coarser_relative_floor(self):
+tests/test_scripts_rpc.py:350:    def test_large_prices_carry_a_finer_floor(self):
+tests/test_scripts_rpc.py:354:    def test_a_round_number_does_not_inflate_the_floor(self):
+tests/test_scripts_rpc.py:365:    def test_floor_uses_the_finest_precision_not_the_typical_one(self):
+tests/test_scripts_rpc.py:372:    def test_no_usable_prices_gives_a_zero_floor(self):
+tests/test_scripts_rpc.py:382:    def test_flat_series_shows_no_movement(self):
+tests/test_scripts_rpc.py:385:    def test_moves_above_the_threshold_are_counted(self):
+tests/test_scripts_rpc.py:389:    def test_moves_below_the_threshold_are_ignored(self):
+tests/test_scripts_rpc.py:393:    def test_threshold_never_drops_below_what_the_feed_can_express(self):
+tests/test_scripts_rpc.py:407:    def test_a_flat_series_is_indeterminate_not_zero_lag(self):
+tests/test_scripts_rpc.py:412:    def test_too_few_samples_is_indeterminate(self):
+tests/test_scripts_rpc.py:416:    def test_detects_an_injected_lag(self):
+tests/test_scripts_rpc.py:425:    def test_synchronised_series_reports_zero_lag(self):
+tests/test_scripts_rpc.py:430:    def test_lag_just_beyond_the_search_window_is_flagged_as_clipped(self):
+tests/test_scripts_rpc.py:441:    def test_a_lag_far_outside_the_window_is_reported_as_a_lower_bound(self):
+tests/test_scripts_rpc.py:459:    def test_counts_gaps_that_survive_chain_pricing(self):
+tests/test_scripts_rpc.py:466:    def test_counts_gaps_that_vanish(self):
+tests/test_scripts_rpc.py:472:    def test_ignores_samples_below_the_threshold(self):
+tests/test_scripts_rpc.py:477:    def test_non_finite_edges_are_skipped(self):
+tests/test_scripts_rpc.py:482:    def test_episodes_collapse_a_persistent_gap_into_one_opportunity(self):
+tests/test_scripts_rpc.py:490:    def test_separate_gaps_count_as_separate_episodes(self):
+tests/test_scripts_rpc.py:499:    def test_an_episode_that_vanishes_on_chain_does_not_survive(self):
+tests/test_scripts_rpc.py:505:    def test_episode_survival_uses_the_mean_across_the_episode(self):
+tests/test_scripts_rpc.py:514:    def test_one_persistent_gap_does_not_outvote_every_other_pool(self):
+tests/test_scripts_rpc.py:539:    def test_a_pool_keeping_most_gaps_counts_as_surviving(self):
+tests/test_scripts_rpc.py:550:    def test_groups_samples_by_pool(self, tmp_path):
+tests/test_scripts_rpc.py:565:    def test_blank_lines_are_skipped(self, tmp_path):
+tests/test_scripts_rpc.py:572:    def test_known_quantile(self):
+tests/test_scripts_rpc.py:575:    def test_empty_and_single(self):
+tests/test_scripts_rpc.py:623:    def test_a_batch_returns_one_result_per_selector(self):
+tests/test_scripts_rpc.py:631:    def test_a_reverting_call_inside_a_batch_is_none_not_a_failure(self):
+tests/test_scripts_rpc.py:639:    def test_a_node_without_batching_falls_back_to_single_calls(self):
+tests/test_scripts_rpc.py:646:    def test_the_fallback_is_remembered_per_chain(self):
+tests/test_scripts_rpc.py:656:    def test_a_revert_still_reads_as_absent_in_the_fallback(self):
+tests/test_tax_and_ranking.py:43:    def test_keccak_matches_the_known_empty_vector(self):
+tests/test_tax_and_ranking.py:50:    def test_derived_selectors_match_the_hardcoded_ones(self):
+tests/test_tax_and_ranking.py:130:    async def test_a_taxed_token_is_dropped(self):
+tests/test_tax_and_ranking.py:138:    async def test_a_clean_token_survives(self):
+tests/test_tax_and_ranking.py:146:    async def test_an_implausible_return_is_not_read_as_a_tax(self):
+tests/test_tax_and_ranking.py:156:    async def test_a_route_with_no_token_address_is_refused(self):
+tests/test_tax_and_ranking.py:173:    async def test_a_token_that_answers_nothing_is_refused(self):
+tests/test_tax_and_ranking.py:185:    async def test_a_dead_endpoint_does_not_certify_everything_clean(self):
+tests/test_tax_and_ranking.py:199:    async def test_throttling_partway_through_does_not_certify_a_token(self):
+tests/test_tax_and_ranking.py:233:    async def test_a_fully_answered_probe_still_passes_a_clean_token(self):
+tests/test_tax_and_ranking.py:244:    async def test_an_unsupported_chain_is_kept_not_refused(self):
+tests/test_tax_and_ranking.py:258:    async def test_a_clean_token_is_still_kept(self):
+tests/test_tax_and_ranking.py:268:    async def test_each_token_is_probed_once_however_many_routes(self):
+tests/test_tax_and_ranking.py:276:    async def test_unsupported_chains_are_left_alone(self):
+tests/test_tax_and_ranking.py:286:    async def test_no_rpc_means_no_screening(self):
+tests/test_tax_and_ranking.py:314:    def test_a_gap_present_in_every_cycle_is_excluded(self):
+tests/test_tax_and_ranking.py:321:    def test_an_intermittent_gap_is_still_an_edge(self):
+tests/test_tax_and_ranking.py:328:    def test_a_constant_but_small_edge_is_not_excluded(self):
+tests/test_tax_and_ranking.py:340:    def test_magnitude_alone_is_not_enough_either(self):
+tests/test_tax_and_ranking.py:345:    def test_a_short_window_is_not_enough_to_convict(self):
+tests/test_tax_and_ranking.py:351:    def test_the_thresholds_sit_between_the_observed_cases(self):
+tests/test_tax_and_ranking.py:389:    def test_a_thin_market_cannot_outrank_a_deep_one_on_the_same_edge(self):
+tests/test_tax_and_ranking.py:399:    def test_realised_profit_still_dominates_a_projection(self):
+tests/test_tax_and_ranking.py:405:    def test_the_score_is_built_from_the_sustainable_figure(self):
+tests/test_tax_and_ranking.py:441:    async def test_a_blink_is_retried_and_the_route_survives(self):
+tests/test_tax_and_ranking.py:448:    async def test_a_sustained_outage_still_refuses(self):
+tests/test_tax_and_ranking.py:482:    def test_a_never_confirmed_route_scores_zero(self):
+tests/test_tax_and_ranking.py:487:    def test_a_never_confirmed_route_is_not_viable(self):
+tests/test_tax_and_ranking.py:493:    def test_a_confirmable_route_is_unaffected(self):
+tests/test_tax_and_ranking.py:498:    def test_a_route_that_traded_counts_as_tradeable(self):
+tests/test_tax_and_ranking.py:503:    def test_a_fresh_route_is_not_condemned_before_it_runs(self):
+tests/test_tax_and_ranking.py:533:    def test_an_untraded_route_still_uses_the_nominal_size(self):
+tests/test_tax_and_ranking.py:536:    def test_a_traded_route_uses_its_median_clip(self):
+tests/test_tax_and_ranking.py:539:    def test_one_outsized_clip_does_not_move_the_figure(self):
+tests/test_tax_and_ranking.py:543:    def test_zero_sized_records_are_ignored(self):
+tests/test_tax_and_ranking.py:546:    def test_smaller_trades_imply_a_higher_breakeven(self):
+tests/test_transfer_status.py:38:    def test_a_suspended_token_opens_no_cycle(self):
+tests/test_transfer_status.py:46:    def test_a_suspended_quote_asset_also_stops_it(self):
+tests/test_transfer_status.py:54:    def test_an_enabled_token_trades(self):
+tests/test_transfer_status.py:59:    def test_an_unknown_quote_listing_is_not_a_suspension(self):
+tests/test_transfer_status.py:119:    def test_a_suspension_is_noticed_and_trading_stops(self):
+tests/test_transfer_status.py:130:    def test_an_unchanged_status_lets_trading_continue(self):
+tests/test_transfer_status.py:136:    def test_the_refresh_respects_its_interval(self):
+tests/test_transfer_status.py:141:    def test_the_shipped_default_is_half_an_hour(self):

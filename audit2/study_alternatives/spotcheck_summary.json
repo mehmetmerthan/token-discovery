@@ -1,0 +1,172 @@
+{
+ "source": "C:\\Projects\\Finance\\token-discovery\\audit2\\study_alternatives\\spotcheck_books.jsonl",
+ "samples": 90,
+ "first_iso": "2026-09-25T17:02:31.826382+00:00",
+ "last_iso": "2026-09-25T17:17:22.438943+00:00",
+ "fees_bps": {
+  "htx": 20.0,
+  "gate": 20.0,
+  "kucoin": 20.0
+ },
+ "books": {
+  "gate:XCH": {
+   "samples": 90,
+   "errors": 0,
+   "spread_bps_median": 18.5,
+   "spread_bps_max": 43.1,
+   "usd_in_top20_bids_median": 9574.0,
+   "usd_in_top20_asks_median": 2428.0,
+   "latency_s_median": 0.3
+  },
+  "htx:BAL": {
+   "samples": 90,
+   "errors": 0,
+   "spread_bps_median": 3534.4,
+   "spread_bps_max": 3534.4,
+   "usd_in_top20_bids_median": 287.0,
+   "usd_in_top20_asks_median": 10486.0,
+   "latency_s_median": 0.28
+  },
+  "htx:XCH": {
+   "samples": 90,
+   "errors": 0,
+   "spread_bps_median": 58.9,
+   "spread_bps_max": 66.2,
+   "usd_in_top20_bids_median": 1180.0,
+   "usd_in_top20_asks_median": 1722.0,
+   "latency_s_median": 0.28
+  },
+  "kucoin:BAL": {
+   "samples": 90,
+   "errors": 0,
+   "spread_bps_median": 84.0,
+   "spread_bps_max": 160.1,
+   "usd_in_top20_bids_median": 1467.0,
+   "usd_in_top20_asks_median": 315.0,
+   "latency_s_median": 0.32
+  },
+  "kucoin:XCH": {
+   "samples": 90,
+   "errors": 0,
+   "spread_bps_median": 30.7,
+   "spread_bps_max": 49.2,
+   "usd_in_top20_bids_median": 5239.0,
+   "usd_in_top20_asks_median": 5737.0,
+   "latency_s_median": 0.32
+  }
+ },
+ "routes": {
+  "XCH sell@gate buy@htx": {
+   "samples": 90,
+   "gross_gap_bps_median": -74.6,
+   "gross_gap_bps_max": -68.5,
+   "net_gap_bps_median": -114.2,
+   "net_gap_bps_max": -108.1,
+   "samples_gross_positive": 0,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  },
+  "XCH sell@gate buy@kucoin": {
+   "samples": 90,
+   "gross_gap_bps_median": -30.7,
+   "gross_gap_bps_max": -18.4,
+   "net_gap_bps_median": -70.5,
+   "net_gap_bps_max": -58.3,
+   "samples_gross_positive": 0,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  },
+  "XCH sell@htx buy@gate": {
+   "samples": 90,
+   "gross_gap_bps_median": 0.0,
+   "gross_gap_bps_max": 11.1,
+   "net_gap_bps_median": -39.9,
+   "net_gap_bps_max": -28.9,
+   "samples_gross_positive": 28,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  },
+  "XCH sell@htx buy@kucoin": {
+   "samples": 90,
+   "gross_gap_bps_median": -12.3,
+   "gross_gap_bps_max": 0.0,
+   "net_gap_bps_median": -52.1,
+   "net_gap_bps_max": -39.9,
+   "samples_gross_positive": 0,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  },
+  "XCH sell@kucoin buy@gate": {
+   "samples": 90,
+   "gross_gap_bps_median": -18.4,
+   "gross_gap_bps_max": -12.3,
+   "net_gap_bps_median": -58.3,
+   "net_gap_bps_max": -52.2,
+   "samples_gross_positive": 0,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  },
+  "XCH sell@kucoin buy@htx": {
+   "samples": 90,
+   "gross_gap_bps_median": -77.0,
+   "gross_gap_bps_max": -64.8,
+   "net_gap_bps_median": -116.6,
+   "net_gap_bps_max": -104.4,
+   "samples_gross_positive": 0,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  },
+  "BAL sell@htx buy@kucoin": {
+   "samples": 90,
+   "gross_gap_bps_median": -1949.8,
+   "gross_gap_bps_max": -1895.5,
+   "net_gap_bps_median": -1981.9,
+   "net_gap_bps_max": -1927.9,
+   "samples_gross_positive": 0,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  },
+  "BAL sell@kucoin buy@htx": {
+   "samples": 90,
+   "gross_gap_bps_median": -1374.5,
+   "gross_gap_bps_max": -1309.1,
+   "net_gap_bps_median": -1409.0,
+   "net_gap_bps_max": -1343.8,
+   "samples_gross_positive": 0,
+   "samples_net_positive": 0,
+   "notional_inside_gap_usd_median": 0.0,
+   "notional_inside_gap_usd_max": 0.0,
+   "profit_inside_gap_usd_median": 0.0,
+   "profit_inside_gap_usd_max": 0.0,
+   "profit_if_taken_every_sample_usd": 0
+  }
+ }
+}

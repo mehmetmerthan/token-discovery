@@ -1,0 +1,196 @@
+recording out/venues_day1.jsonl: 1343 samples over 23.0 h at 60 s nominal (time base from sample timestamps: 22.9 h), 215833 route rows, universe versions [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44]
+markets per venue: {'kucoin': 840, 'mexc': 1443, 'gate': 2071, 'bitget': 506, 'htx': 589, 'bingx': 621, 'bybit': 392, 'okx': 406}
+gas per swap: bsc $0.0078 (rpc), base $0.0232 (rpc), ethereum $0.1378 (rpc), arbitrum $0.0308 (rpc), solana $0.0100 (assumed)
+routes per venue: {'kucoin': 254, 'mexc': 471, 'gate': 323, 'htx': 180, 'bingx': 249, 'bybit': 173, 'okx': 128}
+largest rejection reasons: gate:low_volume 868, mexc:no_pool 548, gate:excluded_base 413, bingx:inferred_no_match 321, bitget:transfers_disabled 320, dex:low_liquidity 319, bitget:no_route 294, kucoin:low_volume 249, mexc:no_contract 246, gate:no_pool 230, okx:inferred_no_match 224, gate:no_route 216
+screen-passing routes whose book was not fetched (cap/error): 6515
+open rows that paid less than the token's largest measured tax, re-costed at it: 1236 (of them measured at a lower tax: 0; no longer open: 1066); dropped, tax getter unpriced: 0
+rows counted unknown: pending confirmation 4966, feed only (unconfirmable pool) 18000, CL pool without an executable quote 2157
+open rows by DEX price source: {'chain_quote': 27886, 'chain_spot': 1731, 'jupiter': 6955}
+transfers: one refill per $1,000.00 of notional; day$ only from 60 observed samples
+
+top% is the route's largest episode as a share of its ep$; same_pool_as_X marks a route trading the pool and direction of an earlier row X, the same lag counted again.
+
+CLEAN: identity by contract, transfers on, tax simulated, no venue outlier, largest episode not on a moving CEX book (ranked by daily ceiling net of transfers; routes whose withdrawal no venue prices come last)
+   # venue   symbol         chain    dir      open/obs  ep med@100 med@300  med@1k p90best   depth$  fee             dexfee      ep$ top%   xfer$     net$     day$  daynet$  flags
+  C1 kucoin  AKE-USDT       bsc      buy_dex_   6/1343   6      68      65      52     166 $3,621.90   30        1.0bp/chain   $45.05  42%   $0.06   $44.99   $47.22   $47.16  usdt_withdrawal_uncharged,feed_lag_max=172bps
+  C2 bitget  ARBUSDT        arbitrum buy_dex_   5/1332   1      71      71      63     275 $197,124.62   10        5.0bp/chain   $26.12 100%   $0.05   $26.07   $27.62   $27.56  usdt_withdrawal_uncharged,feed_lag_max=272bps
+  C3 htx     arbusdt        arbitrum buy_dex_   4/1343   2     139     140     132     256 $33,181.54   20        5.0bp/chain   $26.38  90%   $0.10   $26.28   $27.65   $27.55  usdt_withdrawal_uncharged,feed_lag_max=272bps,same_pool_as_C2
+  C4 kucoin  ARB-USDT       arbitrum buy_dex_   5/1343   1      65      66      58     274 $50,553.00   10        5.0bp/chain   $25.66 100%   $0.05   $25.61   $26.90   $26.84  usdt_withdrawal_uncharged,feed_lag_max=272bps,same_pool_as_C2
+  C5 gate    ARB_USDT       arbitrum buy_dex_   5/1343   1      52      53      45     264 $80,274.02   20        5.0bp/chain   $25.55 100%   $0.05   $25.49   $26.78   $26.73  usdt_withdrawal_uncharged,feed_lag_max=272bps,same_pool_as_C2
+  C6 gate    AKE_USDT       bsc      buy_dex_   2/1343   2     116     115     103     198 $7,492.11   20        1.0bp/chain   $20.91  98%   $0.02   $20.89   $21.92   $21.90  usdt_withdrawal_uncharged,feed_lag_max=172bps,same_pool_as_C1
+  C7 kucoin  LONGXIA-USDT   bsc      buy_cex_  53/1343  20      64      60      55     112 $9,971.92   30 25.0bp/protocol_fi   $54.01  15%  $42.43   $11.58   $56.61   $12.14  outlier_episodes=2/$0.32,feed_lag_max=177bps
+  C8 bitget  DBRUSDT        solana   buy_cex_ 114/1288  55      26       3     -20      44  $171.16   10    100.0bp/assumed   $17.88  19%   $7.20   $10.68   $19.53   $11.67  
+  C9 bitget  HUMAUSDT       bsc      buy_cex_   1/1332   1     120     118     110     120 $6,715.84   10        1.0bp/chain   $10.98 100%   $0.71   $10.27   $11.61   $10.86  feed_lag_max=105bps,single_sample
+ C10 kucoin  CARDS-USDT     solana   buy_dex_  37/1331  16      13       8      43      70  $169.91   20    100.0bp/assumed    $8.82  76%   $0.03    $8.79    $9.33    $9.30  usdt_withdrawal_uncharged
+ C11 gate    BLZ_USDT       ethereum buy_cex_  24/631   15      34      15     -98      94  $732.12   20 30.0bp/protocol_fi    $8.94  15%   $4.87    $4.07   $19.92    $9.08  transfer_cost_proxied,outlier_episodes=1/$0.45,moving_market_episodes=$0.85,feed_lag_max=141bps
+ C12 kucoin  POP-USDT       bsc      buy_cex_  56/1343  35      30      29       -      65  $168.68   30        1.0bp/chain   $12.12   9%   $4.58    $7.54   $12.70    $7.90  single_venue,feed_lag_max=72bps
+ C13 kucoin  DBR-USDT       solana   buy_cex_ 100/1309  50      20      -2     -16      40  $949.56   20 0.0bp/inside_jupit   $14.86  20%   $7.88    $6.97   $15.98    $7.50  same_pool_as_C8
+ C14 bitget  WAIUSDT        bsc      buy_cex_  57/1332  23      28       -       -      35  $111.00   10        1.0bp/chain    $6.19   6%   $0.36    $5.82    $6.54    $6.16  single_venue
+ C15 htx     alchusdt       solana   buy_dex_   7/1342   2      46      45      45      58  $392.27   20 0.0bp/inside_jupit    $5.12  81%   $0.01    $5.11    $5.37    $5.36  usdt_withdrawal_uncharged
+ C16 kucoin  BRISE-USDT     bsc      buy_cex_ 175/1343  45      17      18       -      33  $271.79   30 25.0bp/protocol_fi    $5.92   8%   $1.11    $4.81    $6.20    $5.04  
+ C17 gate    READY_USDT     solana   buy_cex_ 101/1329  25      17      -9       -      44  $237.19   20 0.0bp/inside_jupit    $5.53  11%   $1.20    $4.33    $5.86    $4.58  transfer_cost_proxied
+ C18 gate    TROLL_USDT     solana   buy_dex_   9/1335   8      11      12     -24      24  $747.74   20 0.0bp/inside_jupit    $3.77  60%   $0.02    $3.75    $3.98    $3.95  usdt_withdrawal_uncharged
+ C19 gate    AURORA_USDT    ethereum buy_dex_  13/1343  13       5       4      36      36 $1,341.23   20 30.0bp/protocol_fi    $4.89  74%   $1.17    $3.72    $5.12    $3.90  usdt_withdrawal_uncharged,feed_lag_max=74bps
+ C20 bitget  EGL1USDT       bsc      buy_cex_ 104/1332  30      11      12     -32      20 $1,179.39   10        1.0bp/chain    $4.21  12%   $0.60    $3.61    $4.45    $3.82  feed_lag_max=51bps
+ C21 bitget  EGL1USDT       bsc      buy_dex_  48/1332  20       9       6       -      24 $1,359.87   10        1.0bp/chain    $3.45  22%   $0.03    $3.42    $3.65    $3.62  usdt_withdrawal_uncharged
+ C22 bitget  VELOUSDT       bsc      buy_cex_ 117/1332  19      15       7     -62      22 $1,712.58   10        1.0bp/chain    $3.91  49%   $0.50    $3.41    $4.14    $3.60  
+ C23 bitget  NPCUSDT        ethereum buy_dex_  95/1332  18      15      13      16      53  $917.32   10 30.0bp/protocol_fi    $3.70  21%   $0.38    $3.33    $3.92    $3.52  usdt_withdrawal_uncharged
+ C24 bitget  JTOUSDT        solana   buy_dex_  80/1249  23      12     -15       -      19    $0.00   10    100.0bp/assumed    $2.84   8%   $0.02    $2.82    $3.21    $3.18  usdt_withdrawal_uncharged
+ C25 htx     dbrusdt        solana   buy_cex_  32/1336  20      30       0   -3507     145  $171.38   20    100.0bp/assumed    $5.89  22%   $3.22    $2.67    $6.20    $2.81  same_pool_as_C8
+ C26 gate    REQ_USDT       ethereum buy_dex_ 205/1343  22      10      15       -      39 $1,121.03   20 30.0bp/protocol_fi    $6.54  17%   $0.60    $5.93    $3.14    $2.68  usdt_withdrawal_uncharged,feed_lag_max=67bps
+ C27 gate    ZEUS_USDT      solana   buy_cex_  11/1340   5      55     -54       -      82   $77.15   20 0.0bp/inside_jupit    $2.67  32%   $0.24    $2.42    $2.80    $2.55  transfer_cost_proxied
+ C28 gate    DBR_USDT       solana   buy_cex_  31/1337  21      16      -4     -27      27  $197.60   20 0.0bp/inside_jupit    $4.72  40%   $2.32    $2.40    $4.97    $2.53  transfer_cost_proxied,same_pool_as_C8
+ C29 kucoin  PEOPLE-USDT    ethereum buy_dex_  11/1343   7      14      10       -      38 $27,578.85   10      100.0bp/chain    $2.43  55%   $0.06    $2.38    $2.55    $2.49  usdt_withdrawal_uncharged
+ C30 kucoin  PUMP-USDT      solana   buy_dex_   3/1329   3      10      10       8      19 $42,881.22   10 0.0bp/inside_jupit    $2.36  87%   $0.01    $2.34    $2.50    $2.48  usdt_withdrawal_uncharged
+ C31 kucoin  BLZ-USDT       ethereum buy_dex_   9/631    8       8      -9      64     100  $785.29   20 30.0bp/protocol_fi    $2.31  55%   $1.20    $1.11    $5.15    $2.47  usdt_withdrawal_uncharged,moving_market_episodes=$0.05,feed_lag_max=97bps
+ C32 gate    BRISE_USDT     bsc      buy_cex_  55/1343  15      14     -27       -      25  $127.96   20 25.0bp/protocol_fi    $2.67  20%   $0.37    $2.30    $2.80    $2.41  transfer_cost_proxied,same_pool_as_C16
+ C33 bitget  B2USDT         bsc      buy_dex_   3/1332   3       8       2      20      36 $2,806.47   10        1.0bp/chain    $2.12  93%   $0.01    $2.10    $2.24    $2.22  usdt_withdrawal_uncharged
+ C34 gate    ABT_USDT       ethereum buy_dex_  44/1343  11      12      29       -      38  $951.61   20      100.0bp/chain    $2.48  40%   $0.40    $2.08    $2.60    $2.18  usdt_withdrawal_uncharged,single_venue
+ C35 htx     ??k?usdt       bsc      buy_dex_   7/1343   2     122       -       -     140  $249.30   20 25.0bp/protocol_fi    $2.06  67%   $0.00    $2.06    $2.16    $2.16  usdt_withdrawal_uncharged,single_venue
+ C36 kucoin  BABYDOGE-USDT  bsc      buy_cex_  71/1343  10       9       8       6      18 $1,538.65   10 25.0bp/protocol_fi    $3.53  41%   $1.55    $1.98    $3.70    $2.08  
+ C37 bitget  UNITASUSDT     bsc      buy_dex_  42/1332  27       4      -4       -      12  $112.89   10        1.0bp/chain    $1.95  22%   $0.03    $1.92    $2.06    $2.03  usdt_withdrawal_uncharged
+ C38 bitget  PUMPUSDT       solana   buy_dex_   2/1322   2      14      12      17      18 $50,216.51   10    100.0bp/assumed    $1.86  90%   $0.01    $1.85    $1.98    $1.97  usdt_withdrawal_uncharged,same_pool_as_C30
+ C39 bitget  PHAUSDT        ethereum buy_dex_  17/1332  14       7      10       -      21 $8,976.17   10 30.0bp/protocol_fi    $1.99  33%   $0.15    $1.84    $2.10    $1.95  usdt_withdrawal_uncharged,feed_lag_max=55bps
+ C40 htx     mcrtusdt       bsc      buy_cex_   7/1342   1      24      49       -      82  $372.08   20 25.0bp/protocol_fi    $1.93 100%   $0.14    $1.79    $2.02    $1.88  
+
+NEEDS MANUAL CHECK: this venue's price is an outlier against the others (over the route or in its largest episode), or a gap above 500 bps against the confirmed DEX price (a wrong asset or closed transfers until shown otherwise)
+   # venue   symbol         chain    dir      open/obs  ep med@100 med@300  med@1k p90best   depth$  fee             dexfee      ep$ top%   xfer$     net$     day$  daynet$  flags
+  M1 mexc    KNOTSUSDT      solana   buy_dex_ 175/1091  11     157     -49    -484     437  $107.54    5 0.0bp/inside_jupit   $43.24  33%   $0.02   $43.22   $55.76   $55.74  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue,moving_market_episodes=$11.62,gap>500bps
+  M2 mexc    MAMEUSDT       bsc      buy_dex_ 373/1343  38     124     334       -     738  $105.81    5 25.0bp/protocol_fi   $48.94  34%   $0.05   $48.89   $51.30   $51.25  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,tax_weak,single_venue,gap>500bps,feed_lag_max=443bps
+  M3 mexc    ANTFUNUSDT     solana   buy_dex_ 372/1317  45     156     180     177     548  $612.62    5 0.0bp/inside_jupit  $105.64  17%   $0.14  $105.50   $49.38   $49.34  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue,gap>500bps
+  M4 gate    NEON_USDT      solana   buy_dex_  45/1337  23      79       7      72     277  $288.00   20 0.0bp/inside_jupit   $33.70  49%   $0.03   $33.67   $35.51   $35.48  usdt_withdrawal_uncharged,venue_outlier_top_episode=+338bps,moving_market_episodes=$1.24,feed_gap>500bps
+  M5 mexc    WKCUSDT        bsc      buy_dex_ 717/1338  39      66      53      24     142 $1,822.13    5 25.0bp/protocol_fi   $35.70  38%   $0.08   $35.62   $32.85   $32.76  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,taxed=2.00%,tax_recosted,venue_outlier=+168bps,outlier_episodes=6/$2.77,gap>500bps,feed_lag_max=124bps
+  M6 mexc    EDELUSDT       base     buy_dex_   9/1335   5      23      20       6     709 $1,385.35    5       70.0bp/chain  $108.51  93%   $0.06  $108.44   $32.78   $32.36  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,tax_weak,single_venue,moving_market_top_episode=+225bps,gap>500bps,feed_lag_max=58bps
+  M7 gate    ALEO_USDT      bsc      buy_dex_   9/816    9      39     111     129     240 $2,365.58   20       25.0bp/chain   $16.09  80%   $0.01   $16.07   $27.75   $27.73  usdt_withdrawal_uncharged,single_venue,moving_market_episodes=$0.49,feed_gap>500bps,feed_lag_max=110bps,gap>500bps_other_direction
+  M8 mexc    ALLINUUSDT     solana   buy_dex_  63/1339  16      96      33    -150     196  $226.58    5 0.0bp/inside_jupit   $25.57  22%   $0.03   $25.53   $26.88   $26.84  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue,moving_market_episodes=$5.07,gap>500bps
+  M9 mexc    DSYNCUSDT      ethereum buy_dex_  82/1327  15      42      53      96     291  $502.44    5 30.0bp/protocol_fi   $26.09  55%   $2.26   $23.83   $27.67   $25.27  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,venue_outlier_top_episode=-159bps,moving_market_episodes=$3.52,gap>500bps,feed_lag_max=316bps
+ M10 kucoin  NEON-USDT      solana   buy_cex_ 139/1337  58      72     -14     108     179  $149.18   20 0.0bp/inside_jupit   $54.15  15%  $30.20   $23.95   $57.01   $25.22  outlier_episodes=22/$33.09,moving_market_episodes=$1.62,gap>500bps_other_direction
+ M11 kucoin  BLZ-USDT       ethereum buy_cex_  62/631   24      21      37    -113     108  $920.54   20 30.0bp/protocol_fi   $16.37  17%   $8.35    $8.02   $36.49   $17.87  venue_outlier_top_episode=-152bps,moving_market_episodes=$2.48,feed_lag_max=274bps,same_pool_as_C11
+ M12 kucoin  NEON-USDT      solana   buy_dex_  19/1342  14      52     -25    -309     208  $113.79   20 0.0bp/inside_jupit   $12.32  51%   $0.02   $12.31   $12.93   $12.91  usdt_withdrawal_uncharged,venue_outlier_top_episode=+318bps,moving_market_episodes=$6.66,gap>500bps,same_pool_as_M4
+ M13 mexc    KISHUUSDT      ethereum buy_dex_   1/1343   1     480     271       -     480  $735.07    5 30.0bp/protocol_fi    $8.13 100%   $0.12    $8.01    $8.52    $8.40  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,taxed=1.99%,single_venue,moving_market_top_episode=-292bps,gap>500bps,single_sample
+ M14 gate    DSYNC_USDT     ethereum buy_dex_  20/631    8      14      42      56     937  $690.05   20 30.0bp/protocol_fi   $18.40  60%   $5.29   $13.11   $14.01    $7.53  usdt_withdrawal_uncharged,gap>500bps,feed_lag_max=91bps,same_pool_as_M9
+ M15 bybit   FETUSDT        ethereum buy_dex_  35/1343   1      94     108     123     245 $32,623.86   10      100.0bp/chain    $6.09 100%   $0.25    $5.84    $6.38    $6.12  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,venue_outlier=+229bps,outlier_episodes=1/$6.00,feed_lag_max=57bps
+ M16 mexc    AGRSUSDT       ethereum buy_dex_  23/970    5      21       -       -     314  $136.11    5      100.0bp/chain    $5.55  84%   $0.07    $5.47    $5.08    $4.72  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue,moving_market_episodes=$0.35,gap>500bps,feed_lag_max=52bps
+ M17 mexc    XENUSDT        ethereum buy_dex_  30/1343   5       9     149      34     405  $643.69    5      100.0bp/chain   $12.06  40%   $0.28   $11.78    $6.42    $4.64  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue,moving_market_episodes=$4.34,gap>500bps,feed_lag_max=412bps
+ M18 bingx   STONK-USDT     solana   buy_cex_  44/1306   8      33       8       1      69  $103.69   10    100.0bp/assumed    $5.69  64%   $2.55    $3.14    $6.14    $3.39  transfer_cost_proxied,identity=inferred,transfers=unknown,outlier_episodes=5/$2.31,gap>500bps_other_direction
+ M19 mexc    READYUSDT      solana   buy_dex_  36/1318  19      11      15       -      26  $108.44    5 0.0bp/inside_jupit    $2.98  12%   $0.02    $2.96    $3.19    $3.17  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,venue_outlier_top_episode=+168bps,moving_market_episodes=$0.19
+ M20 kucoin  DSYNC-USDT     ethereum buy_cex_  10/1343   5      38       3       -     120  $148.48   30 30.0bp/protocol_fi    $3.55  69%   $0.72    $2.82    $3.72    $2.96  gap>500bps_other_direction
+ M21 htx     ??usdt         bsc      buy_dex_  10/1343   4      23      22      31      86 $5,097.31   20 25.0bp/protocol_fi    $2.83  49%   $0.02    $2.81    $2.96    $2.94  usdt_withdrawal_uncharged,venue_outlier_top_episode=+211bps,feed_lag_max=67bps
+ M22 mexc    TAIUSDT        solana   buy_cex_  13/1342   3      72      41       -     129  $170.14    5 0.0bp/inside_jupit    $3.07  43%   $0.31    $2.76    $3.22    $2.89  transfer_cost_proxied,identity=contract_chain_by_dex,transfers=unknown,venue_outlier=-219bps,outlier_episodes=3/$1.19
+ M23 htx     aiozusdt       ethereum buy_cex_  10/1341   3      24      46    -694     157   $78.12   20       25.0bp/chain    $3.09  75%   $0.99    $2.10    $3.24    $2.20  venue_outlier=-1120bps,outlier_episodes=2/$1.79
+ M24 gate    DSYNC_USDT     ethereum buy_cex_   8/631    3      66      32       -     134  $195.00   20 30.0bp/protocol_fi    $1.69  69%   $0.81    $0.88    $3.77    $1.95  transfer_cost_proxied,venue_outlier_top_episode=-202bps,gap>500bps_other_direction,same_pool_as_M20
+ M25 kucoin  TAI-USDT       solana   buy_dex_  19/1331   8      29      -6       -      69  $477.36   20 25.0bp/protocol_fi    $1.79  35%   $0.01    $1.78    $1.89    $1.89  usdt_withdrawal_uncharged,venue_outlier=+228bps,venue_outlier_top_episode=+482bps,moving_market_episodes=$0.50
+ M26 bybit   ESEUSDT        bsc      buy_cex_  21/1282   8      21     -17       -      41  $962.71   10       25.0bp/chain    $1.55  27%   $0.30    $1.25    $1.70    $1.37  transfer_cost_proxied,identity=inferred,transfers=unknown,venue_outlier_top_episode=-162bps,feed_lag_max=88bps
+ M27 gate    WKC_USDT       bsc      buy_dex_  13/1096   6      11     -27     -93     131  $437.23   20 25.0bp/protocol_fi    $1.02  41%   $0.01    $1.01    $1.30    $1.29  usdt_withdrawal_uncharged,taxed=2.00%,tax_recosted,venue_outlier_top_episode=-163bps,gap>500bps,feed_lag_max=111bps,same_pool_as_M5
+ M28 kucoin  DSYNC-USDT     ethereum buy_dex_  47/1343  11      26      85      64     500  $678.79   30 30.0bp/protocol_fi    $5.47  30%   $4.41    $1.06    $5.73    $1.11  usdt_withdrawal_uncharged,venue_outlier_top_episode=-316bps,moving_market_episodes=$0.64,gap>500bps,feed_lag_max=316bps,same_pool_as_M9
+ M29 mexc    CPOOLUSDT      ethereum buy_dex_   9/1332   4      29       -       -      45 $2,047.15    5       30.0bp/chain    $1.08  35%   $0.04    $1.04    $1.14    $1.10  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,venue_outlier_top_episode=+178bps
+ M30 gate    BERT_USDT      solana   buy_dex_   4/1342   3      20      16     -42      57  $723.33   20 25.0bp/protocol_fi    $1.03  65%   $0.01    $1.02    $1.08    $1.07  usdt_withdrawal_uncharged,venue_outlier_top_episode=+593bps,feed_gap>500bps
+ M31 bingx   STONK-USDT     solana   buy_dex_   5/1311   2      48      24       -     712  $200.00   10    100.0bp/assumed    $0.97  50%   $0.00    $0.96    $1.04    $1.04  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,venue_outlier_top_episode=+1250bps,gap>500bps
+ M32 kucoin  PAAL-USDT      ethereum buy_dex_  57/1343   8      26      26       -     115  $473.19   20 30.0bp/protocol_fi    $1.36  37%   $0.46    $0.90    $1.43    $0.95  usdt_withdrawal_uncharged,venue_outlier_top_episode=+257bps
+ M33 kucoin  READY-USDT     solana   buy_dex_   6/1342   3      27      10       -      37  $853.31   30 0.0bp/inside_jupit    $0.90  41%   $0.00    $0.90    $0.95    $0.94  usdt_withdrawal_uncharged,venue_outlier_top_episode=+211bps,same_pool_as_M19
+ M34 bingx   BLUAI-USDT     bsc      buy_dex_ 244/1343   7      28       -       -      55  $164.30   10        1.0bp/chain    $0.87  43%   $0.01    $0.86    $0.91    $0.91  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,venue_outlier=+185bps,venue_outlier_top_episode=+178bps
+ M35 mexc    NATIXUSDT      solana   buy_cex_  16/1343   2      53      73       -     125  $151.62    5 0.0bp/inside_jupit    $0.91  54%   $0.15    $0.76    $0.95    $0.79  transfer_cost_proxied,identity=contract_chain_by_dex,transfers=unknown,venue_outlier_top_episode=-242bps
+ M36 htx     elonusdt       ethereum buy_cex_ 273/1336  29      33      26       -      62  $263.02   20 30.0bp/protocol_fi    $7.47  11%   $6.78    $0.68    $7.87    $0.72  venue_outlier_top_episode=-155bps
+ M37 htx     4stockusdt     bsc      buy_dex_  14/1342   6      10     211       -     211 $1,697.65   20       25.0bp/chain    $0.69  39%   $0.00    $0.68    $0.72    $0.71  usdt_withdrawal_uncharged,venue_outlier_top_episode=+210bps,feed_lag_max=97bps
+ M38 mexc    TORNUSDT       ethereum buy_dex_  18/1343   1      84      20       -     110  $326.29    5 30.0bp/protocol_fi    $0.50 100%   $0.01    $0.48    $0.52    $0.51  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,venue_outlier_top_episode=+170bps
+ M39 htx     zbcnusdt       solana   buy_cex_  40/1335   2      73     -27       -     114  $234.90   20 0.0bp/inside_jupit    $0.67  78%   $0.23    $0.44    $0.71    $0.46  venue_outlier=-169bps
+ M40 mexc    ARCAIUSDT      ethereum buy_dex_   4/1342   2       2     156       -     156  $450.11    5 30.0bp/protocol_fi    $4.70 100%   $0.04    $4.66    $1.04    $0.37  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,taxed=3.00%,single_venue,gap>500bps,feed_lag_max=89bps
+
+OPEN ROUTES WITH UNVERIFIED IDENTITY, TRANSFERS OR TAX, OR A LARGEST EPISODE ON A MOVING CEX BOOK (need a read-only key, a GoPlus answer or a manual check)
+   # venue   symbol         chain    dir      open/obs  ep med@100 med@300  med@1k p90best   depth$  fee             dexfee      ep$ top%   xfer$     net$     day$  daynet$  flags
+  F1 bybit   NEONUSDT       solana   buy_cex_  36/555   23      78       2       -     143  $154.96   10 0.0bp/inside_jupit   $26.61  33%  $13.96   $12.65   $67.57   $32.12  transfer_cost_proxied,identity=inferred,transfers=unknown,outlier_episodes=1/$0.46,moving_market_episodes=$1.73,feed_gap>500bps,same_pool_as_M10
+  F2 bybit   NEONUSDT       solana   buy_dex_   3/556    3      70      -5    -175     422  $186.12   10    100.0bp/assumed   $10.82  92%   $0.01   $10.81   $27.41   $27.40  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,moving_market_top_episode=-151bps,feed_gap>500bps,same_pool_as_M4
+  F3 mexc    ARBUSDT        arbitrum buy_dex_   5/1341   1      70      71      65     274 $349,472.55    5        5.0bp/chain   $26.02 100%   $0.05   $25.97   $27.33   $27.28  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,feed_lag_max=272bps,same_pool_as_C2
+  F4 bybit   ARBUSDT        arbitrum buy_dex_   5/1343   1      63      64      56     268 $93,663.32   10        5.0bp/chain   $25.40 100%   $0.05   $25.35   $26.62   $26.57  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,feed_lag_max=272bps,same_pool_as_C2
+  F5 okx     ARB-USDT       arbitrum buy_dex_   5/1343   1      65      66      58     270 $185,726.96   10        5.0bp/chain   $25.34 100%   $0.05   $25.29   $26.56   $26.51  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,feed_lag_max=272bps,same_pool_as_C2
+  F6 bingx   ARB-USDT       arbitrum buy_dex_   5/1343   1      62      62      55     264 $158,256.84   10        5.0bp/chain   $24.69 100%   $0.05   $24.64   $25.88   $25.83  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,feed_lag_max=272bps,same_pool_as_C2
+  F7 okx     CARDS-USDT     solana   buy_dex_  38/1294  31       9       5       0      44  $741.17   10 0.0bp/inside_jupit   $20.73  37%   $0.11   $20.62   $20.20   $19.95  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,same_pool_as_C10
+  F8 gate    RAIN_USDT      arbitrum buy_dex_   4/1343   1     121     103      69     175 $4,682.99   20        1.0bp/chain   $17.93 100%   $0.05   $17.88   $18.80   $18.75  usdt_withdrawal_uncharged,tax_weak,feed_lag_max=113bps
+  F9 mexc    AKEUSDT        bsc      buy_dex_  17/1324  16      11       6       1      61 $1,312.89    5        1.0bp/chain   $16.32  72%   $0.07   $16.25   $17.35   $17.28  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,feed_lag_max=139bps,same_pool_as_C1
+ F10 gate    NEON_USDT      solana   buy_cex_  81/1339  49      47     -24    -242     110  $121.60   20 0.0bp/inside_jupit   $40.55  17%  $25.67   $14.87   $42.63   $15.64  transfer_cost_proxied,outlier_episodes=7/$4.88,moving_market_top_episode=-171bps,feed_gap>500bps,same_pool_as_M10
+ F11 mexc    AURORAUSDT     ethereum buy_dex_  27/1325  18      12      12      36      56  $869.85    5 30.0bp/protocol_fi   $15.33  40%   $0.82   $14.51   $16.28   $15.41  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,feed_lag_max=78bps,same_pool_as_C19
+ F12 mexc    STONKUSDT      solana   buy_dex_  39/1312  27      12       9       2      24  $997.18    5 0.0bp/inside_jupit   $13.05  22%   $0.11   $12.94   $14.02   $13.90  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,same_pool_as_M31
+ F13 kucoin  RAIN-USDT      arbitrum buy_dex_   4/1343   1     132     125      87     145 $8,022.69   30        1.0bp/chain   $12.98 100%   $0.05   $12.93   $13.61   $13.55  usdt_withdrawal_uncharged,tax_weak,feed_lag_max=113bps,same_pool_as_F8
+ F14 htx     rainusdt       arbitrum buy_dex_   4/1343   1     120      99      70     135 $4,931.36   20        1.0bp/chain   $11.38 100%   $0.04   $11.35   $11.93   $11.89  usdt_withdrawal_uncharged,tax_weak,feed_lag_max=113bps,same_pool_as_F8
+ F15 mexc    RAILUSDT       ethereum buy_dex_ 192/1335  14      22      28     101     159  $241.49    5 30.0bp/protocol_fi   $20.94  74%   $0.47   $20.48   $12.72   $11.76  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue
+ F16 mexc    BPUSDT         solana   buy_dex_   5/1338   5      27      26      26      64 $1,567.18    5 0.0bp/inside_jupit   $11.01  44%   $0.04   $10.97   $11.59   $11.54  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue
+ F17 bingx   HUMA-USDT      bsc      buy_cex_   1/1332   1     122     118     110     122 $31,547.05   10        1.0bp/chain   $11.03 100%   $0.73   $10.30   $11.66   $10.89  transfer_cost_proxied,identity=inferred,transfers=unknown,feed_lag_max=105bps,single_sample,same_pool_as_C9
+ F18 mexc    2ZUSDT         solana   buy_dex_   2/1334   2      67      63      99     104 $5,463.24    5    100.0bp/assumed   $10.32  96%   $0.01   $10.31   $10.89   $10.88  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown
+ F19 mexc    BGBUSDT        ethereum buy_dex_   4/1330   4      34      40      51      82 $27,262.21    5 30.0bp/protocol_fi   $10.80  62%   $0.65   $10.15   $11.44   $10.75  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown
+ F20 okx     HUMA-USDT      bsc      buy_cex_   1/1332   1     123     120     108     123 $30,673.37   10        1.0bp/chain   $10.79 100%   $0.73   $10.05   $11.40   $10.63  transfer_cost_proxied,identity=inferred,transfers=unknown,feed_lag_max=105bps,single_sample,same_pool_as_C9
+ F21 bitget  PENDLEUSDT     arbitrum buy_dex_   7/1332   2     168     152     141     308 $59,910.51   10        5.0bp/chain    $9.89 100%   $0.01    $9.87   $10.45   $10.44  usdt_withdrawal_uncharged,tax_weak,feed_lag_max=217bps
+ F22 kucoin  PENDLE-USDT    arbitrum buy_dex_   6/1343   1     201     183     134     310 $37,826.77   10        5.0bp/chain    $9.74 100%   $0.02    $9.72   $10.21   $10.19  usdt_withdrawal_uncharged,tax_weak,feed_lag_max=217bps,same_pool_as_F21
+ F23 bingx   MNTX-USDT      ethereum buy_dex_  43/93     1      61      50       -      82 $2,150.99   10       30.0bp/chain    $1.63 100%   $0.25    $1.38   $12.95   $10.10  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown
+ F24 gate    BLZ_USDT       ethereum buy_dex_   3/631    3      75      63    -400     141  $426.25   20 30.0bp/protocol_fi    $4.50  67%   $0.19    $4.32   $10.04    $9.62  usdt_withdrawal_uncharged,moving_market_top_episode=+162bps,feed_lag_max=97bps,same_pool_as_C31
+ F25 mexc    NOCKUSDT       base     buy_dex_  17/1314  10       8       3      47      52  $710.67    5       30.0bp/chain    $6.98  68%   $0.06    $6.91    $7.48    $7.41  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,tax_weak,single_venue,feed_lag_max=94bps
+ F26 bybit   CPOOLUSDT      ethereum buy_cex_  65/1343  25      34      45       -      86 $4,657.50   10       30.0bp/chain   $10.95  30%   $3.94    $7.01   $11.48    $7.35  transfer_cost_proxied,identity=inferred,transfers=unknown,moving_market_top_episode=-149bps,feed_lag_max=242bps
+ F27 mexc    AUKIUSDT       base     buy_dex_   6/1343   5      74      52     -27     161 $1,401.89    5      100.0bp/chain    $7.03  47%   $0.03    $7.00    $7.37    $7.34  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,tax_weak,single_venue,feed_gap>500bps,feed_lag_max=98bps
+ F28 bitget  CPOOLUSDT      ethereum buy_cex_  83/1332  24      35      84       -      88 $3,028.73   10       30.0bp/chain    $9.64  28%   $2.76    $6.88   $10.20    $7.27  moving_market_top_episode=-161bps,feed_lag_max=242bps,same_pool_as_F26
+ F29 mexc    JEANPHILUSDT   solana   buy_dex_   6/1330   5      46      94       -     108  $154.53    5 0.0bp/inside_jupit    $6.84  47%   $0.01    $6.83    $7.24    $7.23  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue
+ F30 mexc    OLASUSDT       ethereum buy_dex_  13/1343   3       3      12      65      68  $712.79    5 30.0bp/protocol_fi    $6.12  97%   $0.10    $6.01    $6.41    $6.30  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,single_venue,feed_lag_max=54bps
+ F31 bybit   GMXUSDT        arbitrum buy_dex_   6/1343   1     225     202     157     294 $5,947.93   10       30.0bp/chain    $5.81 100%   $0.02    $5.80    $6.09    $6.08  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,tax_weak,feed_lag_max=118bps
+ F32 mexc    CPOOLUSDT      ethereum buy_cex_  28/1323  14      32      21       -     112  $984.82    5       30.0bp/chain    $8.17  49%   $2.56    $5.61    $8.70    $5.98  transfer_cost_proxied,identity=contract_chain_by_dex,transfers=unknown,moving_market_top_episode=-180bps,feed_lag_max=242bps,same_pool_as_F26
+ F33 okx     GMX-USDT       arbitrum buy_dex_   6/1343   1     220     204     159     297 $2,512.33   10       30.0bp/chain    $5.61 100%   $0.02    $5.60    $5.89    $5.87  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown,tax_weak,feed_lag_max=118bps,same_pool_as_F31
+ F34 bingx   ONDO-USDT      ethereum buy_dex_   7/1343   2    -100      26      47      73 $3,890.50   10       30.0bp/chain    $8.08  58%   $2.79    $5.29    $8.47    $5.54  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown
+ F35 mexc    GMXUSDT        arbitrum buy_dex_   6/1343   1     220     206     164     294 $12,454.81    5       30.0bp/chain    $5.12 100%   $0.02    $5.10    $5.36    $5.35  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,tax_weak,feed_lag_max=118bps,same_pool_as_F31
+ F36 mexc    PENGUUSDT      solana   buy_dex_  13/1283  12       9       8       3      16 $22,281.35    5 0.0bp/inside_jupit    $4.92  24%   $0.09    $4.83    $5.41    $5.31  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown,feed_gap>500bps
+ F37 okx     VINE-USDT      solana   buy_dex_  12/1341  11      13      22       1      61  $254.99   10 0.0bp/inside_jupit    $5.05  37%   $0.02    $5.03    $5.30    $5.28  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown
+ F38 gate    CPOOL_USDT     ethereum buy_cex_  29/1343  14      30      13       -      81 $1,567.19   20       30.0bp/chain    $7.54  46%   $2.56    $4.98    $7.90    $5.22  transfer_cost_proxied,moving_market_top_episode=-164bps,feed_lag_max=242bps,same_pool_as_F26
+ F39 okx     DOS-USDT       bsc      buy_dex_  66/1343  37       9       5      -6      17 $1,817.52   10        1.0bp/chain    $4.94  18%   $0.05    $4.89    $5.18    $5.13  usdt_withdrawal_uncharged,identity=inferred,transfers=unknown
+ F40 mexc    FONEUSDT       solana   buy_dex_   3/1329   3      26      76     -22     129   $99.98    5    100.0bp/assumed    $4.83  88%   $0.01    $4.82    $5.12    $5.11  usdt_withdrawal_uncharged,identity=contract_chain_by_dex,transfers=unknown
+
+EPISODES OPENED WHILE THIS VENUE WAS MORE THAN 150 BPS FROM THE OTHERS (not counted in any route): 372, $522.12; in routes otherwise clean: $1.03
+  mexc:SIRENUSDT:bsc                 buy_dex_ sample     1     +600 bps    $28.65  route class manual
+  kucoin:DSYNC-USDT:ethereum         buy_dex_ sample  1077     -316 bps    $26.40  route class manual
+  bingx:CELL-USDT:bsc                buy_cex_ sample   809     -363 bps    $24.58  route class manual
+  kucoin:DSYNC-USDT:ethereum         buy_dex_ sample  1333     +200 bps    $22.62  route class manual
+  mexc:DSYNCUSDT:ethereum            buy_dex_ sample  1333     -159 bps    $18.12  route class manual
+  gate:NEON_USDT:solana              buy_dex_ sample  1214     +338 bps    $17.11  route class manual
+  gate:NEON_USDT:solana              buy_dex_ sample  1245     +250 bps    $15.57  route class manual
+  htx:xcnusdt:ethereum               buy_cex_ sample    19     -451 bps    $14.95  route class manual
+  kucoin:NEON-USDT:solana            buy_dex_ sample    21     +318 bps    $14.48  route class manual
+  bingx:CELL-USDT:bsc                buy_cex_ sample   716     -461 bps    $12.02  route class manual
+  bingx:STONK-USDT:solana            buy_dex_ sample    78    +1250 bps    $11.29  route class manual
+  htx:stonkusdt:solana               buy_cex_ sample   504     -154 bps     $9.66  route class manual
+  htx:??usdt:bsc                     buy_dex_ sample   450     +211 bps     $8.72  route class manual
+  mexc:ANYONEUSDT:ethereum           buy_dex_ sample   950     +378 bps     $8.34  route class manual
+  htx:tornusdt:ethereum              buy_cex_ sample   651     -449 bps     $8.02  route class manual
+  ... and 357 more
+
+LOOKED OPEN BUT NOT EXECUTABLY PRICED (counted unknown, not ranked): route, rows, median best net as written
+  bitget:GOMININGUSDT:ethereum       buy_cex_ feed_only         1300  $4.76 (uniswap/v4)
+  htx:gominingusdt:ethereum          buy_cex_ feed_only         1282  $4.35 (uniswap/v4)
+  gate:GOMINING_USDT:ethereum        buy_cex_ feed_only         1281  $3.93 (uniswap/v4)
+  kucoin:GOMINING-USDT:ethereum      buy_cex_ feed_only         1253  $3.57 (uniswap/v4)
+  mexc:HELLOUSDT:bsc                 buy_dex_ cl_no_exec_quote   391  $0.29 (0x0f9823775b670bd123a6369de2a6e8b30341fdae/)
+  mexc:BIDUSDT:base                  buy_dex_ cl_no_exec_quote   367  $0.53 (aerodrome/)
+  mexc:ANVLUSDT:ethereum             buy_cex_ feed_only          363  $1.78 (uniswap/v4)
+  bingx:CHECK-USDT:base              buy_dex_ cl_no_exec_quote   242  $0.14 (aerodrome/)
+  htx:checkusdt:base                 buy_dex_ cl_no_exec_quote   239  $0.30 (aerodrome/)
+  gate:DRV_USDT:ethereum             buy_cex_ feed_only          211  $0.37 (uniswap/v4)
+  okx:LSK-USDT:ethereum              buy_cex_ feed_only          198  $25.40 (uniswap/v4)
+  kucoin:SWFTC-USDT:ethereum         buy_dex_ feed_only          196  $4.96 (uniswap/v4)
+  gate:SWFTC_USDT:ethereum           buy_dex_ feed_only          186  $3.73 (uniswap/v4)
+  mexc:CLONEUSDT:ethereum            buy_dex_ feed_only          176  $2.84 (uniswap/v4)
+  okx:CP-USDT:base                   buy_dex_ cl_no_exec_quote   173  $0.06 (aerodrome/)
+  ... and 186 more
+
+per venue: routes in universe / routes ever open / of them clean / episodes / clean episode $ net of transfers (de-duplicated)
+  mexc      471   339     0   2043  $0.00
+  gate      323   133   102    715  $113.31
+  kucoin    254   143   114    957  $173.12
+  bingx     249    98     0    381  $0.00
+  htx       180    62    33    172  $44.14
+  bybit     173    99     0    468  $0.00
+  okx       128    68     0    352  $0.00
+
+episode $ over the recording, each overlapping episode on one pool or one CEX book counted once at its largest.  gross: a re-opening at the same top price is the same order (quoted), beside it only an identical VWAP is (upper bracket).  net: each episode pays its own share of the refill and one that loses after it is skipped; beside it every episode taken, losers included, summed per route.
+  clean                  gross   $473.88 [exact VWAP $494.42]  net   $305.81 [every episode taken $236.68]  routes losing after transfers 98 of 333 ($-161.35)
+  clean, all legs priced gross   $286.62 [exact VWAP $304.04]  net   $138.37 [every episode taken $0.92]  routes losing after transfers 79 of 166 ($-123.99)
+  needs manual check     gross $1,064.75 [exact VWAP $1,104.08]  net   $998.34 [every episode taken $994.53]  routes losing after transfers 10 of 115 ($-3.53)
+  flagged                gross   $954.42 [exact VWAP $989.78]  net   $762.45 [every episode taken $902.61]  routes losing after transfers 137 of 597 ($-96.27)
+  all classes            gross $2,285.04 [exact VWAP $2,379.46]  net $1,941.81 [every episode taken $2,133.81]  routes losing after transfers 245 of 1045 ($-261.15)
+  of the clean gross, episodes that opened on a CEX book more than 100 bps from its ticker (a CEX-led move the pool had not followed): $0.90; routes pricing the withdrawal at another venue's fee: 45
+
+Read with care: a 'day$' figure is an extrapolation of the episodes seen; it is a ceiling for deciding what to measure next, not an expected profit.  A 60-second scan sees a gap at one instant and cannot tell whether it lasts until a transaction lands; the gate from the block-resolution work (a route keeps half its decided value with the swap one block later) still applies before any route here is quoted.  Transfers on routes flagged transfer_cost_unknown and the USDT withdrawal on buy_dex_sell_cex are not charged.

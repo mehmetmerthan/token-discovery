@@ -1,0 +1,23 @@
+fee = takerFeeRate x takerCoefficient x 0.8 (KCS), in bps:
+  POP-USDT      rate=0.001 coef=3 -> undiscounted 30 bps, with KCS 24.0 bps; last=0.001777
+  HANA-USDT     rate=0.001 coef=3 -> undiscounted 30 bps, with KCS 24.0 bps; last=0.01463
+  UB-USDT       rate=0.001 coef=2 -> undiscounted 20 bps, with KCS 16.0 bps; last=0.1498
+  AKE-USDT      rate=0.001 coef=3 -> undiscounted 30 bps, with KCS 24.0 bps; last=0.0359034
+  MUBARAK-USDT  rate=0.001 coef=1 -> undiscounted 10 bps, with KCS 8.0 bps; last=0.05339
+  BNB-USDT      rate=0.001 coef=1 -> undiscounted 10 bps, with KCS 8.0 bps; last=773.387
+runs/real1: route cex_taker_fee_bps (pre-KCS) / source / bridge:
+  AKE-USDT      (30.0, 'venue', 10.0)  OK
+  HANA-USDT     (30.0, 'venue', 0.0)  OK
+  MUBARAK-USDT  (10.0, 'venue', 10.0)  OK
+  POP-USDT      (30.0, 'venue', 0.0)  OK
+  UB-USDT       (20.0, 'venue', 0.0)  OK
+audit2/engine_run: route cex_taker_fee_bps (pre-KCS) / source / bridge:
+  AKE-USDT      (30.0, 'venue', 10.0)  OK
+  HANA-USDT     (30.0, 'venue', 0.0)  OK
+  MUBARAK-USDT  (10.0, 'venue', 10.0)  OK
+  UB-USDT       (20.0, 'venue', 0.0)  OK
+POP-USDT order rules: {'baseMinSize': '100', 'quoteMinSize': '0.1', 'baseIncrement': '1', 'quoteIncrement': '0.000001', 'priceIncrement': '0.000001', 'minFunds': '0.1', 'priceLimitRate': '0.05', 'feeCategory': 3, 'enableTrading': True}
+POP bsc: withdrawMinFee=700 withdrawMinSize=1400 withdrawFeeRate=0 dep=True wd=True confirms=60 pre=15
+USDT bsc: withdrawMinFee=1 withdrawMinSize=10 withdrawFeeRate=0 dep=True wd=True confirms=60 pre=15
+currencies with a percentage withdrawFeeRate (ignored by arbsim ChainToken): [('POSI', 'bsc', '0.01'), ('LUNC', 'lunc', '0.03'), ('USTC', 'lunc', '0.03'), ('CULT', 'eth', '0.004'), ('PANDORA', 'eth', '0.001'), ('TRX', 'trx', '0.0025'), ('USDC', 'eth', '0.002'), ('USDT', 'eth', '0.002')]
+POP real1: 69 CEX legs, notional min $10.97 median $42.97 max $198.11; unplaceable under baseMinSize/minFunds: 0; value lost to baseIncrement rounding: $0.0391

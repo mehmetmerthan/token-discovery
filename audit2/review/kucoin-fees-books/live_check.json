@@ -1,0 +1,6972 @@
+{
+ "ran_at": 1790339785.7595208,
+ "clock_offset_ms_local_minus_server": -1199.3115234375,
+ "tickers": {
+  "POP-USDT": {
+   "symbol": "POP-USDT",
+   "symbolName": "POP-USDT",
+   "buy": "0.001815",
+   "bestBidSize": "13159",
+   "sell": "0.00184",
+   "bestAskSize": "13432",
+   "changeRate": "0",
+   "changePrice": "0",
+   "open": "0.001848",
+   "high": "0.001936",
+   "low": "0.001681",
+   "vol": "26680334",
+   "volValue": "49214.842508",
+   "last": "0.001848",
+   "lastSize": "4000",
+   "averagePrice": "0.00188699",
+   "takerFeeRate": "0.001",
+   "makerFeeRate": "0.001",
+   "takerCoefficient": "3",
+   "makerCoefficient": "3",
+   "priceChange": "0",
+   "priceChangePercent": "0"
+  },
+  "HANA-USDT": {
+   "symbol": "HANA-USDT",
+   "symbolName": "HANA-USDT",
+   "buy": "0.01514",
+   "bestBidSize": "10883.1",
+   "sell": "0.01521",
+   "bestAskSize": "3036.1",
+   "changeRate": "0.0174",
+   "changePrice": "0.00026",
+   "open": "0.01494",
+   "high": "0.01533",
+   "low": "0.01459",
+   "vol": "16336561.4",
+   "volValue": "244781.52479",
+   "last": "0.0152",
+   "lastSize": "1791",
+   "averagePrice": "0.01492035",
+   "takerFeeRate": "0.001",
+   "makerFeeRate": "0.001",
+   "takerCoefficient": "3",
+   "makerCoefficient": "3",
+   "priceChange": "0.00026",
+   "priceChangePercent": "0.0174"
+  },
+  "UB-USDT": {
+   "symbol": "UB-USDT",
+   "symbolName": "UB-USDT",
+   "buy": "0.146127",
+   "bestBidSize": "7",
+   "sell": "0.146436",
+   "bestAskSize": "2045",
+   "changeRate": "0.0398",
+   "changePrice": "0.00561",
+   "open": "0.140834",
+   "high": "0.149203",
+   "low": "0.138548",
+   "vol": "996916",
+   "volValue": "143280.189992",
+   "last": "0.146444",
+   "lastSize": "22",
+   "averagePrice": "0.14631175",
+   "takerFeeRate": "0.001",
+   "makerFeeRate": "0.001",
+   "takerCoefficient": "2",
+   "makerCoefficient": "2",
+   "priceChange": "0.00561",
+   "priceChangePercent": "0.0398"
+  },
+  "AKE-USDT": {
+   "symbol": "AKE-USDT",
+   "symbolName": "AKE-USDT",
+   "buy": "0.0356637",
+   "bestBidSize": "751",
+   "sell": "0.0356956",
+   "bestAskSize": "751",
+   "changeRate": "-0.1157",
+   "changePrice": "-0.0046731",
+   "open": "0.040386",
+   "high": "0.0458639",
+   "low": "0.0336909",
+   "vol": "77500804",
+   "volValue": "2953779.4871656",
+   "last": "0.0357129",
+   "lastSize": "6291",
+   "averagePrice": "0.04435602",
+   "takerFeeRate": "0.001",
+   "makerFeeRate": "0.001",
+   "takerCoefficient": "3",
+   "makerCoefficient": "3",
+   "priceChange": "-0.0046731",
+   "priceChangePercent": "-0.1157"
+  },
+  "MUBARAK-USDT": {
+   "symbol": "MUBARAK-USDT",
+   "symbolName": "MUBARAK-USDT",
+   "buy": "0.0453",
+   "bestBidSize": "7208.8",
+   "sell": "0.04539",
+   "bestAskSize": "287.3",
+   "changeRate": "-0.0399",
+   "changePrice": "-0.00189",
+   "open": "0.04726",
+   "high": "0.04898",
+   "low": "0.04171",
+   "vol": "10780350.8",
+   "volValue": "482406.380008",
+   "last": "0.04537",
+   "lastSize": "399.9",
+   "averagePrice": "0.051474",
+   "takerFeeRate": "0.001",
+   "makerFeeRate": "0.001",
+   "takerCoefficient": "1",
+   "makerCoefficient": "1",
+   "priceChange": "-0.00189",
+   "priceChangePercent": "-0.0399"
+  },
+  "BNB-USDT": {
+   "symbol": "BNB-USDT",
+   "symbolName": "BNB-USDT",
+   "buy": "778.974",
+   "bestBidSize": "0.4543",
+   "sell": "779.01",
+   "bestAskSize": "0.9801",
+   "changeRate": "0.0116",
+   "changePrice": "8.965",
+   "open": "770.055",
+   "high": "786.479",
+   "low": "769.733",
+   "vol": "22704.1026",
+   "volValue": "17669436.7004958",
+   "last": "779.02",
+   "lastSize": "0.0155",
+   "averagePrice": "770.51817779",
+   "takerFeeRate": "0.001",
+   "makerFeeRate": "0.001",
+   "takerCoefficient": "1",
+   "makerCoefficient": "1",
+   "priceChange": "8.965",
+   "priceChangePercent": "0.0116"
+  }
+ },
+ "usdt_taker_coefficient_distribution": {
+  "2": 220,
+  "3": 253,
+  "1": 367
+ },
+ "usdt_markets_missing_takerFeeRate": [],
+ "symbols_v2": {
+  "POP-USDT": {
+   "symbol": "POP-USDT",
+   "name": "POP-USDT",
+   "baseCurrency": "POP",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "100",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "1",
+   "quoteIncrement": "0.000001",
+   "priceIncrement": "0.000001",
+   "priceLimitRate": "0.05",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "feeCategory": 3,
+   "makerFeeCoefficient": "1.00",
+   "takerFeeCoefficient": "1.00",
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.000001",
+   "callauctionPriceCeiling": "0.1",
+   "callauctionFirstStageStartTime": 1757502000000,
+   "callauctionSecondStageStartTime": 1757505000000,
+   "callauctionThirdStageStartTime": 1757505300000,
+   "tradingStartTime": 1757505600000
+  },
+  "HANA-USDT": {
+   "symbol": "HANA-USDT",
+   "name": "HANA-USDT",
+   "baseCurrency": "HANA",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "10",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "0.1",
+   "quoteIncrement": "0.00001",
+   "priceIncrement": "0.00001",
+   "priceLimitRate": "0.05",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "feeCategory": 3,
+   "makerFeeCoefficient": "1.00",
+   "takerFeeCoefficient": "1.00",
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.00001",
+   "callauctionPriceCeiling": "5",
+   "callauctionFirstStageStartTime": 1758888000000,
+   "callauctionSecondStageStartTime": 1758891000000,
+   "callauctionThirdStageStartTime": 1758891300000,
+   "tradingStartTime": 1758891600000
+  },
+  "UB-USDT": {
+   "symbol": "UB-USDT",
+   "name": "UB-USDT",
+   "baseCurrency": "UB",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "1",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "1",
+   "quoteIncrement": "0.000001",
+   "priceIncrement": "0.000001",
+   "priceLimitRate": "0.05",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "feeCategory": 2,
+   "makerFeeCoefficient": "1.00",
+   "takerFeeCoefficient": "1.00",
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.000001",
+   "callauctionPriceCeiling": "0.3",
+   "callauctionFirstStageStartTime": 1757664000000,
+   "callauctionSecondStageStartTime": 1757667000000,
+   "callauctionThirdStageStartTime": 1757667300000,
+   "tradingStartTime": 1757667600000
+  },
+  "AKE-USDT": {
+   "symbol": "AKE-USDT",
+   "name": "AKE-USDT",
+   "baseCurrency": "AKE",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "1",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "1",
+   "quoteIncrement": "0.0000001",
+   "priceIncrement": "0.0000001",
+   "priceLimitRate": "0.08",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "feeCategory": 3,
+   "makerFeeCoefficient": "1.00",
+   "takerFeeCoefficient": "1.00",
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.0000001",
+   "callauctionPriceCeiling": "0.04",
+   "callauctionFirstStageStartTime": 1755774000000,
+   "callauctionSecondStageStartTime": 1755777000000,
+   "callauctionThirdStageStartTime": 1755777300000,
+   "tradingStartTime": 1755777600000
+  },
+  "MUBARAK-USDT": {
+   "symbol": "MUBARAK-USDT",
+   "name": "MUBARAK-USDT",
+   "baseCurrency": "MUBARAK",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "1",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "0.1",
+   "quoteIncrement": "0.00001",
+   "priceIncrement": "0.00001",
+   "priceLimitRate": "0.08",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "feeCategory": 1,
+   "makerFeeCoefficient": "1.00",
+   "takerFeeCoefficient": "1.00",
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.00001",
+   "callauctionPriceCeiling": "1.27",
+   "callauctionFirstStageStartTime": 1742205600000,
+   "callauctionSecondStageStartTime": 1742208600000,
+   "callauctionThirdStageStartTime": 1742208900000,
+   "tradingStartTime": 1742209200000
+  },
+  "BNB-USDT": {
+   "symbol": "BNB-USDT",
+   "name": "BNB-USDT",
+   "baseCurrency": "BNB",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "0.001",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "0.0001",
+   "quoteIncrement": "0.001",
+   "priceIncrement": "0.001",
+   "priceLimitRate": "0.03",
+   "minFunds": "0.1",
+   "isMarginEnabled": true,
+   "enableTrading": true,
+   "feeCategory": 1,
+   "makerFeeCoefficient": "1.00",
+   "takerFeeCoefficient": "1.00",
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": null,
+   "callauctionPriceCeiling": null,
+   "callauctionFirstStageStartTime": null,
+   "callauctionSecondStageStartTime": null,
+   "callauctionThirdStageStartTime": null,
+   "tradingStartTime": null
+  }
+ },
+ "symbols_v1": {
+  "POP-USDT": {
+   "symbol": "POP-USDT",
+   "name": "POP-USDT",
+   "baseCurrency": "POP",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "100",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "1",
+   "quoteIncrement": "0.000001",
+   "priceIncrement": "0.000001",
+   "priceLimitRate": "0.05",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.000001",
+   "callauctionPriceCeiling": "0.1",
+   "callauctionFirstStageStartTime": 1757502000000,
+   "callauctionSecondStageStartTime": 1757505000000,
+   "callauctionThirdStageStartTime": 1757505300000,
+   "tradingStartTime": 1757505600000
+  },
+  "HANA-USDT": {
+   "symbol": "HANA-USDT",
+   "name": "HANA-USDT",
+   "baseCurrency": "HANA",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "10",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "0.1",
+   "quoteIncrement": "0.00001",
+   "priceIncrement": "0.00001",
+   "priceLimitRate": "0.05",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.00001",
+   "callauctionPriceCeiling": "5",
+   "callauctionFirstStageStartTime": 1758888000000,
+   "callauctionSecondStageStartTime": 1758891000000,
+   "callauctionThirdStageStartTime": 1758891300000,
+   "tradingStartTime": 1758891600000
+  },
+  "UB-USDT": {
+   "symbol": "UB-USDT",
+   "name": "UB-USDT",
+   "baseCurrency": "UB",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "1",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "1",
+   "quoteIncrement": "0.000001",
+   "priceIncrement": "0.000001",
+   "priceLimitRate": "0.05",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.000001",
+   "callauctionPriceCeiling": "0.3",
+   "callauctionFirstStageStartTime": 1757664000000,
+   "callauctionSecondStageStartTime": 1757667000000,
+   "callauctionThirdStageStartTime": 1757667300000,
+   "tradingStartTime": 1757667600000
+  },
+  "AKE-USDT": {
+   "symbol": "AKE-USDT",
+   "name": "AKE-USDT",
+   "baseCurrency": "AKE",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "1",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "1",
+   "quoteIncrement": "0.0000001",
+   "priceIncrement": "0.0000001",
+   "priceLimitRate": "0.08",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.0000001",
+   "callauctionPriceCeiling": "0.04",
+   "callauctionFirstStageStartTime": 1755774000000,
+   "callauctionSecondStageStartTime": 1755777000000,
+   "callauctionThirdStageStartTime": 1755777300000,
+   "tradingStartTime": 1755777600000
+  },
+  "MUBARAK-USDT": {
+   "symbol": "MUBARAK-USDT",
+   "name": "MUBARAK-USDT",
+   "baseCurrency": "MUBARAK",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "1",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "0.1",
+   "quoteIncrement": "0.00001",
+   "priceIncrement": "0.00001",
+   "priceLimitRate": "0.08",
+   "minFunds": "0.1",
+   "isMarginEnabled": false,
+   "enableTrading": true,
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": "0.00001",
+   "callauctionPriceCeiling": "1.27",
+   "callauctionFirstStageStartTime": 1742205600000,
+   "callauctionSecondStageStartTime": 1742208600000,
+   "callauctionThirdStageStartTime": 1742208900000,
+   "tradingStartTime": 1742209200000
+  },
+  "BNB-USDT": {
+   "symbol": "BNB-USDT",
+   "name": "BNB-USDT",
+   "baseCurrency": "BNB",
+   "quoteCurrency": "USDT",
+   "feeCurrency": "USDT",
+   "market": "USDS",
+   "baseMinSize": "0.001",
+   "quoteMinSize": "0.1",
+   "baseMaxSize": "10000000000",
+   "quoteMaxSize": "99999999",
+   "baseIncrement": "0.0001",
+   "quoteIncrement": "0.001",
+   "priceIncrement": "0.001",
+   "priceLimitRate": "0.03",
+   "minFunds": "0.1",
+   "isMarginEnabled": true,
+   "enableTrading": true,
+   "st": false,
+   "callauctionIsEnabled": false,
+   "callauctionPriceFloor": null,
+   "callauctionPriceCeiling": null,
+   "callauctionFirstStageStartTime": null,
+   "callauctionSecondStageStartTime": null,
+   "callauctionThirdStageStartTime": null,
+   "tradingStartTime": null
+  }
+ },
+ "v1_vs_v2_symbol_diffs": {
+  "POP-USDT": {
+   "takerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "makerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "feeCategory": [
+    null,
+    3
+   ]
+  },
+  "HANA-USDT": {
+   "takerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "makerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "feeCategory": [
+    null,
+    3
+   ]
+  },
+  "UB-USDT": {
+   "takerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "makerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "feeCategory": [
+    null,
+    2
+   ]
+  },
+  "AKE-USDT": {
+   "takerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "makerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "feeCategory": [
+    null,
+    3
+   ]
+  },
+  "MUBARAK-USDT": {
+   "takerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "makerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "feeCategory": [
+    null,
+    1
+   ]
+  },
+  "BNB-USDT": {
+   "takerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "makerFeeCoefficient": [
+    null,
+    "1.00"
+   ],
+   "feeCategory": [
+    null,
+    1
+   ]
+  }
+ },
+ "symbol_vs_ticker_coefficient_disagreements": [
+  [
+   "AVA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FET-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "FET-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "XMR-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "XMR-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "MTV-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TEL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "XMR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ATOM-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ATOM-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "ATOM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "WAN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "VSYS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CHR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "COTI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BNB-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "BNB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALGO-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALGO-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALGO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XTZ-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "XTZ-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZEC-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZEC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ADA-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ADA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ARPA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CHZ-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "CHZ-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WIN-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "WIN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BTT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ONE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LUNA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WIN-TRX",
+   "1.00",
+   "1"
+  ],
+  [
+   "DAG-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KPOL-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KSM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DASH-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SENSO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XDB-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "DGB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "STX-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "STX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "COMP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CRO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "EWT-BTC",
+   "1.00",
+   "3"
+  ],
+  [
+   "WAVES-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MLK-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "JST-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SUKU-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DIA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LINK-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "LINK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOT-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "EWT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CKB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "UMA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALEPH-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "VELO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SUN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "YFI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "UNI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "UOS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NIM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FIL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AAVE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AAVE-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KCS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "KCS-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "TEL-BTC",
+   "1.00",
+   "2"
+  ],
+  [
+   "XYO-ETH",
+   "1.00",
+   "2"
+  ],
+  [
+   "VET-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KCS-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "WAN-BTC",
+   "1.00",
+   "3"
+  ],
+  [
+   "KNC-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "LTC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BSV-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "QTUM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XLM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRX-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KNC-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XRP-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "XYO-BTC",
+   "1.00",
+   "2"
+  ],
+  [
+   "XLM-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETH-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRX-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "XLM-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETC-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "XRP-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "SNX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LTC-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "XRP-KCS",
+   "1.00",
+   "1"
+  ],
+  [
+   "TEL-ETH",
+   "1.00",
+   "2"
+  ],
+  [
+   "USDT-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETH-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "AVA-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "BTC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XRP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "VET-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETH-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ONT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DASH-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "AVA-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "LTC-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "XRP-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "VET-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SNX-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "NEO-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "NEO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETC-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "BTC-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "DASH-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZIL-ETH",
+   "1.00",
+   "1"
+  ],
+  [
+   "BCH-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "VSYS-BTC",
+   "1.00",
+   "3"
+  ],
+  [
+   "BCH-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SHR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ROSE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "USDC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GRT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "1INCH-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "API3-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HTR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "WBTC-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "LTC-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "BCH-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "CRV-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SUSHI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BSV-USDC",
+   "1.00",
+   "2"
+  ],
+  [
+   "ZEN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ADA-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "LRC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LINK-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KLV-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KLV-BTC",
+   "1.00",
+   "3"
+  ],
+  [
+   "THETA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "QNT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BAT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOGE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOGE-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "DAO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DOGE-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "CAKE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ORAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MASK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PHA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BNB-KCS",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOGE-KCS",
+   "1.00",
+   "1"
+  ],
+  [
+   "GAS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AVAX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AVAX-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KRL-BTC",
+   "1.00",
+   "2"
+  ],
+  [
+   "KRL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ENJ-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MANA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "IOST-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ORBS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ANKR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SAND-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "VAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FLUX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZIL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DODO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MAN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BOSON-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PUNDIX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FORTH-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GHX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TOWER-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XDC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "XDC-ETH",
+   "1.00",
+   "2"
+  ],
+  [
+   "SHIB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ICP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ICP-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "CELO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ELA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "OGN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "OGN-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "TLOS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PYR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PROM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ELON-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "POLS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GMEE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XAVA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NFT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NFT-TRX",
+   "1.00",
+   "2"
+  ],
+  [
+   "AIOZ-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LPT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SOUL-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NEAR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NEAR-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "CFG-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AXS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ROUTE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ERG-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ERG-BTC",
+   "1.00",
+   "3"
+  ],
+  [
+   "SOL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SLP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XCH-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MTL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "IOTX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GALA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "REQ-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "QI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XPR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MOVR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WOO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WILD-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BAL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "STORJ-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "YGG-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SKL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NMR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DYDX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XYO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GTC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RLC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RLC-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "XPRT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "EGLD-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "EGLD-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "HBAR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HBAR-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "FLOW-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DMTR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CTSI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALICE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ILV-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BAND-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FTT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "P2P-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TLM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DEXE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RUNE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RUNE-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "C98-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PUSH-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AGLD-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NAKA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "INJ-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "INJ-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "AR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "JASMY-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SUPER-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CPOOL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SHIB-DOGE",
+   "1.00",
+   "1"
+  ],
+  [
+   "CERE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PAXG-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PAXG-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ENS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ATA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TWT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TWT-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ADX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GLM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NUM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TRADE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KAVA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SFP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RSR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RSR-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "IMX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GODS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "POND-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "VR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CREDI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TRVL-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XEC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HEART-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PEOPLE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CWEB-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "IOTA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "IOTA-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "HNT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "REVU-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GLMR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CTC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ASTR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CVX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AMP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XNO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TFUEL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "METIS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "APE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GMT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BICO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "STG-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BNC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CFX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XCN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ALPINE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "T-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NYM-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SPA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SWFTC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CELR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AURORA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "KNC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "OVR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BRISE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AKT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BOBA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MBL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DUSK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "USDD-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "USDD-USDC",
+   "1.00",
+   "3"
+  ],
+  [
+   "APE-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "AVAX-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "SHIB-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRX-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "NEAR-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZIL-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "SOL-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ACH-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SCRT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CCD-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LUNC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LUNC-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "USTC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "USTC-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "GMT-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOT-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "RUNE-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ATOM-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "BNB-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "JASMY-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KCS-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALGO-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "LUNA-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "OP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "OP-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ICX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WELL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "FORT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "USDP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "USDD-TRX",
+   "1.00",
+   "3"
+  ],
+  [
+   "BTC-EUR",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETH-EUR",
+   "1.00",
+   "1"
+  ],
+  [
+   "USDT-EUR",
+   "1.00",
+   "1"
+  ],
+  [
+   "CSPR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "WEMIX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LDO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LDO-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "FIDA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETC-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "RVN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PIX-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ETHW-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GMX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "POKT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "APT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "EUL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GRAM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HFT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AZERO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NAVI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BDX-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BDX-BTC",
+   "1.00",
+   "3"
+  ],
+  [
+   "FLR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "FLR-USDC",
+   "1.00",
+   "2"
+  ],
+  [
+   "OSMO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MAGIC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RPL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HIGH-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TRAC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BLUR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AXL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FLOKI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SSV-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FLOKI-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ACS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "FET-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SYN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BLZ-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MINA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XRD-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LQTY-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ID-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ARB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HMND-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SD-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CGPT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "STRAX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AGI-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "OTK-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BABYDOGE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PZP-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LOCUS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZPAY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SUI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "KAS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PEPE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CETUS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TURBOS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LMWR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LADYS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "OBI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "EDU-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ORDI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MAV-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PENDLE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LYX-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "WLD-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SEI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PYUSD-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BIGTIME-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ARKM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TIA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CYBER-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MEME-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TOKEN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "POL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SATS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PYTH-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RATS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "WBTC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DCR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZRX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FLIP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "UQC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LSK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DENT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "QKC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BONK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MNT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "AUCTION-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "JTO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "COQ-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "POLYX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TAO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MYRO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "RAY-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALEX-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XAI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NFP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ORCA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ACE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NEON-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MANTA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ONDO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WIF-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SAROS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GTAI-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ALT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZETA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DEFI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "JUP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MAVIA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DYM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NAVX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PIXEL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "STRK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BCUT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PORTAL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "QORPO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KAS-BTC",
+   "1.00",
+   "2"
+  ],
+  [
+   "TUSD-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SCA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NIBI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AEVO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HTX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BOME-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETHFI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MPC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZKJ-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GMRX-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "VENOM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ENA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "USDE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "W-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MEW-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ZEUS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "AERO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRUF-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TNSR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ESE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SQR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PRCL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MAPO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MERL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DEGEN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "VINU-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LL-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SAFE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "RIO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "REZ-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "KMNO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZBCN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "WSDM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DRIFT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NOT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SQD-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TAIKO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BRETT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "IO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "UNA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ATH-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "COOKIE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ARTFI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "OORT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZRO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LISTA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BLAST-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NATIX-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MOG-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "XR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MOCA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ANYONE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BANANA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AVAIL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "L3-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CXT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "G-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RENDER-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CAT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "POPCAT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DOGS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ORDER-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SUNDOG-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ROOBEE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CATI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TURBO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NEIROCTO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SKY-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HMSTR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MOODENG-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "EIGEN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CHO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PONKE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CARV-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HIPPO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PUFFER-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DEEP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "RMV-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "DBR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SCR-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "USDC-EUR",
+   "1.00",
+   "1"
+  ],
+  [
+   "GOAT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GRASS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "KAIA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ACT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "COW-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SWELL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CVC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PEAQ-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PNUT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HSK-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NPC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BAN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MORPHO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RWA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "WOD-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "READY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FLUX-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "SYRUP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SUPRA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LUMIA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MAJOR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CHILLGUY-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "VIRTUAL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TOSHI-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "VERONA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SPX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "AVAAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GIGA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "F-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HYPE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MOVE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZEREBRO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "U2U-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ME-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BLUE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CHEQ-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "HOLD-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LINGO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KOMA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "USUAL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ISLAND-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "STREAM-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PENGU-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FUEL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ITHACA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FARTCOIN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "EYWA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GRIFFAIN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AIXBT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FB-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MILADYCULT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "REKT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BIO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LAVA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ARC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SWARMS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "VANA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XTER-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CLOUD-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PAAL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LOFI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GPS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SOLV-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "OBT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TRUMP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CHIRP-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MELANIA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PLUME-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALU-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ANIME-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SLC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "VTHO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "S-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "S-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "VINE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "D-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "VVV-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "JELLYJELLY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BERA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CHEEMS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DATA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LAYER-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DIN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "RIZ-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "RONIN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SUI-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "PEPE-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "VR-USDC",
+   "1.00",
+   "3"
+  ],
+  [
+   "KAITO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "B3-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SHELL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ROAM-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HEI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "REACT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "REDSTONE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRUMP-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "JUP-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ONDO-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "MUBARAK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TAO-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "XMR-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "HBAR-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "WIF-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "BMT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TUT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "EPIC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SIREN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NIL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PARTI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XLM-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "GRAM-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "ENA-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "WAL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "INJ-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "HYPE-USDC",
+   "1.00",
+   "2"
+  ],
+  [
+   "FARTCOIN-USDC",
+   "1.00",
+   "2"
+  ],
+  [
+   "GUN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "STO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TAI-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "KERNEL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BABY-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PROMPT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "WCT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "HYPER-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOLO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ZORA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "INIT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CLANKER-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TROLL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HAEDAL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SIGN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "B2-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ADX-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "TEL-USDC",
+   "1.00",
+   "2"
+  ],
+  [
+   "SXT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SHM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "DOOD-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "USELESS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NXPC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PRAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AWE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AGT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "USD1-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SOON-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HUMA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SOPH-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "B-USD1",
+   "1.00",
+   "3"
+  ],
+  [
+   "A-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "A-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "A-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "SOL-KCS",
+   "1.00",
+   "1"
+  ],
+  [
+   "LAT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PRO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MOODENG-USDC",
+   "1.00",
+   "2"
+  ],
+  [
+   "FET-USDC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KAS-USDC",
+   "1.00",
+   "2"
+  ],
+  [
+   "FLOCK-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HOME-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RESOLV-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GOMINING-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SPK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MAT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "H-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MGO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "DMC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NEWT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SAHARA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XAUT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LOT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CESS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NODE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ECHO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ICNT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CROSS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AIN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BULLA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MORI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "VELVET-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "C-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PUMP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "VSN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ES-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "RION-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ERA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MSTRX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TSLAX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CRCLX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MANYU-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ASP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "XNY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XU3O8-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ELP-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "A47-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TREE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "IKA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GAIA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AIO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SUP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TOWNS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PROVE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "IN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DSYNC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SNEK-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PROPS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PUBLIC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "EGL1-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ALKIMI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SAPIEN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AKE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ARIA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BAS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XPIN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BERT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BTR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CAMP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BTC-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "ETH-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "XLAB-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "WLFI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WLFI-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "Q-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SOMI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PTB-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "UNION-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "RARI-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "EGL1-USD1",
+   "1.00",
+   "3"
+  ],
+  [
+   "ART-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "OPEN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AVNT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LINEA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XRP-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "SOL-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "ADA-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRUMP-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "DOGE-USD1",
+   "1.00",
+   "1"
+  ],
+  [
+   "POP-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "HOLO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "UB-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ZKC-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "COLS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XL1-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BARD-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NUMI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "0G-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XAN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ASTER-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PIN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "XPL-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "STBL-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "HANA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MIRA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LIGHT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "VFY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FF-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "EDEN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRUTH-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "2Z-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MF-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LYN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KGEN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KLINK-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PIPE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GIGGLE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "CLO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LAB-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ANOME-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ENSO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "NOM-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WBAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "RECALL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "YB-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XMN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZBT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RVV-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BLUAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TURTLE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MET-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "LMTS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "COMMON-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "IAG-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PIGGY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "EAT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BOS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BEAT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KITE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PLAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MMT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TRUST-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "UAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FOLKS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ELIZAOS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "APR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "JCT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ALLO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "SUT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BOB-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PLAY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MON-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "IRYS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "USDG-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BTC-USDG",
+   "1.00",
+   "1"
+  ],
+  [
+   "STABLE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "NIGHT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "WET-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ADI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KYO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "US-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CYS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "UDS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "THQ-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "IR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "VOOI-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ZKP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MIN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZIG-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LIT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ESIM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BREV-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "RAIN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZTC-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "DN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BNRENSHENG-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "FUN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "FOGO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ULTIMA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ELSA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ACU-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "SKR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GWEI-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "FIGHT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SENT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "IMU-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SPACE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SPACE-USD1",
+   "1.00",
+   "2"
+  ],
+  [
+   "PYBOBO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BIRB-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ZAMA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "PVT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "INX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TRIA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "WARD-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "RNBW-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "9BIT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "FRAX-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "UP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ESP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "AZTEC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BNKR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ROBO-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "IDOS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NOON-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GF-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NEXI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MANTRA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "MANTRA-BTC",
+   "1.00",
+   "1"
+  ],
+  [
+   "KAT-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "XAUM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ION-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PRL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "WL-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BASED-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "EDGE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MEZO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "USDS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "OFC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "RAVE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CHIP-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "STAY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BLEND-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PROS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ACN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ASSET-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MEGA-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "GENIUS-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "BILL-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TAC-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "METADAO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KAIO-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SHARE-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NXT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "BABYSHARK-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ATWO-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ZEST-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AKITA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NEX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HPP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "PIEVERSE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ESPORTS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CTR-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DEUS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "STAR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "QAIT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TEA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "YOM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KONET-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "U-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "O-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ILY-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "RE-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ARX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "UMXM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NES-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "CAP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GROVE-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ANTFUN-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CARDS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ANSEM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CASHCAT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BANK-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "TAG-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AEON-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "GRVT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "2U2-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "PIPEDOG-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "DOS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "AIR-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "KII-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SWARM-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "NIULAI-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "ALIGN-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DGAI-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TMX-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "DEBIT-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "ETH-USDG",
+   "1.00",
+   "1"
+  ],
+  [
+   "PONS-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "DIAM-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "LONGXIA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "BLESS-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "CP-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "MARSCOIN-USDT",
+   "1.00",
+   "1"
+  ],
+  [
+   "4STOCK-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "LAPTOP-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MCAT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "GNOT-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "TA-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "TINA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "MHA-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "ON-USDT",
+   "1.00",
+   "3"
+  ],
+  [
+   "AAPLX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "SPCXX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "HOODX-USDT",
+   "1.00",
+   "2"
+  ],
+  [
+   "XDP-USDT",
+   "1.00",
+   "2"
+  ]
+ ],
+ "currencies": {
+  "POP": {
+   "currency": "POP",
+   "name": "POP",
+   "fullName": "Zypher Token",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": false,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "1400",
+     "withdrawMinSize": "1400",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "700",
+     "withdrawMinFee": "700",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0xa3cfb853339b77f385b994799b015cb04b208fe6",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "HANA": {
+   "currency": "HANA",
+   "name": "HANA",
+   "fullName": "Hana Network",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": false,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "66",
+     "withdrawMinSize": "66",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "33",
+     "withdrawMinFee": "33",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0x6261963ebe9ff014aad10ecc3b0238d4d04e8353",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "UB": {
+   "currency": "UB",
+   "name": "UB",
+   "fullName": "Unibase",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": false,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "18",
+     "withdrawMinSize": "18",
+     "depositMinSize": "0",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "9",
+     "withdrawMinFee": "9",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0x40b8129b786d766267a7a118cf8c07e31cdb6fde",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "ERC20",
+     "chainId": "eth",
+     "withdrawalMinSize": "18",
+     "withdrawMinSize": "18",
+     "depositMinSize": "0",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "9",
+     "withdrawMinFee": "9",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 64,
+     "preConfirms": 12,
+     "contractAddress": "0x6944e1df6bf5972305f9ab25df47ef10de01bcc8",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "AKE": {
+   "currency": "AKE",
+   "name": "AKE",
+   "fullName": "AKEDO",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": false,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "80",
+     "withdrawMinSize": "80",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "40",
+     "withdrawMinFee": "40",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0x2c3a8ee94ddd97244a93bc48298f97d2c412f7db",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "MUBARAK": {
+   "currency": "MUBARAK",
+   "name": "MUBARAK",
+   "fullName": "Mubarak",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": true,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "80",
+     "withdrawMinSize": "80",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "40",
+     "withdrawMinFee": "40",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0x5c85d6c6825ab4032337f11ee92a72df936b46f6",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "BNB": {
+   "currency": "BNB",
+   "name": "BNB",
+   "fullName": "Binance Chain Native Token",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": true,
+   "isDebitEnabled": true,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "0.001906",
+     "withdrawMinSize": "0.001906",
+     "depositMinSize": "0.00002",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.000953",
+     "withdrawMinFee": "0.000953",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "BEP2",
+     "chainId": "bnb",
+     "withdrawalMinSize": "0.01",
+     "withdrawMinSize": "0.01",
+     "depositMinSize": "0.00500000",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.005",
+     "withdrawMinFee": "0.005",
+     "isWithdrawEnabled": false,
+     "isDepositEnabled": false,
+     "confirms": 2,
+     "preConfirms": 2,
+     "contractAddress": "BNB",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": true,
+     "addressRegex": "^(bnb1)[0-9a-z]{38}$",
+     "memoRegex": "^(\\S{0,28})$"
+    }
+   ]
+  },
+  "USDT": {
+   "currency": "USDT",
+   "name": "USDT",
+   "fullName": "Tether",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": true,
+   "isDebitEnabled": true,
+   "chains": [
+    {
+     "chainName": "APT",
+     "chainId": "aptos",
+     "withdrawalMinSize": "1",
+     "withdrawMinSize": "1",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.5",
+     "withdrawMinFee": "0.5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 1,
+     "preConfirms": 1,
+     "contractAddress": "0x357b0b74bc833e95a115ad22604854d6b0fca151cecd94111770e5d6ffc9dc2b",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9a-f]{64}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "Asset Hub(Polkadot)",
+     "chainId": "statemint",
+     "withdrawalMinSize": "10",
+     "withdrawMinSize": "10",
+     "depositMinSize": "0.7",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 30,
+     "preConfirms": 30,
+     "contractAddress": "1984",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(1)[0-9a-z-A-Z]{44,50}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "OPTIMISM",
+     "chainId": "optimism",
+     "withdrawalMinSize": "3",
+     "withdrawMinSize": "3",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": false,
+     "confirms": 500,
+     "preConfirms": 100,
+     "contractAddress": "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "TON",
+     "chainId": "ton2",
+     "withdrawalMinSize": "1",
+     "withdrawMinSize": "1",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.5",
+     "withdrawMinFee": "0.5",
+     "isWithdrawEnabled": false,
+     "isDepositEnabled": true,
+     "confirms": 1,
+     "preConfirms": 1,
+     "contractAddress": "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^[UE]Q[0-9a-zA-Z\\_\\-\\+\\/]{46,50}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "KCC",
+     "chainId": "kcc",
+     "withdrawalMinSize": "1",
+     "withdrawMinSize": "1",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.5",
+     "withdrawMinFee": "0.5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 20,
+     "preConfirms": 20,
+     "contractAddress": "0x0039f574ee5cc39bdd162e9a88e3eb1f111baf48",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "SOL",
+     "chainId": "sol",
+     "withdrawalMinSize": "3",
+     "withdrawMinSize": "3",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1.5",
+     "withdrawMinFee": "1.5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 200,
+     "preConfirms": 200,
+     "contractAddress": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "TON",
+     "chainId": "ton",
+     "withdrawalMinSize": "1",
+     "withdrawMinSize": "1",
+     "depositMinSize": "0.1",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.5",
+     "withdrawMinFee": "0.5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 1,
+     "preConfirms": 1,
+     "contractAddress": "EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": true,
+     "addressRegex": "^[UE]Q[0-9a-zA-Z\\_\\-\\+\\/]{46,50}$",
+     "memoRegex": "^[a-zA-Z0-9]{0,32}$"
+    },
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "10",
+     "withdrawMinSize": "10",
+     "depositMinSize": "0.1",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0x55d398326f99059ff775485246999027b3197955",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "CFX",
+     "chainId": "cfx",
+     "withdrawalMinSize": "2",
+     "withdrawMinSize": "2",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 500,
+     "preConfirms": 500,
+     "contractAddress": "0xaf37e8b6c9ed7f6318979f56fc287d76c30847ff",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "Stable",
+     "chainId": "stable",
+     "withdrawalMinSize": "2",
+     "withdrawMinSize": "2",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 30,
+     "preConfirms": 30,
+     "contractAddress": "0x779ded0c9e1022225f8e0630b35a9b54be713736",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "KAVA EVM Co-Chain",
+     "chainId": "kavaevm",
+     "withdrawalMinSize": "3",
+     "withdrawMinSize": "3",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 20,
+     "preConfirms": 20,
+     "contractAddress": "0x919c1c267bc06a7039e03fcc2ef738525769109c",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "Polygon POS",
+     "chainId": "matic",
+     "withdrawalMinSize": "1.6",
+     "withdrawMinSize": "1.6",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.8",
+     "withdrawMinFee": "0.8",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 300,
+     "preConfirms": 200,
+     "contractAddress": "0xc2132d05d31c914a87c6611c10748aeb04b58e8f",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "ERC20",
+     "chainId": "eth",
+     "withdrawalMinSize": "1",
+     "withdrawMinSize": "1",
+     "depositMinSize": "1",
+     "withdrawFeeRate": "0.002",
+     "withdrawMaxFee": "36",
+     "withdrawalMinFee": "5.5",
+     "withdrawMinFee": "5.5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 64,
+     "preConfirms": 12,
+     "contractAddress": "0xdac17f958d2ee523a2206206994597c13d831ec7",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "AVAX C-Chain",
+     "chainId": "avaxc",
+     "withdrawalMinSize": "2",
+     "withdrawMinSize": "2",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 32,
+     "preConfirms": 32,
+     "contractAddress": "0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "NEAR",
+     "chainId": "near",
+     "withdrawalMinSize": "3",
+     "withdrawMinSize": "3",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.5",
+     "withdrawMinFee": "0.5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 5,
+     "preConfirms": 5,
+     "contractAddress": "usdt.tether-token.near",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^([0-9a-f]{64}|(?=.{2,64}$)(?=.*\\.)(?=.*[g-z])(([a-z\\d]+[-_])*[a-z\\d]+\\.)*([a-z\\d]+[-_])*[a-z\\d]+)$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "TRC20",
+     "chainId": "trx",
+     "withdrawalMinSize": "4",
+     "withdrawMinSize": "4",
+     "depositMinSize": "1",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1.99",
+     "withdrawMinFee": "1.99",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 3,
+     "preConfirms": 3,
+     "contractAddress": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^T[1-9A-HJ-NP-Za-km-z]{33}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "PLASMA",
+     "chainId": "plasma",
+     "withdrawalMinSize": "5",
+     "withdrawMinSize": "5",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.4",
+     "withdrawMinFee": "0.4",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 20,
+     "preConfirms": 20,
+     "contractAddress": "0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "XTZ",
+     "chainId": "xtz",
+     "withdrawalMinSize": "2",
+     "withdrawMinSize": "2",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 10,
+     "contractAddress": "KT1XnTn74bUtxHfDtBmm2bGZAQfhPbvKWR8o",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(tz[1,2,3])[a-zA-Z0-9]{33}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "ARBITRUM",
+     "chainId": "arbitrum",
+     "withdrawalMinSize": "5",
+     "withdrawMinSize": "5",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "1",
+     "withdrawMinFee": "1",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 1900,
+     "preConfirms": 120,
+     "contractAddress": "0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "KCS": {
+   "currency": "KCS",
+   "name": "KCS",
+   "fullName": "KuCoin Token",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": true,
+   "isDebitEnabled": false,
+   "chains": [
+    {
+     "chainName": "ERC20",
+     "chainId": "eth",
+     "withdrawalMinSize": "1",
+     "withdrawMinSize": "1",
+     "depositMinSize": "0.05",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.5",
+     "withdrawMinFee": "0.5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 64,
+     "preConfirms": 12,
+     "contractAddress": "0xf34960d9d60be18cc1d5afc1a6f012a723a28811",
+     "withdrawPrecision": 6,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "KCC",
+     "chainId": "kcc",
+     "withdrawalMinSize": "0.12",
+     "withdrawMinSize": "0.12",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "0.06",
+     "withdrawMinFee": "0.06",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 20,
+     "preConfirms": 20,
+     "contractAddress": "",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "COQ": {
+   "currency": "COQ",
+   "name": "COQ",
+   "fullName": "Coq Inu",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": true,
+   "chains": [
+    {
+     "chainName": "AVAX C-Chain",
+     "chainId": "avaxc",
+     "withdrawalMinSize": "10000000",
+     "withdrawMinSize": "10000000",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "5000000",
+     "withdrawMinFee": "5000000",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 32,
+     "preConfirms": 32,
+     "contractAddress": "0x420fca0121dc28039145009570975747295f2329",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "AIOZ": {
+   "currency": "AIOZ",
+   "name": "AIOZ",
+   "fullName": "AIOZ Network",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": true,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "10",
+     "withdrawMinSize": "10",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "5",
+     "withdrawMinFee": "5",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0x33d08d8c7a168333a85285a68c0042b39fc3741d",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    },
+    {
+     "chainName": "ERC20",
+     "chainId": "eth",
+     "withdrawalMinSize": "26",
+     "withdrawMinSize": "26",
+     "depositMinSize": "1.5",
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "13",
+     "withdrawMinFee": "13",
+     "isWithdrawEnabled": false,
+     "isDepositEnabled": true,
+     "confirms": 64,
+     "preConfirms": 12,
+     "contractAddress": "0x626e8036deb333b408be468f951bdb42433cbf18",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  }
+ },
+ "currencies_with_withdrawFeeRate": [
+  [
+   "POSI",
+   "bsc",
+   "0.01"
+  ],
+  [
+   "LUNC",
+   "lunc",
+   "0.03"
+  ],
+  [
+   "USTC",
+   "lunc",
+   "0.03"
+  ],
+  [
+   "CULT",
+   "eth",
+   "0.004"
+  ],
+  [
+   "PANDORA",
+   "eth",
+   "0.001"
+  ],
+  [
+   "TRX",
+   "trx",
+   "0.0025"
+  ],
+  [
+   "USDC",
+   "eth",
+   "0.002"
+  ],
+  [
+   "USDT",
+   "eth",
+   "0.002"
+  ]
+ ],
+ "all_chain_ids": [
+  "0g",
+  "abbc",
+  "abcore",
+  "aca",
+  "actevm",
+  "ada",
+  "adi",
+  "aion",
+  "akt",
+  "algo",
+  "allora",
+  "amb",
+  "analog",
+  "aoa",
+  "apl",
+  "aptos",
+  "ar",
+  "arbitrum",
+  "arc",
+  "arrr",
+  "astr",
+  "atom",
+  "aurora",
+  "autonomys",
+  "avail",
+  "avax",
+  "avaxc",
+  "axe",
+  "azero",
+  "babylon",
+  "band",
+  "base",
+  "bb",
+  "bcd",
+  "bchabc",
+  "bchn",
+  "bchsv",
+  "bdx",
+  "bech32",
+  "bera",
+  "bft",
+  "bhc",
+  "bitlayer",
+  "blast",
+  "bnb",
+  "bnc",
+  "bncdot",
+  "bob",
+  "boba",
+  "bos",
+  "brise",
+  "bsc",
+  "btc",
+  "btcln",
+  "btcp",
+  "btf",
+  "btg",
+  "btm",
+  "bu",
+  "canton",
+  "ccd",
+  "celo",
+  "cfx",
+  "cfxcore",
+  "cheqd",
+  "chr",
+  "citrea",
+  "ckb2",
+  "cmp",
+  "cos",
+  "cotievm",
+  "cpc",
+  "cs",
+  "cspr",
+  "dag",
+  "dash",
+  "dcr",
+  "derohe",
+  "dfi",
+  "dgb",
+  "divi",
+  "dock",
+  "doge",
+  "dogechain",
+  "dvpn",
+  "dydx",
+  "dym",
+  "eclipse",
+  "edg",
+  "efi",
+  "egld",
+  "ela",
+  "emyc",
+  "enj",
+  "enq",
+  "eos",
+  "eosc",
+  "ergo",
+  "esc",
+  "etc",
+  "eth",
+  "etherlink",
+  "ethw",
+  "etnevm",
+  "ever",
+  "fb",
+  "fil",
+  "flare",
+  "flow",
+  "fluent",
+  "flux",
+  "fogo",
+  "fra",
+  "fraxtal",
+  "fsn",
+  "ftm",
+  "gensyn",
+  "glq",
+  "gnot",
+  "go",
+  "god",
+  "gravity",
+  "grin",
+  "gunz",
+  "haqq",
+  "hbar",
+  "hc",
+  "heco",
+  "hmnd",
+  "hpb",
+  "hpp",
+  "hsk",
+  "htr",
+  "humanity",
+  "hydra",
+  "hydragon",
+  "hype",
+  "hyperevm",
+  "icp",
+  "icx",
+  "immutable",
+  "init",
+  "inj",
+  "iost",
+  "iotamainnet",
+  "iotex",
+  "ironfish",
+  "itc",
+  "jup",
+  "kai",
+  "kar",
+  "kas",
+  "katana",
+  "kava",
+  "kavaevm",
+  "kcc",
+  "kda",
+  "klay",
+  "klv",
+  "kma",
+  "kmd",
+  "konet",
+  "kts",
+  "linea",
+  "lit",
+  "loki",
+  "ltc",
+  "lto",
+  "luk",
+  "lukso",
+  "lumia",
+  "luna",
+  "lunc",
+  "man",
+  "mango",
+  "manta",
+  "mantra",
+  "mapo",
+  "mat",
+  "matic",
+  "megaeth",
+  "merlin",
+  "meta",
+  "meter",
+  "metis",
+  "mezo",
+  "mhc",
+  "milkyway",
+  "mina",
+  "mnt",
+  "monad",
+  "mova",
+  "move",
+  "movr",
+  "mtl",
+  "mxc",
+  "mxw",
+  "namada",
+  "nano",
+  "ndau",
+  "near",
+  "nebl",
+  "neer",
+  "nem",
+  "neo",
+  "neon3",
+  "ngm",
+  "nibiru",
+  "nil",
+  "nimpos",
+  "nix",
+  "noble",
+  "nom",
+  "nrg",
+  "ntrn",
+  "nuls",
+  "num",
+  "oas",
+  "oasis",
+  "oasissapphire",
+  "olt",
+  "omn",
+  "one",
+  "onion",
+  "ont",
+  "oort",
+  "optimism",
+  "orai",
+  "osmo",
+  "pal",
+  "partisia",
+  "pcx",
+  "pdex",
+  "peaq",
+  "pha",
+  "phantasma",
+  "pharos",
+  "pivx",
+  "pix",
+  "plasma",
+  "platon",
+  "poktshannon",
+  "polymesh",
+  "psl",
+  "pura",
+  "qtum",
+  "radix",
+  "rbtc",
+  "react",
+  "reef",
+  "rhoc",
+  "robinhood",
+  "ronin",
+  "rune",
+  "rvn",
+  "scroll",
+  "scrt",
+  "sdn",
+  "seievm",
+  "sero",
+  "shardeum",
+  "slf",
+  "smh",
+  "sol",
+  "somnia",
+  "sonic",
+  "sophon",
+  "sphtx",
+  "stable",
+  "starknet",
+  "statemine",
+  "statemint",
+  "steem",
+  "story",
+  "straxevm",
+  "stx",
+  "sui",
+  "supra",
+  "sxp",
+  "sysevm",
+  "taiko",
+  "tao",
+  "tara",
+  "tenet",
+  "terra",
+  "theta",
+  "tia",
+  "tlos",
+  "tlosevm",
+  "tomo",
+  "ton",
+  "ton2",
+  "trtl",
+  "trx",
+  "tt",
+  "u2u",
+  "ultima",
+  "ut",
+  "vana",
+  "venom",
+  "vet",
+  "vlx",
+  "vlxevm",
+  "vsys",
+  "wan",
+  "warden",
+  "waves",
+  "waxp",
+  "wemix",
+  "west",
+  "wld",
+  "wtc",
+  "xas",
+  "xch",
+  "xdbchain",
+  "xdc",
+  "xec",
+  "xhv",
+  "xion",
+  "xlm",
+  "xlr",
+  "xmr",
+  "xns",
+  "xpll",
+  "xpr",
+  "xprt",
+  "xrp",
+  "xtz",
+  "xym",
+  "zec",
+  "zel",
+  "zeta",
+  "zigchain",
+  "zil",
+  "zkl",
+  "zksync2",
+  "zkverify",
+  "zpt",
+  "zrc"
+ ],
+ "books": {
+  "POP-USDT": [
+   {
+    "local_ms": 1790339792143.1885,
+    "rtt_ms": 425.9450435638428,
+    "time": 1790339793336,
+    "time_type": "int",
+    "sequence": "741972621",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "0.001811",
+     "13159"
+    ],
+    "best_ask": [
+     "0.001836",
+     "13432"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339793075.1387,
+    "rtt_ms": 435.0306987762451,
+    "time": 1790339794268,
+    "time_type": "int",
+    "sequence": "741972631",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "0.001811",
+     "13159"
+    ],
+    "best_ask": [
+     "0.001835",
+     "24680"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339794004.1,
+    "rtt_ms": 419.9810028076172,
+    "time": 1790339795191,
+    "time_type": "int",
+    "sequence": "741972641",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "0.001811",
+     "13159"
+    ],
+    "best_ask": [
+     "0.001848",
+     "13432"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339794929.956,
+    "rtt_ms": 420.09592056274414,
+    "time": 1790339796117,
+    "time_type": "int",
+    "sequence": "741972641",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "0.001811",
+     "13159"
+    ],
+    "best_ask": [
+     "0.001848",
+     "13432"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339795861.914,
+    "rtt_ms": 429.3534755706787,
+    "time": 1790339797058,
+    "time_type": "int",
+    "sequence": "741972651",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "0.001811",
+     "13159"
+    ],
+    "best_ask": [
+     "0.001844",
+     "13432"
+    ],
+    "code": "200000"
+   }
+  ],
+  "POP-USDT_l20": {
+   "time": 1790339798002,
+   "sequence": "741972661",
+   "local_ms": 1790339796803.903
+  },
+  "BNB-USDT": [
+   {
+    "local_ms": 1790339797734.0688,
+    "rtt_ms": 415.36974906921387,
+    "time": 1790339798926,
+    "time_type": "int",
+    "sequence": "12369864881",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "778.94",
+     "1.3755"
+    ],
+    "best_ask": [
+     "778.941",
+     "0.3712"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339798665.1672,
+    "rtt_ms": 428.6510944366455,
+    "time": 1790339799705,
+    "time_type": "int",
+    "sequence": "12369865009",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "778.976",
+     "0.4543"
+    ],
+    "best_ask": [
+     "778.99",
+     "0.98"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339799611.4177,
+    "rtt_ms": 443.3567523956299,
+    "time": 1790339800812,
+    "time_type": "int",
+    "sequence": "12369865057",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "778.976",
+     "0.4543"
+    ],
+    "best_ask": [
+     "778.977",
+     "0.3712"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339800557.8909,
+    "rtt_ms": 430.1564693450928,
+    "time": 1790339801749,
+    "time_type": "int",
+    "sequence": "12369865090",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "778.976",
+     "0.4543"
+    ],
+    "best_ask": [
+     "778.977",
+     "0.3712"
+    ],
+    "code": "200000"
+   },
+   {
+    "local_ms": 1790339801489.9788,
+    "rtt_ms": 419.785737991333,
+    "time": 1790339802680,
+    "time_type": "int",
+    "sequence": "12369865227",
+    "sequence_type": "str",
+    "n_bids": 100,
+    "n_asks": 100,
+    "best_bid": [
+     "778.948",
+     "0.4543"
+    ],
+    "best_ask": [
+     "778.969",
+     "0.6084"
+    ],
+    "code": "200000"
+   }
+  ],
+  "BNB-USDT_l20": {
+   "time": 1790339803603,
+   "sequence": "12369865292",
+   "local_ms": 1790339802416.284
+  }
+ },
+ "stats_POP": {
+  "time": 1790339803898,
+  "symbol": "POP-USDT",
+  "buy": "0.001814",
+  "sell": "0.00184",
+  "changeRate": "0",
+  "changePrice": "0",
+  "high": "0.001936",
+  "low": "0.001681",
+  "vol": "26680334",
+  "volValue": "49214.842508",
+  "last": "0.001848",
+  "averagePrice": "0.00188699",
+  "takerFeeRate": "0.001",
+  "makerFeeRate": "0.001",
+  "takerCoefficient": "3",
+  "makerCoefficient": "3"
+ }
+}

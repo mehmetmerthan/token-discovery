@@ -1,0 +1,1 @@
+{"currency":"BAL","name":"Balancer","delisted":true,"withdraw_disabled":false,"withdraw_delayed":false,"deposit_disabled":true,"trade_disabled":true,"fixed_rate":"","chain":"ETH","chains":[{"name":"ETH","addr":"0xba100000625a3754423978a60c9317c58a424e3D","withdraw_disabled":false,"withdraw_delayed":false,"deposit_disabled":true}],"category":[]}

@@ -6,3 +6,24 @@ __pycache__/
 .coverage
 runs/
 .claude/worktrees/
+
+audit2/*.jsonl
+audit2/*.log
+audit2/**/*.jsonl
+audit2/engine_run/
+audit2/recordings/
+# independent audit 2026-09-25: keep code and small results, not raw data or caches
+audit2/recordings/
+audit2/engine_run/
+audit2/venues_fresh.jsonl
+audit2/**/cache/
+audit2/**/*.pkl
+audit2/review/scanner/rows.jsonl
+audit2/review/scanner/universes.jsonl
+audit2/review/scanner/analyse_full.json
+audit2/review/inventory-transfers/kucoin_currencies_snapshot.json
+audit2/study_popbook/*.jsonl
+audit2/study_popbook/*.rawlogs
+audit2/study_onchain/*.jsonl
+audit2/study_onchain/_partial.*
+audit2/**/__pycache__/

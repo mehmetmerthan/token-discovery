@@ -1,0 +1,2 @@
+POP       rows   40501  bid  18534  ask    79  breakeven mismatches 0 (worst 0.0004 bps)  spread 0  side 0  edge 0  fill 0  consumed 15537  consumed-exhausts-10 22
+          crossing beyond the 10 stored levels: 0 rows, mean +$0.00, max +$0.00; rows where the $300-capped fill needed more than 10 levels: 0

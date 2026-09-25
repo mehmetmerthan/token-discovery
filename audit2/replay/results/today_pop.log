@@ -1,0 +1,31 @@
+29 cells in 5s -> audit2/replay/results/today_pop.json
+POP      engine lat=2.0 b=0 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=1247 wins=1244 dec=  243.05 del=  243.25 kept=1.001 still6=0.774 buy/sell=1244/3 PASS
+POP      engine lat=2.0 b=0 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 183 wins= 181 dec=   40.62 del=   41.10 kept=1.012 still6=0.252 buy/sell=181/2 FAIL
+POP      engine lat=2.0 b=0 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=  86 wins=  84 dec=   17.43 del=   16.13 kept=0.925 still6=0.274 buy/sell=84/2 FAIL
+POP      engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  71 wins=  70 dec=   13.09 del=   12.57 kept=0.961 still6=0.365 buy/sell=67/4 PASS
+POP      engine lat=2.0 b=0 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  60 wins=  59 dec=   11.40 del=   10.09 kept=0.886 still6=0.366 buy/sell=56/4 PASS
+POP      engine lat=2.0 b=0 mem=S    imp=300.0  gas=0.0057 strict=0 ph=0 stale=1 | n=  80 wins=  79 dec=   15.91 del=   14.49 kept=0.911 still6=0.284 buy/sell=78/2 FAIL
+POP      engine lat=2.0 b=0 mem=S    imp=inf    gas=0.0057 strict=0 ph=0 stale=1 | n=  74 wins=  73 dec=   10.73 del=   10.51 kept=0.98 still6=0.398 buy/sell=51/23 PASS
+POP      engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=  61 wins=  60 dec=   11.20 del=   12.62 kept=1.127 still6=0.523 buy/sell=57/4 PASS
+POP      engine lat=2.0 b=0 mem=P    imp=None   gas=0.15 strict=0 ph=0 stale=1 | n= 167 wins=  93 dec=   13.89 del=   12.52 kept=0.902 still6=0.274 buy/sell=166/1 FAIL
+POP      one    lat=2.0 b=0 mem=none imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n=3641 wins=3627 dec=  699.48 del=  695.30 kept=0.994 still6=0.773 buy/sell=3629/12 PASS
+POP      one    lat=2.0 b=0 mem=P    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 463 wins= 454 dec=   94.84 del=   91.11 kept=0.961 still6=0.184 buy/sell=456/7 FAIL
+POP      one    lat=2.0 b=0 mem=S    imp=None   gas=0.0057 strict=0 ph=0 stale=1 | n= 154 wins= 146 dec=   32.75 del=   29.71 kept=0.907 still6=0.218 buy/sell=147/7 FAIL
+POP      one    lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n= 101 wins=  94 dec=   17.78 del=   14.25 kept=0.802 still6=0.335 buy/sell=92/9 PASS
+POP      one    lat=2.0 b=0 mem=T    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  84 wins=  78 dec=   15.95 del=   12.83 kept=0.804 still6=0.266 buy/sell=75/9 FAIL
+POP      one    lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=1 ph=0 stale=1 | n=  86 wins=  83 dec=   14.86 del=   13.99 kept=0.941 still6=0.441 buy/sell=78/8 PASS
+POP      engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=1 stale=1 | n=  70 wins=  69 dec=   13.06 del=   14.41 kept=1.103 still6=0.443 buy/sell=64/6 PASS
+POP      engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=2 stale=1 | n=  72 wins=  71 dec=   12.12 del=   11.78 kept=0.972 still6=0.392 buy/sell=65/7 PASS
+POP      engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=3 stale=1 | n=  79 wins=  77 dec=   13.15 del=   11.99 kept=0.911 still6=0.39 buy/sell=73/6 PASS
+POP      engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=4 stale=1 | n=  76 wins=  74 dec=   12.83 del=   11.96 kept=0.932 still6=0.366 buy/sell=71/5 PASS
+POP      engine lat=2.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=5 stale=1 | n=  77 wins=  77 dec=   13.62 del=   12.58 kept=0.924 still6=0.351 buy/sell=73/4 PASS
+POP      engine lat=1.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  71 wins=  70 dec=   13.09 del=   12.57 kept=0.96 still6=0.365 buy/sell=67/4 PASS
+POP      engine lat=4.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  71 wins=  70 dec=   13.09 del=   13.19 kept=1.008 still6=0.365 buy/sell=67/4 PASS
+POP      engine lat=6.0 b=0 mem=S    imp=2000.0 gas=0.0057 strict=0 ph=0 stale=1 | n=  71 wins=  68 dec=   13.09 del=   12.88 kept=0.984 still6=0.365 buy/sell=67/4 PASS
+INV POP      engine B=500 trades=68 delivered=11.73 transfers=8 ($4.93) net=6.8 /day=19.26 mtm end/low/high=-11.94/-60.79/4.41
+INV POP      engine B=1000 trades=71 delivered=12.57 transfers=4 ($2.47) net=10.1 /day=28.61 mtm end/low/high=-16.31/-114.4/8.83
+INV POP      engine B=2000 trades=71 delivered=12.57 transfers=2 ($1.23) net=11.34 /day=32.12 mtm end/low/high=-28.85/-225.2/17.66
+INV POP      one    B=500 trades=90 delivered=11.84 transfers=8 ($4.96) net=6.88 /day=19.49 mtm end/low/high=-11.94/-59.97/4.41
+INV POP      one    B=1000 trades=101 delivered=14.25 transfers=5 ($3.69) net=10.57 /day=29.94 mtm end/low/high=-17.57/-112.74/8.83
+INV POP      one    B=2000 trades=101 delivered=14.25 transfers=2 ($1.25) net=13.0 /day=36.83 mtm end/low/high=-28.85/-221.89/17.66
+DONE

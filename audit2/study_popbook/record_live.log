@@ -1,0 +1,49 @@
+2026-09-25 15:39:23,421 INFO recording POP-USDT for 2520 s to audit2/study_popbook/live_pop.jsonl
+2026-09-25 15:39:23,853 INFO histories: 100 rows, newest 1790335750159000000
+2026-09-25 15:40:23,432 INFO running; 2460 s left
+2026-09-25 15:41:23,441 INFO running; 2400 s left
+2026-09-25 15:42:23,441 INFO running; 2340 s left
+2026-09-25 15:43:23,434 INFO running; 2280 s left
+2026-09-25 15:44:23,438 INFO running; 2220 s left
+2026-09-25 15:45:23,430 INFO running; 2160 s left
+2026-09-25 15:46:23,443 INFO running; 2100 s left
+2026-09-25 15:47:23,448 INFO running; 2040 s left
+2026-09-25 15:48:23,456 INFO running; 1980 s left
+2026-09-25 15:49:23,453 INFO running; 1920 s left
+2026-09-25 15:49:24,302 INFO histories: 100 rows, newest 1790336839751000000
+2026-09-25 15:50:23,469 INFO running; 1860 s left
+2026-09-25 15:51:23,476 INFO running; 1800 s left
+2026-09-25 15:52:23,494 INFO running; 1740 s left
+2026-09-25 15:53:23,503 INFO running; 1680 s left
+2026-09-25 15:54:23,496 INFO running; 1620 s left
+2026-09-25 15:55:23,500 INFO running; 1560 s left
+2026-09-25 15:56:23,502 INFO running; 1500 s left
+2026-09-25 15:57:23,498 INFO running; 1440 s left
+2026-09-25 15:58:23,510 INFO running; 1380 s left
+2026-09-25 15:59:23,520 INFO running; 1320 s left
+2026-09-25 15:59:24,741 INFO histories: 100 rows, newest 1790338063138000000
+2026-09-25 16:00:23,543 INFO running; 1260 s left
+2026-09-25 16:01:23,542 INFO running; 1200 s left
+2026-09-25 16:02:23,548 INFO running; 1140 s left
+2026-09-25 16:03:23,551 INFO running; 1080 s left
+2026-09-25 16:04:23,563 INFO running; 1020 s left
+2026-09-25 16:05:23,559 INFO running; 960 s left
+2026-09-25 16:06:23,556 INFO running; 900 s left
+2026-09-25 16:07:23,554 INFO running; 840 s left
+2026-09-25 16:08:23,568 INFO running; 780 s left
+2026-09-25 16:09:23,584 INFO running; 720 s left
+2026-09-25 16:09:25,297 INFO histories: 100 rows, newest 1790339599297000000
+2026-09-25 16:10:23,591 INFO running; 660 s left
+2026-09-25 16:11:23,603 INFO running; 600 s left
+2026-09-25 16:12:23,611 INFO running; 540 s left
+2026-09-25 16:13:23,617 INFO running; 480 s left
+2026-09-25 16:14:23,623 INFO running; 420 s left
+2026-09-25 16:15:23,624 INFO running; 360 s left
+2026-09-25 16:16:23,620 INFO running; 300 s left
+2026-09-25 16:17:23,626 INFO running; 240 s left
+2026-09-25 16:18:23,633 INFO running; 180 s left
+2026-09-25 16:19:23,647 INFO running; 120 s left
+2026-09-25 16:19:25,745 INFO histories: 100 rows, newest 1790340123030000000
+2026-09-25 16:20:23,667 INFO running; 60 s left
+2026-09-25 16:21:23,673 INFO running; -0 s left
+2026-09-25 16:29:25,766 INFO done: {'depth': 3604, 'match': 108, 'reconnects': 0}

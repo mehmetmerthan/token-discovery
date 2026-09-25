@@ -1,0 +1,15 @@
+{
+  "trades": 174,
+  "gross_booked": 69.678,
+  "gross_from_legs_no_drift": 72.9299,
+  "drift_total": -3.2518,
+  "favourable_drift": 1.8688,
+  "travel": 39.7554,
+  "net": 29.9226,
+  "today_fee_delta": 0.4838,
+  "today_gas_delta": 20.6413,
+  "today_gross_adverse_only": 87.9667,
+  "today_net_adverse_only": 48.2113,
+  "trades_with_anomalies": 1,
+  "trades_booked_above_legs": 29
+}

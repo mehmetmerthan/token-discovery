@@ -1,0 +1,28 @@
+================================================================================================
+TAKER REALITY -- what a taker would have faced, per route
+================================================================================================
+
+POP  (POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT)
+  40,501 samples over 690 min; taker condition met in 18,613 (46.0%); CEX taker fee 30 bps, break-even 35.2 bps
+  after the condition was met, the pool moved toward closing (bps, + = adverse):
+    +   2s  n=18580  mean   +0.7  median   -0.0  p90   -0.0   | edge change mean   -2.4  p10   -5.4
+    +   4s  n=18570  mean   +0.9  median   -0.0  p90   +0.8   | edge change mean   -3.2  p10  -16.0
+    +   6s  n=18559  mean   +1.0  median   -0.0  p90   +3.0   | edge change mean   -4.1  p10  -26.6
+    +  15s  n=18560  mean   +1.8  median   -0.0  p90  +16.5   | edge change mean   -7.9  p10  -56.1
+  of the levels a fill would have taken, still there later:
+    +   6s   84.0% of levels,  71.1% of notional   (present 29365, gone 5596, unknown 22)
+    +  12s   78.4% of levels,  64.6% of notional   (present 27405, gone 7534, unknown 22)
+  sequence unchanged across 6 s: 23.1% of 40,418 windows
+  condition met: 46.0% sampled every second, 46.1% every sixth
+  replayed as trades, CEX leg at the instant, DEX leg one latency later:
+    every 6 s, as the engine    550 trades, median $23; decided $+102.85, delivered $+96.56 (97% won, $+8.40/h)
+    every 1 s                   794 trades, median $25; decided $+150.19, delivered $+123.23 (96% won, $+10.72/h)
+
+================================================================================================
+HOW TO READ THIS
+================================================================================================
+  A positive closing mean at the chain's latency (2 s on BSC, 4 s on Base and
+  Avalanche, 15 s on Ethereum) is drift the coin flip did not charge; the engine's
+  own follow-up reads should show the same sign. A level survival near 100% means
+  the old model was eating the same order on consecutive cycles; near 0% means
+  the book refreshes and the memory subtracts little. Judge each route on its own.

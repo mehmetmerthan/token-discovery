@@ -1,0 +1,10 @@
+latest block 123988958 ts 1790357327 ms 400; 0.450 s/block
+blocks 123950114..123956002 (5889 blocks)
+cache: 117 ranges, 1208 logs
+cache-only: uncovered block ranges [(123955764, 123956002)]
+1208 swaps in 692 blocks; stamping 60 anchor blocks
+  20/60 anchors stamped
+  40/60 anchors stamped
+  60/60 anchors stamped
+  s/block between anchors: min 0.450 max 0.452
+done -> audit2/study_popbook/pool_swaps_w1.jsonl

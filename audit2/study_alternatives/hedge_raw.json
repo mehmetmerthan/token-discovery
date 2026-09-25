@@ -1,0 +1,325 @@
+{
+ "fetched_at": "2026-09-25T16:57:55.692010+00:00",
+ "pool": "0xE5ce5bc4785CD2a246151364f5A190ceE3FDb142",
+ "dexscreener": {
+  "chainId": "bsc",
+  "dexId": "pancakeswap",
+  "pairAddress": "0xE5ce5bc4785CD2a246151364f5A190ceE3FDb142",
+  "baseToken": {
+   "address": "0xA3cfB853339b77F385B994799B015cB04b208Fe6",
+   "name": "Zypher Token",
+   "symbol": "POP"
+  },
+  "quoteToken": {
+   "address": "0x55d398326f99059fF775485246999027B3197955",
+   "name": "Tether USD",
+   "symbol": "USDT"
+  },
+  "priceUsd": "0.001780",
+  "liquidity": {
+   "usd": 583934.87,
+   "base": 180960034,
+   "quote": 261796
+  },
+  "volume": {
+   "h24": 5206609.27,
+   "h6": 1684043.82,
+   "h1": 177829.83,
+   "m5": 11325.26
+  },
+  "fdv": 17801207,
+  "marketCap": 2562695,
+  "pairCreatedAt": 1757398614000,
+  "priceChange": {
+   "m5": -0.25,
+   "h1": 0.33,
+   "h6": -3.58,
+   "h24": -1.97
+  }
+ },
+ "dexscreener_token_pairs": [
+  {
+   "dexId": "pancakeswap",
+   "pairAddress": "0xE5ce5bc4785CD2a246151364f5A190ceE3FDb142",
+   "priceUsd": "0.001780",
+   "liquidity": {
+    "usd": 583935.06,
+    "base": 180960034,
+    "quote": 261796
+   },
+   "volume": {
+    "h24": 5207489.18,
+    "h6": 1684923.73,
+    "h1": 178709.74,
+    "m5": 12205.17
+   },
+   "quoteToken": {
+    "address": "0x55d398326f99059fF775485246999027B3197955",
+    "name": "Tether USD",
+    "symbol": "USDT"
+   }
+  },
+  {
+   "dexId": "pancakeswap",
+   "pairAddress": "0xD69AeB830435594C7D3A9B133Af96dD02E65F431",
+   "priceUsd": "0.001648",
+   "liquidity": {
+    "usd": 0.25,
+    "base": 77.7876,
+    "quote": 0.1282
+   },
+   "volume": {
+    "h24": 0.18,
+    "h6": 0.18,
+    "h1": 0,
+    "m5": 0
+   },
+   "quoteToken": {
+    "address": "0x55d398326f99059fF775485246999027B3197955",
+    "name": "Tether USD",
+    "symbol": "USDT"
+   }
+  },
+  {
+   "dexId": "pancakeswap",
+   "pairAddress": "0xf6335F1ffB275a23EFf84D954f2C79F97D997Dad",
+   "priceUsd": "0.001776",
+   "liquidity": {
+    "usd": 44.36,
+    "base": 14379,
+    "quote": 0.02446
+   },
+   "volume": {
+    "h24": 1.31,
+    "h6": 0.46,
+    "h1": 0,
+    "m5": 0
+   },
+   "quoteToken": {
+    "address": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    "name": "Wrapped BNB",
+    "symbol": "WBNB"
+   }
+  },
+  {
+   "dexId": "pancakeswap",
+   "pairAddress": "0x2DA7EBAFAf34C267ad50Aa9c8212193100ae09aD",
+   "priceUsd": "0.001739",
+   "liquidity": {
+    "usd": 0.9,
+    "base": 260.7589,
+    "quote": 44383529
+   },
+   "volume": {
+    "h24": 0.02,
+    "h6": 0.02,
+    "h1": 0,
+    "m5": 0
+   },
+   "quoteToken": {
+    "address": "0xECCf5b5b0a7c482Da8008fAf8a9f20A2D51005f9",
+    "name": "Yes coin",
+    "symbol": "Yes"
+   }
+  }
+ ],
+ "perps": {
+  "binance_usdm": {
+   "n": 907,
+   "pop": [],
+   "pop_detail": []
+  },
+  "bybit_linear": {
+   "n": 885,
+   "pop": [],
+   "pop_detail": []
+  },
+  "okx_swap": {
+   "n": 492,
+   "pop": [],
+   "pop_detail": []
+  },
+  "bitget_usdt_futures": {
+   "n": 805,
+   "pop": [],
+   "pop_detail": []
+  },
+  "gate_usdt_futures": {
+   "n": 1013,
+   "pop": [],
+   "pop_detail": []
+  },
+  "mexc_futures": {
+   "n": 1184,
+   "pop": [],
+   "pop_detail": []
+  },
+  "kucoin_futures": {
+   "n": 689,
+   "pop": [],
+   "pop_detail": []
+  },
+  "hyperliquid": {
+   "n": 234,
+   "pop": [],
+   "pop_detail": []
+  },
+  "hyperliquid_spot_tokens": {
+   "n": 503,
+   "pop": [
+    "POP"
+   ]
+  },
+  "aster": {
+   "n": 608,
+   "pop": [],
+   "raw_ok": true,
+   "pop_detail": []
+  }
+ },
+ "spot": {
+  "kucoin": {
+   "n": 996,
+   "pop": [
+    "POP-USDT"
+   ],
+   "detail": [
+    {
+     "symbol": "POP-USDT",
+     "baseCurrency": "POP",
+     "isMarginEnabled": false,
+     "enableTrading": true,
+     "feeCategory": 3,
+     "makerFeeCoefficient": "1.00",
+     "takerFeeCoefficient": "1.00",
+     "st": false
+    }
+   ]
+  },
+  "kucoin_currency_POP": {
+   "currency": "POP",
+   "name": "POP",
+   "fullName": "Zypher Token",
+   "precision": 8,
+   "confirms": null,
+   "contractAddress": null,
+   "isMarginEnabled": false,
+   "isDebitEnabled": false,
+   "chains": [
+    {
+     "chainName": "BEP20",
+     "chainId": "bsc",
+     "withdrawalMinSize": "1400",
+     "withdrawMinSize": "1400",
+     "depositMinSize": null,
+     "withdrawFeeRate": "0",
+     "withdrawalMinFee": "700",
+     "withdrawMinFee": "700",
+     "isWithdrawEnabled": true,
+     "isDepositEnabled": true,
+     "confirms": 60,
+     "preConfirms": 15,
+     "contractAddress": "0xa3cfb853339b77f385b994799b015cb04b208fe6",
+     "withdrawPrecision": 8,
+     "maxWithdraw": null,
+     "maxDeposit": null,
+     "needTag": false,
+     "addressRegex": "^(0x)[0-9A-Fa-f]{40}$",
+     "memoRegex": ""
+    }
+   ]
+  },
+  "binance": {
+   "n": 3713,
+   "pop": [],
+   "detail": []
+  },
+  "bybit": {
+   "n": 530,
+   "pop": [],
+   "detail": []
+  },
+  "okx": {
+   "n": 1415,
+   "pop": []
+  },
+  "okx_margin": {
+   "n": 266,
+   "pop": []
+  },
+  "gate": {
+   "n": 2229,
+   "pop": [],
+   "detail": []
+  },
+  "gate_currency_POP": {
+   "currency": "POP",
+   "name": "Popcoin",
+   "delisted": true,
+   "withdraw_disabled": false,
+   "withdraw_delayed": false,
+   "deposit_disabled": true,
+   "trade_disabled": true,
+   "fixed_rate": "",
+   "chain": "BSC",
+   "chains": [
+    {
+     "name": "BSC",
+     "addr": "0x63bc9770ea9a2f21df6cc1224d64d8dec9c61a74",
+     "withdraw_disabled": false,
+     "withdraw_delayed": false,
+     "deposit_disabled": true
+    }
+   ],
+   "category": []
+  },
+  "mexc": {
+   "n": 1903,
+   "pop": [],
+   "detail": []
+  },
+  "bitget": {
+   "n": 3169,
+   "pop": [],
+   "detail": []
+  },
+  "bitget_coin_POP": [
+   {
+    "coinId": "2899",
+    "coin": "POP",
+    "transfer": "true",
+    "chains": [],
+    "areaCoin": "no"
+   }
+  ],
+  "htx": {
+   "n": 2165,
+   "pop": [],
+   "detail": []
+  }
+ },
+ "margin": {
+  "kucoin_cross_currencies": {
+   "n": 0,
+   "pop": [],
+   "sample": [],
+   "raw_head": "None"
+  },
+  "kucoin_isolated_POP": null,
+  "kucoin_isolated_symbols": {
+   "n": 163,
+   "pop": []
+  },
+  "kucoin_lending_projects": {
+   "n": 0,
+   "pop": [],
+   "raw_head": "None"
+  },
+  "bybit_spot_marginTrading_POP": [],
+  "binance_spot_POP_permissions": [],
+  "venus_bsc_core_pool": {
+   "n": 20,
+   "pop": []
+  }
+ }
+}

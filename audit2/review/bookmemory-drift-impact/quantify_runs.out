@@ -1,0 +1,34 @@
+== audit2/engine_run/trades.jsonl: 88 trades, profit sum $-4.25
+  QI        avalanche zero-drift n= 0 booked=$    0.00 | drifted n=46 drift=$  -33.41 | route profit $    0.36
+  COQ       avalanche zero-drift n= 2 booked=$    0.63 | drifted n= 3 drift=$   -0.00 | route profit $    1.04
+  WOD       bsc       zero-drift n= 3 booked=$    0.77 | drifted n= 6 drift=$   -1.22 | route profit $    1.67
+  QNT       ethereum  zero-drift n= 1 booked=$    0.75 | drifted n= 1 drift=$   -2.96 | route profit $   -1.48
+  PHA       ethereum  zero-drift n=13 booked=$   32.65 | drifted n=10 drift=$  -49.96 | route profit $   -6.68
+  ANYONE    ethereum  zero-drift n= 0 booked=$    0.00 | drifted n= 1 drift=$   -0.25 | route profit $    1.00
+  DUSK      ethereum  zero-drift n= 0 booked=$    0.00 | drifted n= 1 drift=$   -1.76 | route profit $   -0.71
+  FLOKI     ethereum  zero-drift n= 1 booked=$    0.56 | drifted n= 0 drift=$    0.00 | route profit $    0.56
+  repeated identical charges on QI (avalanche): {-64.65: 3, -16.45: 2, -26.0: 4, -84.79: 4, -43.31: 4, -128.95: 3, -128.78: 3, -73.23: 2, -63.04: 2, -58.5: 2}
+  repeated identical charges on WOD (bsc): {-49.1: 2}
+  repeated identical charges on PHA (ethereum): {-267.19: 4, -105.63: 2}
+  repeated identical charges on COQ (avalanche): {-0.02: 3}
+  own impact: 4 trades, cost $0.25
+== runs/real1/trades.jsonl: 174 trades, profit sum $69.68
+  RAIN      arbitrum  zero-drift n= 1 booked=$    0.37 | drifted n= 0 drift=$    0.00 | route profit $    0.37
+  COQ       avalanche zero-drift n=24 booked=$    4.15 | drifted n= 3 drift=$    0.00 | route profit $    4.85
+  PLAY      base      zero-drift n= 0 booked=$    0.00 | drifted n= 1 drift=$    0.01 | route profit $    0.30
+  WOD       bsc       zero-drift n= 9 booked=$    2.55 | drifted n= 6 drift=$   -2.14 | route profit $    5.52
+  POP       bsc       zero-drift n=44 booked=$   14.69 | drifted n=25 drift=$    0.61 | route profit $   25.53
+  AIOZ      bsc       zero-drift n=19 booked=$    6.81 | drifted n= 5 drift=$    0.14 | route profit $    8.70
+  TOKEN     bsc       zero-drift n= 7 booked=$    2.52 | drifted n= 4 drift=$    0.01 | route profit $    5.33
+  AKE       bsc       zero-drift n= 1 booked=$    0.39 | drifted n= 3 drift=$   -0.07 | route profit $    1.55
+  MUBARAK   bsc       zero-drift n= 3 booked=$    2.50 | drifted n= 7 drift=$   -0.61 | route profit $   10.48
+  TWT       bsc       zero-drift n= 4 booked=$    1.25 | drifted n= 1 drift=$   -0.08 | route profit $    1.78
+  FLOKI     bsc       zero-drift n= 2 booked=$    1.00 | drifted n= 0 drift=$    0.00 | route profit $    1.00
+  MARSCOIN  bsc       zero-drift n= 1 booked=$    0.13 | drifted n= 2 drift=$   -1.11 | route profit $    2.82
+  MOG       ethereum  zero-drift n= 1 booked=$    0.11 | drifted n= 0 drift=$    0.00 | route profit $    0.11
+  UNI       ethereum  zero-drift n= 1 booked=$    1.32 | drifted n= 0 drift=$    0.00 | route profit $    1.32
+  repeated identical charges on POP (bsc): {0.0: 14, 64.88: 2}
+  repeated identical charges on WOD (bsc): {-0.0: 3}
+  repeated identical charges on TOKEN (bsc): {-2.45: 2}
+  own impact: 11 trades, cost $0.48
+== engine_run report.json: conditional draws 88, trades displaced 68, zero draws (not printed anywhere) 20; own impact reconciled 84, expired 0

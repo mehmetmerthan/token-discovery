@@ -1,0 +1,401 @@
+{
+ "blocks": {
+  "first_block": 123985860,
+  "last_block": 123990975,
+  "span_s": 2302.6,
+  "chain_blocks": 5115,
+  "observed_blocks": 4844,
+  "block_time_s": 0.4502,
+  "observed_share": 0.947,
+  "skipped_1": 272,
+  "skipped_2plus": 0,
+  "poll_ms_median": 81.8,
+  "poll_ms_p90": 87.3,
+  "new_block_by_rpc": {
+   "bsc-dataseed.binance.org": 566,
+   "bsc-dataseed1.defibit.io": 1751,
+   "bsc-rpc.publicnode.com": 2527
+  },
+  "ambiguous": 8,
+  "obs_interval_s_median": 0.585,
+  "obs_interval_s_p90": 0.63
+ },
+ "feed": {
+  "depth_changes": {
+   "POP": 68,
+   "HANA": 709,
+   "UB": 2781,
+   "AKE": 7553
+  },
+  "matches": {
+   "AKE": 582,
+   "HANA": 82,
+   "POP": 36,
+   "UB": 16
+  },
+  "depth_lag_ms_median_local_minus_exchange": -50,
+  "depth_lag_ms_p10": -70,
+  "match_lag_ms_median": -58.0,
+  "note": "lag = local receive clock minus exchange timestamp; the local clock is not NTP-disciplined here, so only the spread is meaningful"
+ },
+ "per_symbol": {
+  "POP": {
+   "events": 6,
+   "resolved": 0,
+   "timeouts": 6,
+   "k_move_bps_median": 25.3,
+   "pool_already_half_at_open": 0,
+   "blocks_from_open_to_half_median_when_not_pre": null,
+   "blocks_from_open_to_half_p90_when_not_pre": null,
+   "s_from_open_median_when_not_pre": null,
+   "s_from_ref_median": null,
+   "pool_minus_kucoin_half_s": {
+    "n": 0,
+    "median": null,
+    "p25": null,
+    "p75": null,
+    "pool_first": 0,
+    "kucoin_first": 0
+   },
+   "pre5_frac_median": 0.0,
+   "pre5_frac_ge_half": 0,
+   "crosser_txi": {},
+   "crosser_txi_le2": 0,
+   "crosser_sender": [],
+   "crosser_from": [],
+   "crosser_gas_gwei_median": null,
+   "resolved_with_no_swap_found": 0,
+   "distinct_crosser_senders": 0,
+   "swap_src": {
+    "live_fetch": 6
+   },
+   "first_reaction_after_open": {
+    "n": 0,
+    "events_with_none": 6,
+    "blocks_after_open_median": null,
+    "blocks_after_open_p90": null,
+    "txi": {},
+    "txi_le2": 0,
+    "txi_median": null,
+    "sender": [],
+    "distinct_senders": 0,
+    "usd_median": null,
+    "gas_gwei_median": null
+   }
+  },
+  "HANA": {
+   "events": 26,
+   "resolved": 25,
+   "timeouts": 1,
+   "k_move_bps_median": 22.1,
+   "pool_already_half_at_open": 14,
+   "blocks_from_open_to_half_median_when_not_pre": 2,
+   "blocks_from_open_to_half_p90_when_not_pre": 53,
+   "s_from_open_median_when_not_pre": 0.595,
+   "s_from_ref_median": 5.198,
+   "pool_minus_kucoin_half_s": {
+    "n": 25,
+    "median": 0.602,
+    "p25": 0.297,
+    "p75": 0.906,
+    "pool_first": 3,
+    "kucoin_first": 22
+   },
+   "pre5_frac_median": 0.0,
+   "pre5_frac_ge_half": 5,
+   "crosser_txi": {
+    "1": 6,
+    "2": 1,
+    "61": 1,
+    "30": 1
+   },
+   "crosser_txi_le2": 7,
+   "crosser_sender": [
+    {
+     "addr": "0x4037a82c19116753c44c4a733ebc926465ad9d6b",
+     "label": "-",
+     "n": 4
+    },
+    {
+     "addr": "0xd9c500dff816a1da21a48a732d3498bf09dc9aeb",
+     "label": "PancakeSwap UniversalRouter v2",
+     "n": 2
+    },
+    {
+     "addr": "0x11eacd2bedd700a5e21ff70dea4086305100e5e0",
+     "label": "-",
+     "n": 1
+    },
+    {
+     "addr": "0x8cf1eb91e004583449b0fd864e5001d36e8bab96",
+     "label": "-",
+     "n": 1
+    },
+    {
+     "addr": "0x000b102d41da3abe03001a541da1cacc77c26214",
+     "label": "-",
+     "n": 1
+    }
+   ],
+   "crosser_from": [
+    {
+     "addr": "0x9eaa6a6c901470dcf58f0e4b36932f992ba1358f",
+     "n": 2
+    },
+    {
+     "addr": "0xff3d57999aa5b4f649476304747590448ccbd333",
+     "n": 2
+    },
+    {
+     "addr": "0xd7b35c442e88558328f8b544ad1a5368101945ea",
+     "n": 1
+    },
+    {
+     "addr": "0x04869c525c7207e7f47a9669830912a516dc4ec2",
+     "n": 1
+    },
+    {
+     "addr": "0x04e5301b70aaf4e274d5cecebda485a28627e2a1",
+     "n": 1
+    },
+    {
+     "addr": "0x09e476324df29c56d19f45e1d16f84f8c47bac8a",
+     "n": 1
+    },
+    {
+     "addr": "0x8282bd6926f521e00c18f7ea1bedc099e2ddef31",
+     "n": 1
+    }
+   ],
+   "crosser_gas_gwei_median": 0.05,
+   "resolved_with_no_swap_found": 16,
+   "distinct_crosser_senders": 5,
+   "swap_src": {
+    "live_fetch": 26
+   },
+   "first_reaction_after_open": {
+    "n": 0,
+    "events_with_none": 26,
+    "blocks_after_open_median": null,
+    "blocks_after_open_p90": null,
+    "txi": {},
+    "txi_le2": 0,
+    "txi_median": null,
+    "sender": [],
+    "distinct_senders": 0,
+    "usd_median": null,
+    "gas_gwei_median": null
+   }
+  },
+  "UB": {
+   "events": 11,
+   "resolved": 9,
+   "timeouts": 2,
+   "k_move_bps_median": 15.71,
+   "pool_already_half_at_open": 8,
+   "blocks_from_open_to_half_median_when_not_pre": 76,
+   "blocks_from_open_to_half_p90_when_not_pre": 76,
+   "s_from_open_median_when_not_pre": 33.949,
+   "s_from_ref_median": 4.988,
+   "pool_minus_kucoin_half_s": {
+    "n": 9,
+    "median": 0.426,
+    "p25": -0.847,
+    "p75": 0.624,
+    "pool_first": 3,
+    "kucoin_first": 6
+   },
+   "pre5_frac_median": 0.0,
+   "pre5_frac_ge_half": 0,
+   "crosser_txi": {
+    "1": 2
+   },
+   "crosser_txi_le2": 2,
+   "crosser_sender": [
+    {
+     "addr": "0xa4bca601b995b9cf79a0d8c8e515bc8bc2f45792",
+     "label": "-",
+     "n": 1
+    },
+    {
+     "addr": "0x78da2d510018d0c088df62f9df168e2795189e17",
+     "label": "-",
+     "n": 1
+    }
+   ],
+   "crosser_from": [
+    {
+     "addr": "0x2d1a6d4a2469bc23e8991056486af237ef83e92b",
+     "n": 1
+    },
+    {
+     "addr": "0xc19e74e5a5be0e71717d75c6865a45a33e6500fb",
+     "n": 1
+    }
+   ],
+   "crosser_gas_gwei_median": 0.076,
+   "resolved_with_no_swap_found": 7,
+   "distinct_crosser_senders": 2,
+   "swap_src": {
+    "live_fetch": 11
+   },
+   "first_reaction_after_open": {
+    "n": 0,
+    "events_with_none": 11,
+    "blocks_after_open_median": null,
+    "blocks_after_open_p90": null,
+    "txi": {},
+    "txi_le2": 0,
+    "txi_median": null,
+    "sender": [],
+    "distinct_senders": 0,
+    "usd_median": null,
+    "gas_gwei_median": null
+   }
+  },
+  "AKE": {
+   "events": 122,
+   "resolved": 119,
+   "timeouts": 3,
+   "k_move_bps_median": 16.85,
+   "pool_already_half_at_open": 51,
+   "blocks_from_open_to_half_median_when_not_pre": 3.0,
+   "blocks_from_open_to_half_p90_when_not_pre": 39,
+   "s_from_open_median_when_not_pre": 1.211,
+   "s_from_ref_median": 5.452,
+   "pool_minus_kucoin_half_s": {
+    "n": 119,
+    "median": 0.927,
+    "p25": 0.571,
+    "p75": 2.505,
+    "pool_first": 8,
+    "kucoin_first": 111
+   },
+   "pre5_frac_median": 0.0,
+   "pre5_frac_ge_half": 16,
+   "crosser_txi": {
+    "43": 1,
+    "6": 1,
+    "2": 2,
+    "1": 5,
+    "5": 6,
+    "3": 2,
+    "29": 1,
+    "13": 2,
+    "17": 2,
+    "10": 1,
+    "11": 3,
+    "21": 1,
+    "4": 2,
+    "63": 1,
+    "15": 1,
+    "14": 2,
+    "20": 1,
+    "41": 1,
+    "9": 2,
+    "27": 1,
+    "12": 1,
+    "37": 1,
+    "68": 1,
+    "31": 1
+   },
+   "crosser_txi_le2": 7,
+   "crosser_sender": [
+    {
+     "addr": "0x278d858f05b94576c1e6f73285886876ff6ef8d2",
+     "label": "-",
+     "n": 9
+    },
+    {
+     "addr": "0x35f9c573ce5ec99a5c373f8b9cd9f6691826fb8b",
+     "label": "-",
+     "n": 3
+    },
+    {
+     "addr": "0x1ef25b4b44627b1bf63293034156e8ddc308c8e9",
+     "label": "-",
+     "n": 3
+    },
+    {
+     "addr": "0x11eacd2bedd700a5e21ff70dea4086305100e5e0",
+     "label": "-",
+     "n": 3
+    },
+    {
+     "addr": "0x00000000a40197c90c8f51858012324ad0592fc0",
+     "label": "-",
+     "n": 3
+    },
+    {
+     "addr": "0xac550ddbf7a162218ced6fbe1aa1e1da4045140b",
+     "label": "-",
+     "n": 3
+    },
+    {
+     "addr": "0x1b5b6ee046bc9638f4a73a78388f0bd1203e978b",
+     "label": "-",
+     "n": 3
+    },
+    {
+     "addr": "0x31d44309c7344bcf83105c3bf62ab9785d6a7c97",
+     "label": "-",
+     "n": 2
+    }
+   ],
+   "crosser_from": [
+    {
+     "addr": "0xe99e6464a790c23734450f2c99e7ee527a1b9992",
+     "n": 9
+    },
+    {
+     "addr": "0xea22767002bdc47738e234f749be980713ae17aa",
+     "n": 6
+    },
+    {
+     "addr": "0x04e5301b70aaf4e274d5cecebda485a28627e2a1",
+     "n": 3
+    },
+    {
+     "addr": "0x694fbd365620b61249fe35c6f980dde8d2c913f6",
+     "n": 2
+    },
+    {
+     "addr": "0x80084c86db13b169f19e65c25f4bdd84fa27eae5",
+     "n": 2
+    },
+    {
+     "addr": "0xb8a4f89176f1db972ac41c398fe14e4e3706d129",
+     "n": 2
+    },
+    {
+     "addr": "0x5ea420de0a0f1f66e7ef9019ab66ba9fe4fb85ac",
+     "n": 2
+    },
+    {
+     "addr": "0x29d23322d88f4e5bd1be86c7791fc5e127f2e294",
+     "n": 2
+    }
+   ],
+   "crosser_gas_gwei_median": 0.052,
+   "resolved_with_no_swap_found": 77,
+   "distinct_crosser_senders": 18,
+   "swap_src": {
+    "live_fetch": 122
+   },
+   "first_reaction_after_open": {
+    "n": 0,
+    "events_with_none": 122,
+    "blocks_after_open_median": null,
+    "blocks_after_open_p90": null,
+    "txi": {},
+    "txi_le2": 0,
+    "txi_median": null,
+    "sender": [],
+    "distinct_senders": 0,
+    "usd_median": null,
+    "gas_gwei_median": null
+   }
+  }
+ },
+ "errors": {}
+}

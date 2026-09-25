@@ -1,0 +1,72 @@
+== w1: 41.9 min, 3604 depth snapshots, 108 matches, 0 pool polls, reconnects 0
+clock: exchange-local {'exchange_minus_local_depth_median_s': 1.001, 'exchange_minus_local_match_median_s': 1.025, 'depth_push_gap_median_s': 0.19, 'depth_push_gap_max_s': 29.7}
+swaps: {'n_in_window': 1122, 'n_fetched': 1208, 'first_swap_before_window_s': 122.6, 'usdt_volume_in_window': 191000.5, 'n_buy_pop': 599, 'n_sell_pop': 523, 'senders': [('0x13f4ea83d0bd40e75c8222255bc855a974568dd4', 346), ('0x1b81d678ffb9c0263b24a97847620c99d213eb14', 345), ('0x278d858f05b94576c1e6f73285886876ff6ef8d2', 196), ('0x07964f135f276412b3182a3b2407b8dd45000000', 80), ('0x5e2dc2eeab4f1ab9ea12abcf1321d2a8b34f584a', 41)]}
+pool source: Swap events (block time, shifted by the measured local-clock offset)
+
+-- Part 1: 3252 (price,size) ask instances over 50 levels; dwell median 1.2 s (p25 0.2, p75 1.6); 90% under 10 s; 197 distinct sizes
+size      $@mid   inst  prices  simul  lvl-sec  dwell50  dwell90  top20-snaps
+    1381    2.51    561      19     17  25504.0      0.3      6.3    10536
+    3106    5.65     26       9      9  16071.0      6.8    685.6    12979
+     334    0.61    122       7      6  10611.0      1.3     43.7     2899
+     238    0.43    170       8      7   8735.0      0.1      5.4     3368
+    2577    4.68     15       4      3   4899.0      0.3      3.4      525
+     584    1.06      1       1      1   2517.0   2516.8   2516.8      763
+    1619    2.94      1       1      1   2517.0     None     None      897
+      24    0.04      1       1      1   2517.0     None     None      184
+    4487    8.16      3       1      1   2258.0     91.5    124.2     1134
+  109170  198.47      2       2      1   1780.0    658.3    658.3      851
+    2677    4.87      2       1      1   1721.0    474.7    474.7       23
+   22470   40.85      1       1      1   1682.0     None     None        4
+   20903    38.0      1       1      1   1682.0     None     None        2
+   18343   33.35      1       1      1   1682.0     None     None        1
+   19539   35.52      1       1      1   1682.0     None     None        1
+   40856   74.28      1       1      1   1682.0     None     None     2293
+   47306    86.0      1       1      1   1682.0     None     None     2293
+   35952   65.36      1       1      1   1682.0     None     None     2293
+
+-- Part 3: 108 matches in 56 taker trades; $1747.57 traded, $41.66/min mean, median minute $10.0, max minute $404.57, 4 minutes empty
+   taker trade $ p10/p50/p90 [9.86, 10.0, 73.8], max $394.53; buy $544.7 sell $1202.88; multi-level 23
+   match sizes (size, n, $): [('3106', 10, 56.47), ('1381', 6, 15.06), ('5497', 2, 19.99), ('238', 2, 0.87), ('334', 2, 1.21), ('5720', 2, 20.8), ('5776', 2, 21.0), ('5807', 2, 21.11)]
+   maker age at fill p50 84.6 s; taker order age p50 0.4 s
+   recurring ~5,4xx pair: {'n': 8, 'usdt': 79.74, 'share_of_turnover': 0.046, 'interval_s_p50': 66.5, 'sides': Counter({'sell': 5, 'buy': 3}), 'maker_age_s_p50': 48.5}
+   $10-notional trades: {'n': 38, 'usdt': 378.36, 'share_of_turnover': 0.217, 'interval_s_p50': 67.1, 'sides': {'buy': 15, 'sell': 23}, 'maker_age_s_p50': 64.8, 'taker_age_s_p50': 0.6}
+   largest taker trades: [{'at_s': 1347.0, 'side': 'buy', 'usd': 394.53, 'levels': 7, 'maker_age_s_p50': 84.0}, {'at_s': 711.0, 'side': 'sell', 'usd': 113.03, 'levels': 1, 'maker_age_s_p50': 2251.0}, {'at_s': 567.0, 'side': 'sell', 'usd': 112.8, 'levels': 4, 'maker_age_s_p50': 19570.0}, {'at_s': 633.0, 'side': 'sell', 'usd': 112.17, 'levels': 3, 'maker_age_s_p50': 560.0}, {'at_s': 818.0, 'side': 'sell', 'usd': 78.32, 'levels': 3, 'maker_age_s_p50': 244.0}, {'at_s': 901.0, 'side': 'sell', 'usd': 76.15, 'levels': 5, 'maker_age_s_p50': 39214.0}]
+
+-- Part 2: 99 hit levels: at next snapshot {'gone': 55, 'unchanged_or_grew': 3, 'shrunk_by_traded': 35, 'shrunk_other': 6}; gone by 1 s 57, 5 s 67, 30 s 74; same size reappears elsewhere within 60 s: 11 (delay p50 0.1 s)
+
+-- Part 4 (ask <= pool x (1 - 65.0 bps)):
+   threshold_bps: 65.0
+   pool_source: Swap events (block time, shifted by the measured local-clock offset)
+   orders_after_chaining: {'n_orders': 77, 'n_instances': 152, 'orders_usd_each_once': 1774.41, 'orders_usd_taken_by_other_takers': 518.4, 'outcomes': {'taken_by_taker': 14, 'pool_fell_below_threshold': 17, 'moved_same_size': 35, 'partly_taken_then_gone': 4, 'cancelled_no_match': 6, 'censored_at_window_end': 1}, 'stood_s_p50': 1.4, 'stood_s_p90': 63.6, 'orders_with_3plus_moves': 10, 'walking_orders_usd': 160.03, 'size_counter': [(13432, 14), (11228, 9), (3106, 7), (10536, 7), (5776, 6), (11220, 4), (10266, 3), (1381, 3)], 'usd_p50': 19.58, 'usd_max': 138.39, 'orders_over_50usd': 6, 'orders_over_50usd_usd': 606.68, 'orders_over_50usd_outcomes': {'cancelled_no_match': 1, 'taken_by_taker': 2, 'pool_fell_below_threshold': 1, 'moved_same_size': 2}, 'orders_over_50usd_stood_s': [1.3, 1.4, 0.2, 0.5, 1.3, 1.3], 'largest': [{'size': 79307, 'usd': 138.39, 'moves': 0, 'stood_s': 1.4, 'outcome': 'taken_by_taker', 'taken_usd': 138.39, 'drift_bps': 0.0, 'first_price': '0.001745', 'start_s': 1345.0}, {'size': 77368, 'usd': 136.25, 'moves': 0, 'stood_s': 0.2, 'outcome': 'taken_by_taker', 'taken_usd': 136.25, 'drift_bps': 0.0, 'first_price': '0.001761', 'start_s': 1347.0}, {'size': 68771, 'usd': 119.87, 'moves': 0, 'stood_s': 1.3, 'outcome': 'cancelled_no_match', 'taken_usd': 0.0, 'drift_bps': 0.0, 'first_price': '0.001743', 'start_s': 1344.0}, {'size': 62861, 'usd': 111.2, 'moves': 0, 'stood_s': 0.5, 'outcome': 'pool_fell_below_threshold', 'taken_usd': 96.47, 'drift_bps': 0.0, 'first_price': '0.001769', 'start_s': 1347.0}, {'size': 28562, 'usd': 50.53, 'moves': 0, 'stood_s': 1.3, 'outcome': 'moved_same_size', 'taken_usd': 0.0, 'drift_bps': 0.0, 'first_price': '0.001769', 'start_s': 2418.0}, {'size': 28562, 'usd': 50.44, 'moves': 0, 'stood_s': 1.3, 'outcome': 'moved_same_size', 'taken_usd': 0.0, 'drift_bps': 0.0, 'first_price': '0.001766', 'start_s': 2415.0}, {'size': 17334, 'usd': 30.66, 'moves': 0, 'stood_s': 1.1, 'outcome': 'moved_same_size', 'taken_usd': 0.0, 'drift_bps': 0.0, 'first_price': '0.001769', 'start_s': 2412.0}, {'size': 17334, 'usd': 30.66, 'moves': 0, 'stood_s': 1.2, 'outcome': 'moved_same_size', 'taken_usd': 0.0, 'drift_bps': 0.0, 'first_price': '0.001769', 'start_s': 2444.0}]}
+   known_seconds: 2517.0
+   seconds_with_qualifying_ask: 1204.0
+   share_of_time_condition_holds: 0.478
+   mean_qualifying_notional_usd_when_holds: 15.76
+   time_weighted_mean_gap_pool_over_best_ask_bps: 50.5
+   n_qualifying_ask_instances: 152
+   stood_s_p50: 1.3
+   stood_s_p90: 32.1
+   stood_s_max: 125.2
+   outcomes: {'moved_same_size': 110, 'taken_by_taker': 14, 'pool_fell_below_threshold': 17, 'partly_taken_then_gone': 4, 'cancelled_no_match': 6, 'censored_at_window_end': 1}
+   instance_notional_usd_sum_each_once: 3197.04
+   usd_of_qualifying_asks_taken_by_other_takers: 518.38
+   distinct_sizes_among_instances: [('13432', 23), ('11228', 21), ('5683', 11), ('5443', 10), ('10536', 10), ('9732', 9), ('5626', 8), ('3106', 7)]
+   edge_max_bps_p50: 92.0
+   buy_fills_by_others: 30
+   buy_fills_by_others_at_qualifying_price: 25
+   qualifying_fills_usd_by_taker_class: {'ten_dollar_taker': 127.57, 'other_taker': 394.53}
+   qualifying_fills_n_by_taker_class: {'ten_dollar_taker': 17, 'other_taker': 8}
+   seconds_with_bid_above_pool_plus_threshold: 20.0
+   from_min  pool_mean  best_ask_mean  gap_bps  share_holds  mean_qual_usd
+          0   0.001837       0.001831     30.0         0.3          10.3
+          5   0.001815       0.001819    -19.0         0.0           0.0
+         10   0.001777       0.001784    -37.0         0.0           0.0
+         15   0.001742       0.001724    103.0        0.76          24.1
+         20    0.00175       0.001743     38.0        0.36          24.5
+         25   0.001747       0.001738     48.0        0.45          16.8
+         30    0.00175       0.001731    108.0        0.96          15.1
+         35   0.001762        0.00174    126.0         1.0           7.5
+         40   0.001781       0.001769     68.0        0.45          19.7
+   examples: [{'price': '0.001822', 'size_start': 5442.0, 'edge_max_bps': 111.5, 'taken': 0.0, 'stood_s': 2.2, 'outcome': 'moved_same_size', 'moved_to': (0.1, '0.001821', -5.0)}, {'price': '0.001821', 'size_start': 5442.0, 'edge_max_bps': 117.1, 'taken': 0.0, 'stood_s': 1.0, 'outcome': 'moved_same_size', 'moved_to': (0.0, '0.00182', -5.0)}, {'price': '0.00182', 'size_start': 5442.0, 'edge_max_bps': 122.7, 'taken': 0.0, 'stood_s': 1.2, 'outcome': 'moved_same_size', 'moved_to': (0.0, '0.001819', -5.0)}, {'price': '0.001819', 'size_start': 5442.0, 'edge_max_bps': 138.3, 'taken': 5442.0, 'stood_s': 35.2, 'outcome': 'taken_by_taker'}, {'price': '0.001837', 'size_start': 11220.0, 'edge_max_bps': 67.4, 'taken': 0.0, 'stood_s': 0.0, 'outcome': 'pool_fell_below_threshold'}, {'price': '0.001832', 'size_start': 13432.0, 'edge_max_bps': 69.4, 'taken': 0.0, 'stood_s': 0.1, 'outcome': 'moved_same_size', 'moved_to': (1.2, '0.00185', 98.0)}, {'price': '0.001828', 'size_start': 5443.0, 'edge_max_bps': 73.0, 'taken': 0.0, 'stood_s': 0.3, 'outcome': 'moved_same_size', 'moved_to': (0.0, '0.001827', -5.0)}, {'price': '0.001827', 'size_start': 5443.0, 'edge_max_bps': 78.5, 'taken': 0.0, 'stood_s': 1.3, 'outcome': 'moved_same_size', 'moved_to': (0.1, '0.001826', -5.0)}]
+
+-- Part 5: {'fetches': 5, 'rows_per_fetch': [100, 100, 100, 100, 100], 'histories_earliest_trade_covered_local': 1790335749.1580002, 'feed_trades_in_range': 103, 'histories_trades_in_range': 103, 'in_feed_not_in_histories': 0, 'in_histories_not_in_feed': 0, 'price_size_side_mismatches': 0, 'histories_100_rows_span_minutes': 109.2}
