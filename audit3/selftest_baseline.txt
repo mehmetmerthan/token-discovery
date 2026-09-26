@@ -1,0 +1,52 @@
+====================================================================================================
+ARBSIM SELF-TEST - replicating Schwertfeger & Vogt (2026)
+====================================================================================================
+
+Eq. (24)-(25)  quote sizing from exposure positions
+  [PASS] bid volume (USDT)                                    got    1000.000000   paper  1000.000000
+  [PASS] ask volume (USDT)                                    got     600.000000   paper   600.000000
+
+Eq. (28)-(29)  limit prices around the DEX reference
+  [PASS] bid price (DFI-USDT)                                 got       0.197600   paper     0.197600
+  [PASS] ask price (DFI-USDT)                                 got       0.202400   paper     0.202400
+
+Section 3.2  worked triangular trade, 4,000 of 5,060 DFI filled
+  [PASS] USDT paid on the limit order                         got     790.400000   paper   790.400000
+  [PASS] limit order fee (USDT)                               got       1.580800   paper     1.580000
+  [PASS] total spent (USDT)                                   got     791.980800   paper   791.980000
+  [PASS] SOL received at the DEX                              got      15.952032   paper    15.950000
+  [PASS] USDT gross on the market order                       got     797.601600   paper   797.600000
+  [PASS] USDT after CEX slippage                              got     797.202799   paper   797.200000
+  [PASS] market order fee (USDT)                              got       0.797602   paper     0.800000
+  [PASS] USDT received                                        got     796.405198   paper   796.400000
+  [PASS] net profit (USDT)                                    got       4.424398   paper     4.400000
+  [PASS] realised spread (bps)                                got      55.471273   paper    55.000000
+
+Eq. (7)  triangular trade cost
+  [PASS] c_trade (bps)                                        got      65.000000   paper    65.000000
+  [PASS] realised spread (bps)                                got      55.000000   paper    55.000000
+  [PASS] profit pi (USDT)                                     got       4.386800   paper     4.386800
+
+Section 4  KuCoin fee schedule with the KCS discount
+  [PASS] maker fee (bps)                                      got      16.000000   paper    16.000000
+  [PASS] taker fee (bps)                                      got       8.000000   paper     8.000000
+
+Eq. (34)  AMM output identity and Eq. (3) approximation
+  [PASS] identity vs amount_out                               got    3720.204779   paper  3720.204779
+  [PASS] amount_in_for_out round trip                         got       0.050000   paper     0.050000
+  [PASS] Eq. (3) slippage (bps)                               got      50.000000   paper    50.000000
+  [PASS] exact slippage (bps)                                 got      49.602730   paper    49.602730
+
+Fig. 1  spot price divergence under fair versus fee ordering
+         fair ordering 76,369.83   fee ordering 73,654.74
+  [PASS] divergence at 10% volume is material               got         3.686%   paper  ~3.6%
+
+Configuration  capital sizing
+  [PASS] max trade at $1,000 capital                          got     300.000000   paper   300.000000
+  [PASS] max trade at $25,000 capital                         got    7500.000000   paper  7500.000000
+  [PASS] explicit max trade override                          got    1500.000000   paper  1500.000000
+
+====================================================================================================
+ALL 8 CHECK GROUPS PASSED - model matches the paper
+====================================================================================================
+exit 0

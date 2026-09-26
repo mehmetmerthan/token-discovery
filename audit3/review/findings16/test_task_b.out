@@ -1,0 +1,19 @@
+============================= test session starts =============================
+platform win32 -- Python 3.10.3, pytest-9.1.1, pluggy-1.6.0 -- C:\Projects\Finance\token-discovery\venv\Scripts\python.exe
+rootdir: C:\Projects\Finance\token-discovery
+configfile: pytest.ini
+plugins: asyncio-1.4.0, cov-7.1.0
+asyncio: mode=strict, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 9 items
+
+audit3/review/findings16/test_task_b.py::TestReadPriceOrientation::test_v2_inverted_pair_with_different_decimals PASSED [ 11%]
+audit3/review/findings16/test_task_b.py::TestReadPriceOrientation::test_v3_sqrt_price_inverted_with_decimals PASSED [ 22%]
+audit3/review/findings16/test_task_b.py::TestSolidlyStablePoolPrice::test_stable_pool_is_priced_by_the_reserve_ratio PASSED [ 33%]
+audit3/review/findings16/test_task_b.py::TestSolidlyStablePoolPrice::test_the_phantom_gap_is_booked_by_the_bot_on_a_confirmed_snapshot PASSED [ 44%]
+audit3/review/findings16/test_task_b.py::TestLiquidStakingQuoteMappedToEth::test_wsteth_and_weeth_are_normalised_to_eth PASSED [ 55%]
+audit3/review/findings16/test_task_b.py::TestReportLabelsNeverEvaluatedRoutesUnreadable::test_quiet_readable_route_is_reported_as_unreadable PASSED [ 66%]
+audit3/review/findings16/test_task_b.py::TestCapacityIgnoresMeasuredCeiling::test_capacity_is_300_on_a_route_the_router_honours_to_50 PASSED [ 77%]
+audit3/review/findings16/test_task_b.py::TestFeeAuditCountsV2AsUnread::test_constant_product_pool_is_reported_as_an_unverified_fee PASSED [ 88%]
+audit3/review/findings16/test_task_b.py::TestInterruptedRunHeader::test_interrupt_path_reports_zero_cycles PASSED [100%]
+
+============================== 9 passed in 0.26s ==============================

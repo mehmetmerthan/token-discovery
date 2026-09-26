@@ -1,0 +1,37 @@
+== F1: what the real1 headline sums
+report.txt line 9: 'simulated net profit  $69.6780'
+trades in trades.jsonl: 174; sum profit_usd = $69.6780
+report.json total_profit_usd = $69.6780; total_trades = 174
+max |profit_usd - legs| over all trades = 9.22e-07 (trades carry no transfer legs)
+trades with nonzero costs.travel_costs_usd: 0
+routes in report.json: 145; routes whose profit_usd != sum of their trades: 0
+sum route travel_cost_usd = $39.76  -> real net = $29.92
+  withdrawal fees $29.16 + deposit gas $10.60 = $39.76
+real1 build (70b9397, last commit before the 09-21 18:00 UTC start):
+  aggregate.py:558: return sum(token.profit_usd for token in self.tokens)
+  aggregate.py:703: summary.profit_usd = sum(trade.profit_usd for trade in trades)
+  render.py:236: " taken from profit)"
+  render.py:254: + f"\n  simulated net profit  ${summary.total_profit_usd:,.4f}"
+  render.py:467: f"  {len(profitable)} token(s) turned a simulated net profit: {names}"
+
+== F2: gas charged in real1 vs measured gas
+chain      swaps  charged$  per swap deposits measured 09-25 table now
+bsc          143     21.45    0.1500       37         0.0058    0.0060
+ethereum       2      5.00    2.5000        2         0.6077    0.0500
+avalanche     27      1.35    0.0500        1         0.0007    0.0500
+arbitrum       1      0.05    0.0500        0         0.0082    0.0310
+base           1      0.02    0.0200        0         0.0024    0.0230
+
+scenario: measured 2026-09-25 (engine chain reads)
+  swap gas: charged $27.87 -> $2.08; gross $69.68 -> $95.47
+  deposit gas: charged $10.60 (recomputed from counts $10.60) -> $1.43 at 150k gas, $0.62 at 65k (a token transfer)
+  net: reported-as-net $69.68, true net then $29.92; at this gas $64.88 (150k deposits) / $65.70 (65k deposits)
+
+scenario: current fallback table
+  swap gas: charged $27.87 -> $2.36; gross $69.68 -> $95.19
+  deposit gas: charged $10.60 (recomputed from counts $10.60) -> $0.37 at 150k gas, $0.16 at 65k (a token transfer)
+  net: reported-as-net $69.68, true net then $29.92; at this gas $65.66 (150k deposits) / $65.87 (65k deposits)
+
+Caveat: static re-pricing of the trades that were booked. Cheaper gas would also have admitted
+cycles the run refused on gas (report: 'too small to carry its own gas 61', 'priced out unprofitable 321')
+and changed rotation timing, so this is not a bound in either direction for a re-run.

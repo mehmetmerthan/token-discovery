@@ -1,0 +1,106 @@
+{
+ "POP": {
+  "token_units": 700.0,
+  "token_min_units": 1400.0,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "WOD": {
+  "token_units": 90.0,
+  "token_min_units": 180.0,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "HANA": {
+  "token_units": 33.0,
+  "token_min_units": 66.0,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "UB": {
+  "token_units": 9.0,
+  "token_min_units": 18.0,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "AKE": {
+  "token_units": 40.0,
+  "token_min_units": 80.0,
+  "quote_units": 0.000953,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "MUBARAK": {
+  "token_units": 40.0,
+  "token_min_units": 80.0,
+  "quote_units": 0.000953,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "AIOZ": {
+  "token_units": 5.0,
+  "token_min_units": 10.0,
+  "quote_units": 0.000953,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "TOKEN": {
+  "token_units": 270.0,
+  "token_min_units": 540.0,
+  "quote_units": 0.000953,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "FLOKI": {
+  "token_units": 11000.0,
+  "token_min_units": 22000.0,
+  "quote_units": 0.000953,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "Q": {
+  "token_units": 28.0,
+  "token_min_units": 100.0,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "BR": {
+  "token_units": 3.0,
+  "token_min_units": 6.0,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "RAIN": {
+  "token_units": null,
+  "token_min_units": null,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ },
+ "COQ": {
+  "token_units": null,
+  "token_min_units": null,
+  "quote_units": 1.0,
+  "withdraw_s": 900.0,
+  "deposit_s": 600.0,
+  "chain": "bsc"
+ }
+}

@@ -1,0 +1,53 @@
+token keys: ['token', 'score', 'viable', 'tradeable', 'strategies', 'routes', 'trades', 'winning_trades', 'losing_trades', 'win_rate', 'profit_usd', 'gross_profit_usd', 'travel_cost_usd', 'net_profit_usd', 'volume_usd', 'capital_usd', 'roi', 'monthly_roi', 'realised_usd_per_hour', 'projected_usd_per_hour', 'sustainable_usd_per_hour', 'breakeven_bps', 'edge_p90_bps', 'edge_max_bps', 'headroom_bps', 'net_headroom_bps', 'opportunity_rate', 'capacity_usd', 'all_routes']
+best_route keys: ['route_id', 'token', 'strategy', 'cex_symbol', 'bridge_symbol', 'needs_stable_conversion', 'gas_usd', 'cex_volume_24h_usd', 'withdrawable', 'withdrawal_fee_token', 'cex_maker_fee_bps', 'cex_taker_fee_bps', 'bridge_taker_fee_bps', 'cex_fee_source', 'max_notional_usd', 'notes', 'pool', 'trades', 'winning_trades', 'losing_trades', 'win_rate', 'profit_usd', 'gross_profit_usd', 'net_profit_usd', 'notional_usd', 'avg_realised_spread_bps', 'breakeven_bps', 'edge_mean_bps', 'edge_p90_bps', 'edge_max_bps', 'headroom_bps', 'net_headroom_bps', 'opportunity_rate', 'capacity_usd', 'cex_depth_bid_usd', 'cex_depth_ask_usd', 'ticks', 'quotes_placed', 'requotes', 'aborted_cycles', 'declined_below_floor', 'sent_below_floor', 'rotations', 'rejected_reference_mismatch', 'rejected_implausible_edge', 'rejected_stale_repeat', 'rejected_stale_pool', 'declined_unproven_edge', 'declined_uneconomic_size', 'declined_unprofitable_taker', 'declined_no_own_followup', 'no_gap_cycles', 'chain_confirmed_cycles', 'is_tradeable', 'rejected_turnover', 'rejected_implausible_outcome', 'declined_participation', 'trimmed_to_participation', 'declined_shallow_pool', 'trimmed_to_depth', 'declined_no_inventory', 'drifted_trades', 'undrifted_trades', 'drift_cost_usd', 'drift_gain_usd', 'drift_gain_capped', 'drift_gain_capped_usd', 'taker_executions', 'maker_fills', 'declined_book_unchanged', 'declined_book_consumed', 'book_trim_usd', 'impacted_trades', 'impacted_cycles', 'own_impact_reconciled', 'own_impact_expired', 'book_market', 'book_levels_gone', 'book_levels_refilled', 'book_levels_expired_unchanged', 'book_levels_relocated', 'book_level_moves', 'conditional_drift_draws', 'thin_drift_draws', 'pooled_drift_draws', 'adverse_drift_draws', 'conditional_drift_samples', 'gas_source', 'followup_observations', 'typical_closing_bps', 'rotations_refused', 'rotations_unearned', 'declined_transfers_suspended', 'travel_cost_usd', 'flat_fee_profit_usd', 'own_impact_cost_usd', 'drift_usd', 'drift_capped_usd', 'costs']
+
+routes with counters: 229
+
+== the 24-slot cap: routes flagged often but confirmed rarely ==
+route                                                        ticks  conf  nogap  opp%    p90    b/e trades stale floor unprof
+WLFI|triangular|ethereum:uniswap:0x7f2869b2|WLFI-USDT+ETH-US  1199     0      0  61.2  105.1   67.7      0     0     0      0
+WLFI|triangular|ethereum:uniswap:0x7f2869b2|WLFI-USDT+ETH-US  1199     0      0  61.2  105.1   67.7      0     0     0      0
+H|two_point|ethereum:uniswap:0xbe26d0e8|H-USDT                1199     0     63  51.2  113.6   73.1      0     0     0      0
+H|two_point|ethereum:uniswap:0xbe26d0e8|H-USDT                1199     0     63  51.2  113.6   73.1      0     0     0      0
+WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT             1199   497    957  44.5   80.8   29.2      9    31    25      0
+WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT             1199   497    957  44.5   80.8   29.2      9    31    25      0
+SKY|triangular|ethereum:uniswap:0x13dffad5|SKY-USDT+BTC-USDT  1199     0    116  43.2   95.9   67.0      0     0     0      0
+SKY|triangular|ethereum:uniswap:0x13dffad5|SKY-USDT+BTC-USDT  1199     0    116  43.2   95.9   67.0      0     0     0      0
+CRV|triangular|ethereum:curve:0x4eBdF703|CRV-USDT+ETH-USDT    1199     0    225  42.7  112.8   43.5      0     0     0      0
+CRV|triangular|ethereum:curve:0x4eBdF703|CRV-USDT+ETH-USDT    1199     0    225  42.7  112.8   43.5      0     0     0      0
+QI|triangular|avalanche:pangolin:0xE530dC20|QI-USDT+AVAX-USD  1199   678    951  39.8  137.0   55.9     24    55     3      0
+QI|triangular|avalanche:traderjoe:0x27745168|QI-USDT+AVAX-US  1199   704    984  36.1  134.3   61.4     22    21     8      0
+QI|triangular|avalanche:traderjoe:0x27745168|QI-USDT+AVAX-US  1199   704    984  36.1  134.3   61.4     22    21     8      0
+COQ|triangular|avalanche:traderjoe:0x41aB86EE|COQ-USDT+AVAX-  1199   612   1027  35.2  104.7   63.0      5    38    12      0
+COQ|triangular|avalanche:traderjoe:0x41aB86EE|COQ-USDT+AVAX-  1199   612   1027  35.2  104.7   63.0      5    38    12      0
+HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT           1199   459    800  35.0   45.7   31.4      0     0     0      0
+HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT           1199   459    800  35.0   45.7   31.4      0     0     0      0
+LIT|two_point|ethereum:uniswap:0x6195aa33|LIT-USDT            1199     0    115  30.9  114.5   86.8      0     0     0      0
+LIT|two_point|ethereum:uniswap:0x6195aa33|LIT-USDT            1199     0    115  30.9  114.5   86.8      0     0     0      0
+CHIP|two_point|arbitrum:uniswap:0x49340Dbb|CHIP-USDT          1199   123    801  29.1   32.7   16.2      0     0     0      0
+CHIP|two_point|arbitrum:uniswap:0x49340Dbb|CHIP-USDT          1199   123    801  29.1   32.7   16.2      0     0     0      0
+FLOKI|triangular|bsc:pancakeswap:0x231d9e71|FLOKI-USDT+BNB-U  1199   521    870  27.8   56.2   41.8      0     0     0      0
+ETHFI|triangular|ethereum:uniswap:0x553f5e94|ETHFI-USDT+ETH-  1199     0    218  24.6   92.8   71.3      0     0     0      0
+ETHFI|triangular|ethereum:uniswap:0x553f5e94|ETHFI-USDT+ETH-  1199     0    218  24.6   92.8   71.3      0     0     0      0
+BABYDOGE|triangular|bsc:pancakeswap:0xc736cA3d|BABYDOGE-USDT  1199   478    949  19.8   47.0   41.8      0     0     0      0
+BABYDOGE|triangular|bsc:pancakeswap:0xc736cA3d|BABYDOGE-USDT  1199   478    949  19.8   47.0   41.8      0     0     0      0
+PLAY|two_point|base:pancakeswap:0xf1CaCd7E|PLAY-USDT          1199   495    715  17.4   50.3   40.0      0     0     0      0
+PLAY|two_point|base:pancakeswap:0xf1CaCd7E|PLAY-USDT          1199   495    715  17.4   50.3   40.0      0     0     0      0
+PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-USDT  1199   674    943  17.1  135.7  106.0     23    47     1      9
+PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-USDT  1199   674    943  17.1  135.7  106.0     23    47     1      9
+
+== believability ceiling polluted by an implausible screen edge ==
+PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-USDT           implausible=2 edge_max=995 trades=23 implausible_outcome=0
+PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-USDT           implausible=2 edge_max=995 trades=23 implausible_outcome=0
+
+== implausible outcome refusals per route ==
+ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+ETH-USDT     refused=2 edge_max=255 trades=1 profit=0.53
+ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+ETH-USDT     refused=2 edge_max=255 trades=1 profit=0.53
+MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT+BNB-USDT    refused=1 edge_max=349 trades=0 profit=0.00
+MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT+BNB-USDT    refused=1 edge_max=349 trades=0 profit=0.00
+ENA|triangular|ethereum:uniswap:0xc3Db44AD|ENA-USDT+ETH-USDT           refused=2 edge_max=182 trades=0 profit=0.00
+ENA|triangular|ethereum:uniswap:0xc3Db44AD|ENA-USDT+ETH-USDT           refused=2 edge_max=182 trades=0 profit=0.00
+ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-USDT           refused=3 edge_max=302 trades=0 profit=0.00
+ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-USDT           refused=3 edge_max=302 trades=0 profit=0.00
+DUSK|two_point|ethereum:uniswap:0xFf29D3E5|DUSK-USDT                   refused=2 edge_max=170 trades=1 profit=-0.71
+DUSK|two_point|ethereum:uniswap:0xFf29D3E5|DUSK-USDT                   refused=2 edge_max=170 trades=1 profit=-0.71

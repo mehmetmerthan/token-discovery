@@ -1,0 +1,19 @@
+scanned scripts: live_once.py, live_status.py, rehearse_live.py, kucoin_preflight.py
+not scanned: scripts/run_shadow.py, every arbsim/live/*.py module, any new script
+
+CONTROLS (must be caught):
+  caught  keyword armed=flag (project's own control)  <- any_call_naming_armed_passes_the_li
+  caught  object.__setattr__ (project's own control)  <- nothing_reaches_around_the_seals
+  caught  vars()[...] (project's own control)  <- nothing_reaches_around_the_seals, nothing_assigns_through_a_call
+
+CANDIDATE EDITS:
+  PASSES THE TRIPWIRE  alias + positional (EvmTrader: rpc, wallet, rails, armed)
+  PASSES THE TRIPWIRE  alias + positional (KuCoinTrader: session, credentials, armed)
+  PASSES THE TRIPWIRE  alias + positional (SafetyRails: directory, armed)
+  PASSES THE TRIPWIRE  dataclasses.replace with a ** dict
+  PASSES THE TRIPWIRE  slot descriptor __set__ (bypasses the runtime seal too)
+  PASSES THE TRIPWIRE  subclass that overrides armed
+  PASSES THE TRIPWIRE  exec of a string
+  PASSES THE TRIPWIRE  environment read through a bare name
+
+baseline (unmodified live_once.py) caught by: nothing (clean)

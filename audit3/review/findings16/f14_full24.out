@@ -1,0 +1,4 @@
+report.json: 648 trades, $545.63, 9582 ticks, generated 2026-09-21T04:00:04
+trades.jsonl: 682 trades, $554.62; ticks.jsonl last index 10087; trades.csv rows 648
+trades.jsonl up to the snapshot tick: 648 trades, $545.63; after it: 34 trades, $8.99
+run.lock still present: True -> pid=10008 started=1789894779

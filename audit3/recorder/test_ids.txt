@@ -1,0 +1,3 @@
+AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USDT
+POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT
+WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT

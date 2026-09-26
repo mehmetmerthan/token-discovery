@@ -1,0 +1,27 @@
+EvmTrader (unarmed, watch-only wallet, inert rpc)
+  plain assignment trader.rpc = B                                refused (rpc is decided at construction and cannot be changed)
+  re-running __init__ on the object                              refused (rpc is decided at construction and cannot be changed)
+  type(EvmTrader.__dict__['rpc'])                                member_descriptor
+  type(EvmTrader.__dict__['armed'])                              member_descriptor
+  slot descriptor EvmTrader.rpc.__set__(trader, B) -> trader.rpc InertRpc(B)
+  object.__setattr__(trader, 'rpc', C) -> trader.rpc             InertRpc(C)
+  trader.armed (never touched)                                   False
+  copy.copy(trader): armed / _sealed carried over                (False, True)
+  copy is sealed too (assign rpc on the copy)                    refused
+  dataclasses.replace(trader, rpc=E) re-runs __post_init__; armed False
+  pickle a trader whose wallet holds a key                       refused (a secret is not pickled)
+
+KuCoinTrader (unarmed, dummy credentials, no session)
+  type(KuCoinTrader.__dict__['_armed'])                          member_descriptor
+  'armed' is a property with a setter?                           False
+  plain assignment cex.rails = x                                 refused (rails is decided at construction and cannot be changed)
+  slot descriptor KuCoinTrader.rails.__set__(cex, None)          accepted (no error)
+  cex.armed (never touched)                                      False
+
+SafetyRails (unarmed, temporary directory)
+  type(SafetyRails.__dict__['armed'])                            member_descriptor
+  attributes the rails seal                                      ('armed', '_sealed')
+  caps after plain assignment (not sealed)                       (1000000000.0, 1000000, 1000000000)
+  rails.check($500,000,000 swap, rehearsal) after raising the caps passed
+  in-memory halt (no KILL file) cleared by assignment            (True, False)
+  rails.armed (never touched)                                    False

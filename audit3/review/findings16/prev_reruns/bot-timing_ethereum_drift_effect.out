@@ -1,0 +1,10 @@
+token     n legs zero  charged$ raw block$ if all x1.0$ if all x1.12$  booked$
+PHA      23   10   13    -49.96     -31.60       -71.11        -79.50    -6.68
+QNT       2    1    1     -2.96      -1.87        -3.73         -4.17    -1.48
+ANYONE    1    1    0     -0.25      -0.16        -0.16         -0.18     1.00
+DUSK      1    1    0     -1.76      -1.11        -1.11         -1.24    -0.71
+FLOKI     1    0    1      0.00       0.00         0.00          0.00     0.56
+
+ethereum routes: charged $-54.93; if every trade drew a one-block move: $-76.11 (x1.0) / $-85.10 (x1.12)
+difference vs charged: $-21.18 (x1.0) / $-30.17 (x1.12)
+negative difference = the run UNDER-charged drift (overstated profit) on these routes

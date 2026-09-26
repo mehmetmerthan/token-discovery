@@ -1,0 +1,15 @@
+== (a) engine: route T00 hit one transient read failure on tick 0; the node answered on ticks 1-19
+rpc failures 1; unreadable set: ['T00']
+  T01: evaluated 16 times; trades 1
+  T00: evaluated 0 times; trades 0
+  report: rpc requests / failures                    18 / 1
+  report: routes whose pool could not be read          1
+  report: (Uniswap V4 keeps every pool in one singleton contract and
+  report: Curve exposes coins()/balances(), so neither answers the probe)
+  report: 1 token(s) EXCLUDED: pool cannot be read on
+  report: accumulate an edge they have no way to act on. Uniswap V4 keeps
+  report: pools in one singleton contract and Curve exposes
+
+== (b) EvmRpcClient.identity after one RpcUnavailable
+first identity -> None; second identity (node healthy now) -> None; eth_calls made by the second attempt: 0
+a fresh client with the healthy node -> kind=v2

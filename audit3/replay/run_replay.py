@@ -1,0 +1,184 @@
+"""Run replay3 over a recording for a grid of cells, per route.
+
+    python audit3/replay/run_replay.py --file out/taker_reality_pop_day2.jsonl \
+        --out audit3/replay/results/pop_day2.json [--cells core] [--gas 0.0057] \
+        [--fees audit3/replay/withdraw_fees.json] [--routes POP,...] [--phases]
+
+``--fees`` is a JSON map {token: {"token_usd": x, "quote_usd": y,
+"withdraw_s": w, "deposit_s": d}} with the venue's published withdrawal fee
+of the token and of the route's quote asset on its chain, in USD, and the
+assumed delays; missing tokens fall back to $1 / $1 / 900 s / 600 s.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+import sys
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import replay3 as R  # noqa: E402
+
+ENGINE = R.Cell(cadence=6, latency=2.0, memory="exact", half_life=2000.0,
+                strict=False, bucket=0.0, repeat_guard=True, require_followup=True,
+                bridge_half_spread=0.0001)
+
+CELLS = {
+    # the engine's rules, unbounded inventory
+    "engine": ENGINE,
+    # the 2026-09-25 audit's key cell: no repeat guard / follow-up rule
+    "a2_S": replace(ENGINE, repeat_guard=False, require_followup=False),
+    "a2_P": replace(ENGINE, repeat_guard=False, require_followup=False, memory="price"),
+    "a2_T": replace(ENGINE, repeat_guard=False, require_followup=False, memory="pct1"),
+    "a2_none": replace(ENGINE, repeat_guard=False, require_followup=False, memory="none"),
+    # the 2026-09-25 audit's sizing too: no exchange-depth cap, break-even at $300
+    "a2x_S": replace(ENGINE, repeat_guard=False, require_followup=False,
+                     cex_depth_cap=False, breakeven_nominal=300.0),
+    "a2x_none0": replace(ENGINE, repeat_guard=False, require_followup=False,
+                         cex_depth_cap=False, breakeven_nominal=300.0, memory="none",
+                         half_life=0.0),
+    "a2x_P0": replace(ENGINE, repeat_guard=False, require_followup=False,
+                      cex_depth_cap=False, breakeven_nominal=300.0, memory="price",
+                      half_life=0.0),
+    "a2x_S0": replace(ENGINE, repeat_guard=False, require_followup=False,
+                      cex_depth_cap=False, breakeven_nominal=300.0, half_life=0.0),
+    # and their memory reading: every row, release on growth, last size only
+    "a2m_P0": replace(ENGINE, repeat_guard=False, require_followup=False,
+                      cex_depth_cap=False, breakeven_nominal=300.0, memory="price",
+                      half_life=0.0, memory_every_row=True, a2_memory_rules=True),
+    "a2m_S0": replace(ENGINE, repeat_guard=False, require_followup=False,
+                      cex_depth_cap=False, breakeven_nominal=300.0, half_life=0.0,
+                      memory_every_row=True, a2_memory_rules=True),
+    "a2m_S": replace(ENGINE, repeat_guard=False, require_followup=False,
+                     cex_depth_cap=False, breakeven_nominal=300.0,
+                     memory_every_row=True, a2_memory_rules=True),
+    "a2m_T": replace(ENGINE, repeat_guard=False, require_followup=False,
+                     cex_depth_cap=False, breakeven_nominal=300.0, memory="pct1",
+                     memory_every_row=True, a2_memory_rules=True),
+    "a2_strict": replace(ENGINE, repeat_guard=False, require_followup=False, strict=True),
+    # memory variants under the engine's rules
+    "mem_none": replace(ENGINE, memory="none"),
+    "mem_price": replace(ENGINE, memory="price"),
+    "mem_pct1": replace(ENGINE, memory="pct1"),
+    # own impact variants
+    "imp_300": replace(ENGINE, half_life=300.0),
+    "imp_inf": replace(ENGINE, half_life=float("inf")),
+    "imp_0": replace(ENGINE, half_life=0.0),
+    # strict fill
+    "strict": replace(ENGINE, strict=True),
+    # inventory
+    "inv_500": replace(ENGINE, bucket=500.0),
+    "inv_1000": replace(ENGINE, bucket=1000.0),
+    "inv_2000": replace(ENGINE, bucket=2000.0),
+    "inv_1000_strict": replace(ENGINE, bucket=1000.0, strict=True),
+    # cadence and latency
+    "one_second": replace(ENGINE, cadence=1),
+    "lat_1": replace(ENGINE, latency=1.0),
+    "lat_4": replace(ENGINE, latency=4.0),
+    # the scanner's margin (10 bps) instead of the engine's 30
+    "margin_10": replace(ENGINE, margin_bps=10.0),
+}
+
+GROUPS = {
+    "core": ["engine", "a2_S", "a2_P", "a2_T", "a2_none", "a2_strict", "mem_none",
+             "mem_price", "mem_pct1", "imp_300", "imp_inf", "imp_0", "strict",
+             "inv_500", "inv_1000", "inv_2000", "inv_1000_strict", "one_second",
+             "lat_1", "lat_4", "margin_10"],
+    "quick": ["engine", "a2_S", "strict", "inv_1000"],
+}
+
+
+def summarise(result: dict) -> dict:
+    keep = {k: v for k, v in result.items() if k != "trade_log"}
+    for k, v in list(keep.items()):
+        if isinstance(v, float):
+            keep[k] = round(v, 4)
+    return keep
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--file", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--cells", default="core")
+    ap.add_argument("--gas", type=float, default=None)
+    ap.add_argument("--fees", default=None)
+    ap.add_argument("--routes", default=None, help="comma list of tokens")
+    ap.add_argument("--phases", action="store_true", help="engine cell at all 6 poll phases")
+    ap.add_argument("--nominal", type=float, default=300.0)
+    ap.add_argument("--trades", default=None, help="directory for per-cell trade logs")
+    ap.add_argument("--start", type=float, default=None, help="unix start (inclusive)")
+    ap.add_argument("--end", type=float, default=None, help="unix end (exclusive)")
+    args = ap.parse_args(argv)
+
+    t0 = time.time()
+    data = R.load(Path(args.file), nominal=args.nominal, gas_override=args.gas)
+    fees = json.loads(Path(args.fees).read_text()) if args.fees else {}
+    wanted = {t.strip().upper() for t in args.routes.split(",")} if args.routes else None
+    names = GROUPS.get(args.cells, args.cells.split(","))
+    out = {"file": args.file, "gas": args.gas, "cells": {n: asdict(CELLS[n]) for n in names},
+           "routes": {}}
+    for rid, rows in sorted(data.items()):
+        token = rid.split("|")[0]
+        if wanted and token.upper() not in wanted:
+            continue
+        if args.start is not None:
+            rows = [r for r in rows if r.t >= args.start]
+        if args.end is not None:
+            rows = [r for r in rows if r.t < args.end]
+        if len(rows) < 60:
+            continue
+        tri = "|triangular|" in rid
+        f = dict(fees.get(token, {}))
+        if "token_units" in f:
+            # published fees are in units: value them at this window's own prices
+            mid0 = 0.5 * (rows[0].bids[0][0] + rows[0].asks[0][0])
+            f["token_usd"] = f["token_units"] * mid0
+            f["quote_usd"] = f.get("quote_units", 1.0) * (rows[0].bridge if tri else 1.0)
+        route_out = {"rows": len(rows), "hours": round((rows[-1].t - rows[0].t) / 3600, 3),
+                     "first": rows[0].t, "last": rows[-1].t, "cells": {}}
+        for name in names:
+            cell = replace(
+                CELLS[name],
+                withdraw_fee_token_usd=f.get("token_usd", 1.0),
+                withdraw_fee_quote_usd=f.get("quote_usd", 1.0),
+                withdraw_delay=f.get("withdraw_s", 900.0),
+                deposit_delay=f.get("deposit_s", 600.0),
+            )
+            res = R.replay(rows, tri, cell)
+            route_out["cells"][name] = summarise(res)
+            if args.trades:
+                d = Path(args.trades)
+                d.mkdir(parents=True, exist_ok=True)
+                with (d / f"{Path(args.file).stem}_{token}_{name}.jsonl").open("w") as fh:
+                    for tr in res["trade_log"]:
+                        fh.write(json.dumps(tr) + "\n")
+        if args.phases:
+            ph = []
+            for p in range(6):
+                res = R.replay(rows, tri, replace(CELLS["engine"], phase=p))
+                ph.append(summarise(res))
+            route_out["phases"] = ph
+            route_out["phase_delivered"] = {
+                "mean": round(statistics.mean(x["delivered"] for x in ph), 4),
+                "min": round(min(x["delivered"] for x in ph), 4),
+                "max": round(max(x["delivered"] for x in ph), 4),
+            }
+        out["routes"][rid] = route_out
+        e = route_out["cells"].get("engine") or next(iter(route_out["cells"].values()))
+        print(f"{token:10} {route_out['hours']:6.2f} h  engine: {e['trades']:4d} trades "
+              f"decided ${e['decided']:8.2f} delivered ${e['delivered']:8.2f} "
+              f"still6 {e['still_6s']:.2f} pass {e['pass']}", flush=True)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(json.dumps(out, indent=1))
+    print(f"wrote {args.out} in {time.time() - t0:.0f}s")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

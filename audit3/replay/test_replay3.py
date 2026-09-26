@@ -1,0 +1,138 @@
+"""Hand-computed checks for replay3 (run: python -m pytest audit3/replay -q -o addopts="")."""
+
+import math
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import replay3 as R  # noqa: E402
+
+
+def approx(a, b, tol=1e-9):
+    return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
+
+
+def test_walks():
+    base, spent, consumed, ex = R.walk_buy(((1.0, 10.0), (1.1, 10.0)), 15.0)
+    assert approx(base, 10.0 + 5.0 / 1.1) and approx(spent, 15.0) and not ex
+    assert consumed == [(1.0, 10.0), (1.1, 5.0 / 1.1)]
+    sold, got, consumed, ex = R.walk_sell(((1.0, 10.0), (0.9, 10.0)), 12.0)
+    assert approx(got, 10.0 + 2 * 0.9) and not ex
+    _, _, _, ex = R.walk_sell(((1.0, 1.0),), 2.0)
+    assert ex
+
+
+def test_two_point_buy_cex_by_hand():
+    # buy $50 at 0.99, sell into a 1:1 pool with 25 bps fee, class-1 fee x 0.8
+    pool = R.PoolState(1_000_000.0, 1_000_000.0, 0.0025)
+    c = R.price_cycle("buy_cex", 50.0, ((0.98, 1000.0),), ((0.99, 1000.0),), pool,
+                      1.0, False, 0.0008, 0.0008, 0.006)
+    base = 50.0 / 0.99
+    x = base * 0.9975
+    out = 1_000_000.0 * x / (1_000_000.0 + x)
+    assert approx(c.profit, out - 50.0 - 50.0 * 0.0008 - 0.006)
+    assert c.dex_side == "sell_base" and approx(c.dex_amount, base)
+
+
+def test_two_point_buy_dex_by_hand():
+    pool = R.PoolState(1_000_000.0, 1_000_000.0, 0.0025)
+    c = R.price_cycle("buy_dex", 50.0, ((1.02, 1000.0),), ((1.03, 1000.0),), pool,
+                      1.0, False, 0.0024, 0.0008, 0.006)
+    x = 50.0 * 0.9975
+    base = 1_000_000.0 * x / (1_000_000.0 + x)
+    got = base * 1.02
+    assert approx(c.profit, got - got * 0.0024 - 50.0 - 0.006)
+
+
+def test_triangular_both_ways_by_hand():
+    # pool quoted in BNB at 0.001 BNB/token, BNB $800: token $0.80
+    pool = R.PoolState(1_000_000.0, 1_000.0, 0.0001)
+    bnb = 800.0
+    c = R.price_cycle("buy_cex", 80.0, ((0.78, 1e6),), ((0.79, 1e6),), pool,
+                      bnb, True, 0.0024, 0.0008, 0.006)
+    base = 80.0 / 0.79
+    x = base * (1 - 0.0001)
+    out_bnb = 1_000.0 * x / (1_000_000.0 + x)
+    usd = out_bnb * bnb
+    assert approx(c.profit, usd - usd * 0.0008 - 80.0 - 80.0 * 0.0024 - 0.006)
+    c2 = R.price_cycle("buy_dex", 80.0, ((0.82, 1e6),), ((0.83, 1e6),), pool,
+                       bnb, True, 0.0024, 0.0008, 0.006)
+    q_in = 80.0 / bnb
+    xin = q_in * (1 - 0.0001)
+    base2 = 1_000_000.0 * xin / (1_000.0 + xin)
+    got = base2 * 0.82
+    cost = q_in * bnb
+    assert approx(c2.profit, got - got * 0.0024 - cost - cost * 0.0008 - 0.006)
+
+
+def test_reprice_same_pool_equals_decided():
+    pool = R.PoolState(2_000_000.0, 1_000_000.0, 0.0025)
+    for d, bids, asks in (("buy_cex", ((0.49, 1e5),), ((0.495, 1e5),)),
+                          ("buy_dex", ((0.51, 1e5),), ((0.515, 1e5),))):
+        c = R.price_cycle(d, 40.0, bids, asks, pool, 1.0, False, 0.001, 0.001, 0.01)
+        again = R.reprice_dex(c, pool, bids, asks, 1.0, False, 0.001, 0.001, 0.01)
+        assert approx(again, c.profit, 1e-7), (d, again, c.profit)
+
+
+def test_reprice_pool_moved_against_us():
+    pool = R.PoolState(2_000_000.0, 1_000_000.0, 0.0025)
+    c = R.price_cycle("buy_cex", 40.0, ((0.49, 1e5),), ((0.495, 1e5),), pool,
+                      1.0, False, 0.001, 0.001, 0.01)
+    lower = R.PoolState(2_000_000.0, 990_000.0, 0.0025)  # pool fell 1%
+    worse = R.reprice_dex(c, lower, (), (), 1.0, False, 0.001, 0.001, 0.01)
+    assert worse < c.profit
+    base = c.dex_amount
+    assert approx(c.profit - worse, (1_000_000.0 - 990_000.0) * base * 0.9975 / (2_000_000.0 + base * 0.9975), 1e-6)
+
+
+def test_memory_price_and_moved():
+    m = R.Memory("exact")
+    asks = ((1.00, 10.0), (1.01, 7.0))
+    assert m.effective("asks", asks, 0.0) == asks
+    m.record("asks", [(1.00, 4.0)], asks, 0.0)
+    assert m.effective("asks", asks, 6.0) == ((1.00, 6.0), (1.01, 7.0))
+    # the order moves to 1.02 with the same size 10: follow it
+    moved = ((1.01, 7.0), (1.02, 10.0))
+    assert m.effective("asks", moved, 12.0) == ((1.01, 7.0), (1.02, 6.0))
+    # price mode forgets it
+    p = R.Memory("price")
+    p.effective("asks", asks, 0.0)
+    p.record("asks", [(1.00, 4.0)], asks, 0.0)
+    assert p.effective("asks", moved, 6.0) == moved
+    # pct1 follows a 0.5% size change, exact does not
+    for mode, expect in (("exact", ((1.02, 10.05),)), ("pct1", ((1.02, 6.05),))):
+        q = R.Memory(mode)
+        q.effective("asks", ((1.00, 10.0),), 0.0)
+        q.record("asks", [(1.00, 4.0)], ((1.00, 10.0),), 0.0)
+        got = q.effective("asks", ((1.02, 10.05),), 6.0)
+        assert all(approx(a[1], b[1]) for a, b in zip(got, expect)), (mode, got)
+
+
+def _row(t, spot, bid, ask, size=1_000.0):
+    return R.Row(t=t, spot=spot, reference=spot, bridge=1.0,
+                 bids=((bid, size),), asks=((ask, size),), sequence=int(t),
+                 cex_fee=0.001, bridge_fee=0.001, dex_fee=0.0025,
+                 reserve_base=5_000_000.0, gas_usd=0.006, max_notional=1000.0, kcs=0.2)
+
+
+def test_replay_needs_followup_and_memory_stops_reeating():
+    # pool at 1.00; a resting ask at 0.99 (100 bps under) that never moves
+    rows = [_row(float(t), 1.0, 0.985, 0.99, size=50.0) for t in range(0, 120)]
+    cell = R.Cell(cadence=6, memory="exact", half_life=0.0, bucket=0.0)
+    out = R.replay(rows, False, cell)
+    # first qualifying tick opens a follow-up, second trades; the ask is then
+    # consumed ($49.50 of it) and the rest is below the floor/break-even
+    assert out["trades"] == 1, out
+    none = R.replay(rows, False, R.Cell(cadence=6, memory="none", half_life=0.0, bucket=0.0))
+    # without memory the repeat guard (reference must move 5 bps) still blocks it
+    assert none["trades"] == 1
+
+
+def test_replay_gate_counts():
+    rows = []
+    for t in range(0, 3600):
+        spot = 1.0 + 0.002 * math.sin(t / 30.0)  # the pool wanders +/- 20 bps
+        rows.append(_row(float(t), spot, 0.985, 0.99, size=30.0))
+    out = R.replay(rows, False, R.Cell(cadence=6, memory="none", half_life=0.0, bucket=0.0))
+    assert out["trades"] > 10 and out["still_6s"] == 1.0

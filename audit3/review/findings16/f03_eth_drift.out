@@ -1,0 +1,18 @@
+== Part 1: synthetic 12 s chain, 6 s reads, 15 s latency, one-block reversal M = 100 bps
+conditional samples 400; exactly 0.0: 210 (52%)
+elapsed of every sample: [6.0] s -> nonzero samples rescaled x1.581 (a per-block sample would be x1.118)
+mean draw -75.4 bps; share of draws = 0: 52%; nonzero draw value -158.1 bps
+truth for a tx landing >= 1 block later: -100.0 bps on every trade
+=> model under-charges by 24.6 bps on average (x1.0 truth) or 36.4 bps (x1.118 truth); half the trades are charged nothing
+thin regime (< 8 samples, draw = worst sample): samples [0.0, 100.0, 100.0, 100.0] -> draw -158.1 bps (over-charges by 58% until 8 samples exist)
+
+== Part 2: audit2/engine_run Ethereum trades (read only)
+token     n zero  charged$   A: every trade one-block move x1.118  B: same, x1.0
+ANYONE    1    0     -0.25                                  -0.18          -0.16
+DUSK      1    0     -1.76                                  -1.24          -1.11
+FLOKI     1    1      0.00   (no nonzero sample drawn: cannot size)
+PHA      23   13    -49.96                                 -80.19         -71.72
+QNT       2    1     -2.96                                  -4.17          -3.73
+total charged $-54.93; A $-85.78 (under-charge $30.85); B $-76.73 (under-charge $21.80)
+A/B assume each zero-draw trade would have faced the route's mean one-block move; a route whose
+pool genuinely did not move in the block gets less. Only PHA has enough zero draws to matter.

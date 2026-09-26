@@ -27,3 +27,14 @@ audit2/study_popbook/*.rawlogs
 audit2/study_onchain/*.jsonl
 audit2/study_onchain/_partial.*
 audit2/**/__pycache__/
+
+# independent audit 2026-09-26: keep code and small results, not raw data
+audit3/engine_full/
+audit3/engine_*/
+audit3/*.jsonl
+audit3/*.log
+audit3/*.err
+audit3/**/*.jsonl
+audit3/**/cache/
+audit3/**/__pycache__/
+audit3/recordings/

@@ -1,0 +1,69 @@
+# audit3 working notes (independent audit 2026-09-26) -- facts established, with evidence paths
+
+## Setup
+- Branch independent-audit-2 from independent-audit (= main + 2026-09-25 audit files; arbsim/, scripts/,
+  tests/, config.yaml byte-identical to main). Checking out main would have deleted 149 tracked audit2 files.
+- Clock: KuCoin 0.659 s ahead of this machine, RTT 0.42 s (audit3/phase1/fees_gas_clock.txt).
+- Rate budget: engine KuCoin 9/s (audit3/config_engine.yaml), scan KuCoin 3/s (audit3/run_scan.py),
+  DexScreener 2.5 + 1.5. Recorder uses KuCoin websocket (no REST).
+
+## Long runs
+- Engine: audit3/engine_full (started 2026-09-26 10:04:32 UTC, --duration 93600, --max-evaluations 1000,
+  --evm-only, hourly checkpoint) via audit3/run_engine.py (observation-only wrappers: audit_ticks.jsonl,
+  audit_cycles.jsonl, audit_verify.jsonl [shadow check +0/+1/+2/+6 s], routes_at_start.jsonl, net_pos probe).
+  Earlier partial runs: audit3/engine_pre (15 min, valid shadow checks; +2 s pool reads delayed to ~6 s).
+- Scan: audit3/venues_full.jsonl (started 10:05:06 UTC, 24 h, all venues/chains, --fee-discount,
+  --sizes 10,25,50,100,300,1000). Partial first 30 min in audit3/venues_full_pre.jsonl (default sizes).
+- Halved-floor scan: starts automatically when the main scan exits (audit3/start_halved_scan.ps1,
+  waiter PID 32988) -> audit3/venues_halved.jsonl, 12 h, --min-volume 10000 --min-liquidity 25000.
+
+## Phase 0
+- pytest 1,720 passed (74 s); selftest 8/8 groups (audit3/pytest_baseline.txt, selftest_baseline.txt).
+- Raw files all parse; windows as claimed (audit3/phase0_rawfiles.txt).
+- Discovery 2026-09-26 09:47 UTC (EVM only): 996 markets, 840 USDT, 431 low vol, 181 no contract,
+  224 candidates, 93-94 tokens with pools, 2,311 pools seen, 229 accepted, 135 routes (49 2pt/86 tri)
+  over 90 tokens; tax drop GIGGLE; depth 93 verified/3 capped (BR $50, BLUAI $25, AIXBT $500)/1 dropped
+  (SUSHI)/37 unquotable; 133-136 simulated.
+- All chains (shipped floors): 210 routes/134 tokens; 71 on chains without an RPC reader (Solana 63,
+  Sui 5, Tron 2, zkSync 1) (audit3/discover_allchains/routes.json).
+
+## Phase 1 established
+- 4 taker cycles: engine vs independent implementation agree to 1 ppm over 400 random cases
+  (audit3/phase1/test_cycles_differential.py).
+- Fees: 0 of 91 route markets differ from ticker class; 840 USDT markets 367/220/253 class 1/2/3;
+  maker == taker on all (fees_gas_clock.txt).
+- Gas (09-26 ~10:15 UTC): BSC 0.05 gwei $0.0058/swap; ETH $0.026; Base $0.0024; Arb $0.008.
+- Depth vs PancakeSwap QuoterV2, same block (audit3/phase1/router_depth.txt): 33/35 BSC V3 routes within
+  +-4 bps at <= $300; BR -20 bps at its $50 cap, BLUAI -21 bps at its $25 cap (inside the 25 bps
+  tolerance -> overstates up to ~20 bps there); model conservative at large sizes on many pools.
+  Sequential (non-same-block) reads showed +-27 bps on POP = pool moving between calls
+  (router_depth_sequential.txt).
+- Withdrawal fees: 0 mismatches vs KuCoin currencies (POP 700/min 1400, WOD 90, Q 28, FLOKI 11000,
+  USDT BEP20 $1, USDT ERC20 5.5 + 0.2% rate). BSC deposits credited after 15 blocks (~7 s) vs assumed 120 s.
+- Engine book age at decision: median 2.43 s, p90 3.79 s (clock-corrected) with ~45 books/tick at 9/s.
+- Shadow checks (first hour): Q booked -$12.03 on 2 trades decided +$1.13 because drift drew -658 bps
+  (most adverse of <8 own follow-ups); market at +2 s delivered -$0.66. ATH (engine_pre): drift 0 on an
+  Ethereum route (finding 3) booked +$0.62, market -$0.37.
+- ROBO phantom (audit3/phase1/robo_phantom.py/.out): scanner "open"/"clean" on 6 venues every sample;
+  selling into the pool returns 0 USDC (no liquidity below the tick). 8 of 97 open routes in the first
+  hour rested on unquoted spot prices (6 ROBO, MEXC SPELL, VISTA).
+- Scanner default sizes (100/300/1000) hide $10-$50 opportunities (POP-type); my scan adds 10/25/50.
+- MEXC transfer status: /api/v3/capital/config/getall needs a key; web endpoints blocked. MEXC identity is
+  by symbol + pool (not contract).
+- Live path (audit3/review/live/live_safety.md): unarmed code cannot broadcast/order; low-severity gaps.
+- 16 prior findings (audit3/review/findings16/findings.md): all reproduce; F5/F6/F14 $ wrong; new N1
+  (depth audit quotes Uniswap's pool for V3 forks), N2 (one transient RPC failure = unreadable forever),
+  N3 (Solidly stable priced as CPMM), N4-N12 low/info. F13 direction: ignoring a fee overstates profit.
+
+## Phase 2/3 tools
+- Replay: audit3/replay/replay3.py (+test_replay3.py, 9 tests), run_replay.py (cells), table.py.
+  Cross-check vs audit2 (their rules: a2m_* cells): POP day2 -11%, POP 09-25 -3%, WOD 09-25 -18%,
+  HANA +6%; no-impact S cell +4%. Engine-faithful cell adds the 5 bps repeat guard + follow-up rule.
+- Historical (engine cell, $0.0057 gas): POP night 31 tr $12.81 / day2 127 tr $22.26 / 09-25 43 tr $9.36;
+  WOD 09-25 56 tr $11.39; HANA 8 tr $3.39 (fail); AKE, MUBARAK lose (audit3/replay/results/hist_table.txt).
+- Recorder: audit3/recorder/record.py (KuCoin ws depth50, REST via scan_venues parsers, Multicall3 pools),
+  make_specs.py; 90 s test OK (audit3/recordings/test_90s.jsonl).
+- Hedge: audit3/phase3/hedge_check.py -- POP, WOD, PAAL no perp anywhere; FLOKI, Q, ROBO, HANA, UB, AKE, ZAMA
+  perps on 6-10 venues.
+- Turnover: audit3/phase3/turnover.py (KuCoin 1-min candles). POP 09-25 window $9,297; WOD $40,385.
+- Participation budget (10% of min(cex vol, pool vol)): POP ~$255/h, WOD $733/h.

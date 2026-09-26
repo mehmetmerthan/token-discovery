@@ -1,0 +1,60 @@
+=== out/taker_reality_1.jsonl
+   55.2 MB, 62,634 lines, 0 unparseable, types {'row': 62634}
+   window 2026-09-21 12:58:03 -> 2026-09-21 15:57:59 UTC, 3.00 h, 10,439 distinct timestamps
+   gaps > 5 s: 11 totalling 1.0 min; 2026-09-21 14:09:14+6s 2026-09-21 14:41:21+6s 2026-09-21 14:39:17+6s 2026-09-21 14:37:43+6s 2026-09-21 14:41:40+6s
+        10,439  BR|two_point|bsc:pancakeswap:0xe2461367|BR-USDT
+        10,439  UB|two_point|bsc:pancakeswap:0x916F992D|UB-USDT
+        10,439  AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USDT
+        10,439  RAIN|triangular|arbitrum:uniswap:0xd13040d4|RAIN-USDT+ETH-USDT
+        10,439  HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT
+        10,439  COQ|triangular|avalanche:traderjoe:0x41aB86EE|COQ-USDT+AVAX-USDT
+=== out/taker_reality_final.jsonl
+   228.3 MB, 213,830 lines, 0 unparseable, types {'row': 213830}
+   window 2026-09-22 19:33:30 -> 2026-09-23 07:33:30 UTC, 12.00 h, 42,766 distinct timestamps
+   gaps > 5 s: 2 totalling 0.4 min; 2026-09-23 06:02:45+15s 2026-09-23 06:03:07+6s
+        42,766  MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT+BNB-USDT
+        42,766  AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USDT
+        42,766  TOKEN|triangular|bsc:pancakeswap:0x05616b7B|TOKEN-USDT+BNB-USDT
+        42,766  AIOZ|triangular|bsc:pancakeswap:0x80968a47|AIOZ-USDT+BNB-USDT
+        42,766  POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT
+=== out/blocks_final.jsonl
+   177.1 MB, 419,211 lines, 0 unparseable, types {'row': 419211}
+   window 2026-09-23 10:42:03 -> 2026-09-23 18:31:49 UTC, 7.83 h, 59,889 distinct timestamps
+   gaps > 10 s: 1 totalling 5.9 min; 2026-09-23 17:09:13+356s
+        59,889  UB|two_point|bsc:pancakeswap:0x916F992D|UB-USDT
+        59,889  MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT+BNB-USDT
+        59,889  HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT
+        59,888  AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USDT
+        59,888  TOKEN|triangular|bsc:pancakeswap:0x05616b7B|TOKEN-USDT+BNB-USDT
+        59,887  AIOZ|triangular|bsc:pancakeswap:0x80968a47|AIOZ-USDT+BNB-USDT
+        59,881  POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT
+=== out/taker_reality_pop_day2.jsonl
+   43.1 MB, 40,501 lines, 0 unparseable, types {'row': 40501}
+   window 2026-09-24 09:53:14 -> 2026-09-24 21:23:13 UTC, 11.50 h, 40,501 distinct timestamps
+   gaps > 5 s: 10 totalling 1.4 min; 2026-09-24 16:38:30+17s 2026-09-24 17:30:27+9s 2026-09-24 18:58:39+9s 2026-09-24 18:06:11+9s 2026-09-24 20:17:57+9s
+        40,501  POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT
+=== audit2/recordings/taker_1s_day.jsonl
+   189.2 MB, 181,386 lines, 0 unparseable, types {'row': 181386}
+   window 2026-09-25 12:27:50 -> 2026-09-25 21:01:10 UTC, 8.56 h, 30,231 distinct timestamps
+   gaps > 5 s: 15 totalling 2.1 min; 2026-09-25 14:46:36+21s 2026-09-25 13:48:21+14s 2026-09-25 13:48:38+13s 2026-09-25 15:47:42+10s 2026-09-25 15:57:26+9s
+        30,231  UB|two_point|bsc:pancakeswap:0x916F992D|UB-USDT
+        30,231  AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USDT
+        30,231  MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT+BNB-USDT
+        30,231  AIOZ|triangular|bsc:pancakeswap:0x80968a47|AIOZ-USDT+BNB-USDT
+        30,231  HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT
+        30,231  WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT
+=== audit2/recordings/taker_1s_pop.jsonl
+   31.9 MB, 30,066 lines, 0 unparseable, types {'row': 30066}
+   window 2026-09-25 12:30:48 -> 2026-09-25 20:59:08 UTC, 8.47 h, 30,066 distinct timestamps
+   gaps > 5 s: 12 totalling 1.5 min; 2026-09-25 14:46:30+13s 2026-09-25 15:48:24+9s 2026-09-25 14:46:45+9s 2026-09-25 15:48:06+8s 2026-09-25 14:47:38+7s
+        30,066  POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT
+=== out/venues_day1.jsonl
+   481.4 MB, 217,220 lines, 0 unparseable, types {'universe': 44, 'route': 215833, 'sample': 1343}
+   window 2026-09-23 22:27:01 -> 2026-09-24 21:26:37 UTC, 22.99 h, 1,387 distinct timestamps
+   gaps > 180 s: 0 totalling 0.0 min;
+   distinct route ids in route rows: 1,909
+=== audit2/venues_fresh.jsonl
+   113.9 MB, 48,265 lines, 0 unparseable, types {'universe': 12, 'route': 47903, 'sample': 350}
+   window 2026-09-25 14:33:59 -> 2026-09-25 20:33:26 UTC, 5.99 h, 362 distinct timestamps
+   gaps > 180 s: 0 totalling 0.0 min;
+   distinct route ids in route rows: 1,345

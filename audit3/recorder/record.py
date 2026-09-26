@@ -1,0 +1,498 @@
+"""1-second recorder for any CEX-DEX route (audit 2026-09-26). Places nothing.
+
+Records, once a second per route, what a taker would have faced, in a
+superset of the schema of scripts/measure_taker_reality.py so the same
+replay reads both:
+
+* the exchange book, top 20 levels a side, with the venue's timestamp --
+  KuCoin from its public websocket (level2Depth50, pushed on change, no REST
+  budget), every other venue by REST through scripts/scan_venues.py's own
+  book parsers at a per-venue rate;
+* the pool, read on chain every second with one Multicall3 ``aggregate3``
+  per chain (slot0 + liquidity for V3-style pools, getReserves for V2), and
+  the engine's synthetic depth for it (half the feed TVL on each side at the
+  chain price for concentrated pools, the real reserves for V2);
+* the bridge book for triangular routes, the venue's class fee, the pool's
+  fee, gas read from the chain every 10 minutes.
+
+    python audit3/recorder/record.py --specs audit3/recorder/specs.json \
+        --duration 21600 --output audit3/recordings/batch1.jsonl
+
+Specs: a JSON list, one object per route::
+
+    {"route_id", "venue", "symbol", "bridge_symbol" (or null), "token",
+     "strategy" ("two_point"|"triangular"), "chain", "pool", "dex",
+     "base_address", "quote_address", "quote_usd" ("peg"|"bridge"),
+     "fee_bps" (declared pool fee), "tvl_usd", "cex_taker_fee_bps" (class
+     fee before discount), "bridge_taker_fee_bps", "discount",
+     "max_notional_usd" (or null), "needs_stable_conversion"}
+
+Nothing is signed; eth_call only; no API key is read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import math
+import os
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import aiohttp
+from eth_abi import decode, encode
+
+for _secret in ("ARBSIM_EVM_PRIVATE_KEY", "KUCOIN_API_KEY", "KUCOIN_API_SECRET",
+                "KUCOIN_API_PASSPHRASE"):
+    os.environ.pop(_secret, None)
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+log = logging.getLogger("record")
+
+MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11"
+SEL = {
+    "aggregate3": bytes.fromhex("82ad56cb"),
+    "slot0": bytes.fromhex("3850c7bd"),
+    "liquidity": bytes.fromhex("1a686502"),
+    "getReserves": bytes.fromhex("0902f1ac"),
+    "token0": bytes.fromhex("0dfe1681"),
+    "token1": bytes.fromhex("d21220a7"),
+    "decimals": bytes.fromhex("313ce567"),
+    "getBlockNumber": bytes.fromhex("42cbb15c"),
+}
+RPCS = {
+    "bsc": ["https://bsc-dataseed1.bnbchain.org", "https://bsc-rpc.publicnode.com",
+            "https://bsc-dataseed2.defibit.io"],
+    "ethereum": ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org"],
+    "base": ["https://mainnet.base.org", "https://base-rpc.publicnode.com"],
+    "arbitrum": ["https://arb1.arbitrum.io/rpc", "https://arbitrum-one-rpc.publicnode.com"],
+    "optimism": ["https://mainnet.optimism.io", "https://optimism-rpc.publicnode.com"],
+    "avalanche": ["https://api.avax.network/ext/bc/C/rpc", "https://avalanche-c-chain-rpc.publicnode.com"],
+}
+NATIVE = {"bsc": "BNB", "ethereum": "ETH", "base": "ETH", "arbitrum": "ETH",
+          "optimism": "ETH", "avalanche": "AVAX"}
+LATENCY = {"bsc": 2.0, "arbitrum": 2.0, "base": 4.0, "optimism": 4.0, "avalanche": 4.0,
+           "ethereum": 15.0}
+LEVELS = 20
+NOMINAL = 300.0
+SWAP_GAS = 150_000
+
+
+# ---------------------------------------------------------------------------
+# chain
+# ---------------------------------------------------------------------------
+
+
+class Chain:
+    def __init__(self, session: aiohttp.ClientSession, name: str) -> None:
+        self.session = session
+        self.name = name
+        self.urls = RPCS[name]
+        self.i = 0
+        self.failures = 0
+
+    async def rpc(self, method: str, params: list):
+        body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        last = None
+        for _ in range(len(self.urls)):
+            url = self.urls[self.i % len(self.urls)]
+            try:
+                async with self.session.post(url, json=body,
+                                             timeout=aiohttp.ClientTimeout(total=4)) as r:
+                    j = await r.json(content_type=None)
+                if "result" in j:
+                    return j["result"]
+                last = j.get("error")
+            except Exception as exc:  # noqa: BLE001
+                last = exc
+            self.i += 1
+            self.failures += 1
+        raise RuntimeError(f"{self.name} rpc failed: {last}")
+
+    async def multicall(self, calls: list[tuple[str, bytes]]) -> list[tuple[bool, bytes]]:
+        data = SEL["aggregate3"] + encode(
+            ["(address,bool,bytes)[]"], [[(to, True, cd) for to, cd in calls]])
+        res = await self.rpc("eth_call", [{"to": MULTICALL3, "data": "0x" + data.hex()}, "latest"])
+        (out,) = decode(["(bool,bytes)[]"], bytes.fromhex(res[2:]))
+        return out
+
+
+def _u(b: bytes, i: int = 0) -> int:
+    return int.from_bytes(b[32 * i: 32 * (i + 1)], "big")
+
+
+def _a(b: bytes) -> str:
+    return "0x" + b[12:32].hex()
+
+
+class PoolReader:
+    """Every route pool on one chain, read with one multicall a second."""
+
+    def __init__(self, chain: Chain, specs: list[dict]) -> None:
+        self.chain = chain
+        self.specs = specs
+        self.meta: dict[str, dict] = {}
+
+    async def resolve(self) -> None:
+        calls = []
+        pools = sorted({s["pool"].lower() for s in self.specs})
+        for p in pools:
+            calls += [(p, SEL["token0"]), (p, SEL["token1"]), (p, SEL["slot0"]),
+                      (p, SEL["getReserves"])]
+        out = await self.chain.multicall(calls)
+        tokens = set()
+        for k, p in enumerate(pools):
+            t0ok, t0 = out[4 * k]
+            t1ok, t1 = out[4 * k + 1]
+            s0ok, s0 = out[4 * k + 2]
+            rok, rv = out[4 * k + 3]
+            if not (t0ok and t1ok):
+                log.warning("%s %s: token0/token1 unreadable", self.chain.name, p)
+                continue
+            kind = "v3" if s0ok and len(s0) >= 64 else ("v2" if rok and len(rv) >= 64 else None)
+            self.meta[p] = {"token0": _a(t0), "token1": _a(t1), "kind": kind}
+            tokens |= {_a(t0), _a(t1)}
+        tokens = sorted(tokens)
+        dec = await self.chain.multicall([(t, SEL["decimals"]) for t in tokens])
+        decimals = {t: _u(b) for t, (ok, b) in zip(tokens, dec) if ok}
+        for p, m in self.meta.items():
+            m["d0"] = decimals.get(m["token0"], 18)
+            m["d1"] = decimals.get(m["token1"], 18)
+
+    async def read(self) -> tuple[dict, int | None]:
+        pools = [p for p in self.meta if self.meta[p]["kind"]]
+        calls = [(MULTICALL3, SEL["getBlockNumber"])]
+        for p in pools:
+            if self.meta[p]["kind"] == "v3":
+                calls += [(p, SEL["slot0"]), (p, SEL["liquidity"])]
+            else:
+                calls += [(p, SEL["getReserves"]), (p, SEL["getReserves"])]
+        out = await self.chain.multicall(calls)
+        block = _u(out[0][1]) if out[0][0] else None
+        states = {}
+        for k, p in enumerate(pools):
+            m = self.meta[p]
+            ok, b = out[1 + 2 * k]
+            if not ok or len(b) < 64:
+                continue
+            if m["kind"] == "v3":
+                sqrtp = _u(b, 0)
+                if sqrtp == 0:
+                    continue
+                p1_per_0 = (sqrtp / 2**96) ** 2 * 10 ** (m["d0"] - m["d1"])
+                lok, lb = out[2 + 2 * k]
+                states[p] = {"p1_per_0": p1_per_0, "liquidity": _u(lb) if lok else None,
+                             "r0": None, "r1": None}
+            else:
+                r0, r1 = _u(b, 0) / 10 ** m["d0"], _u(b, 1) / 10 ** m["d1"]
+                if r0 <= 0 or r1 <= 0:
+                    continue
+                states[p] = {"p1_per_0": r1 / r0, "liquidity": None, "r0": r0, "r1": r1}
+        return states, block
+
+
+# ---------------------------------------------------------------------------
+# exchange books
+# ---------------------------------------------------------------------------
+
+
+class KucoinBooks:
+    """Latest level2Depth50 snapshot per symbol from the public websocket."""
+
+    def __init__(self, session: aiohttp.ClientSession, symbols: list[str]) -> None:
+        self.session = session
+        self.symbols = sorted(set(symbols))
+        self.latest: dict[str, tuple] = {}
+        self.reconnects = 0
+        self.messages = 0
+
+    async def run(self, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            try:
+                await self._session_once(stop)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("kucoin ws dropped: %r", exc)
+            self.reconnects += 1
+            await asyncio.sleep(min(30, 2 ** min(self.reconnects, 4)))
+
+    async def _session_once(self, stop: asyncio.Event) -> None:
+        async with self.session.post("https://api.kucoin.com/api/v1/bullet-public") as r:
+            j = await r.json(content_type=None)
+        token = j["data"]["token"]
+        server = j["data"]["instanceServers"][0]
+        ping_s = server["pingInterval"] / 1000.0
+        url = f"{server['endpoint']}?token={token}&connectId={uuid.uuid4().hex}"
+        async with self.session.ws_connect(url, heartbeat=None, max_msg_size=0) as ws:
+            await ws.receive_json(timeout=10)
+            for i in range(0, len(self.symbols), 50):
+                chunk = ",".join(self.symbols[i: i + 50])
+                await ws.send_json({"id": uuid.uuid4().hex, "type": "subscribe",
+                                    "topic": f"/spotMarket/level2Depth50:{chunk}",
+                                    "privateChannel": False, "response": True})
+                await asyncio.sleep(0.2)
+            last_ping = time.time()
+            while not stop.is_set():
+                if time.time() - last_ping > ping_s * 0.8:
+                    await ws.send_json({"id": uuid.uuid4().hex, "type": "ping"})
+                    last_ping = time.time()
+                try:
+                    msg = await ws.receive(timeout=5)
+                except asyncio.TimeoutError:
+                    continue
+                if msg.type != aiohttp.WSMsgType.TEXT:
+                    raise RuntimeError(f"ws message {msg.type}")
+                d = json.loads(msg.data)
+                if d.get("type") != "message":
+                    continue
+                sym = d["topic"].split(":", 1)[1]
+                data = d["data"]
+                self.latest[sym] = (
+                    int(data.get("timestamp") or 0),
+                    [(float(p), float(s)) for p, s in data["bids"][:LEVELS] if float(s) > 0],
+                    [(float(p), float(s)) for p, s in data["asks"][:LEVELS] if float(s) > 0],
+                    time.time(),
+                )
+                self.messages += 1
+
+
+class RestBooks:
+    """Other venues' books by REST through scan_venues' own parsers."""
+
+    def __init__(self, venue: str, symbols: list[str], rate: float) -> None:
+        import scripts.scan_venues as sv
+        from arbsim.exchanges.http import HttpClient
+
+        self.venue_name = venue
+        self.venue = sv.build_venues()[venue]
+        self.symbols = sorted(set(symbols))
+        self.http = HttpClient(rate_per_second=rate, timeout_seconds=4.0, max_retries=0,
+                               max_concurrent=8)
+        self.latest: dict[str, tuple] = {}
+        self.errors = 0
+
+    async def __aenter__(self):
+        await self.http.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.http.__aexit__(*exc)
+
+    async def poll(self) -> None:
+        async def one(sym):
+            try:
+                b = await self.venue.book(self.http, sym)
+            except Exception:  # noqa: BLE001
+                self.errors += 1
+                return
+            if b is None or not b.bids or not b.asks:
+                self.errors += 1
+                return
+            self.latest[sym] = (int(b.timestamp_ms or 0),
+                                [(l.price, l.size) for l in b.bids[:LEVELS]],
+                                [(l.price, l.size) for l in b.asks[:LEVELS]], time.time())
+        await asyncio.gather(*(one(s) for s in self.symbols))
+
+
+# ---------------------------------------------------------------------------
+# rows
+# ---------------------------------------------------------------------------
+
+
+def slip_sell(rb: float, fee: float, qty: float) -> float:
+    x = qty * (1.0 - fee)
+    return x / (rb + x) if rb > 0 else 0.0
+
+
+def build_row(spec: dict, meta: dict, st: dict, book: tuple, bridge: tuple | None,
+              gas_usd: float, block: int | None, now: float) -> dict | None:
+    kucoin_ts, bids, asks, got_at = book
+    if not bids or not asks or bids[0][0] >= asks[0][0]:
+        return None
+    base_is0 = meta["token0"].lower() == spec["base_address"].lower()
+    price_native = st["p1_per_0"] if base_is0 else 1.0 / st["p1_per_0"]
+    if spec["quote_usd"] == "bridge":
+        if bridge is None or not bridge[1] or not bridge[2]:
+            return None
+        bridge_usd = 0.5 * (bridge[1][0][0] + bridge[2][0][0])
+    else:
+        bridge_usd = 1.0
+    reference = price_native * bridge_usd
+    fee = spec["fee_bps"] / 10_000.0
+    if meta["kind"] == "v2" and st["r0"]:
+        rb = st["r0"] if base_is0 else st["r1"]
+        depth_source = "reserves"
+    else:
+        tvl = float(spec.get("tvl_usd") or 0.0)
+        rb = tvl / 2.0 / reference if reference > 0 and tvl > 0 else 0.0
+        depth_source = "synthetic_half_tvl"
+    qty = NOMINAL / reference if reference > 0 else 0.0
+    dex_slip = slip_sell(rb, fee, qty)
+    disc = float(spec.get("discount", 0.2))
+    taker = spec["cex_taker_fee_bps"] * (1 - disc)
+    bridge_fee = (spec.get("bridge_taker_fee_bps") or 0.0) * (1 - disc)
+    tri = spec["strategy"] == "triangular"
+    cex_slip = 0.0
+    if tri and qty > 0:
+        left, got = qty, 0.0
+        for p, s in bids:
+            take = min(left, s)
+            got += take * p
+            left -= take
+            if left <= 0:
+                break
+        if left <= 0 and got > 0:
+            cex_slip = 1.0 - (got / qty) / bids[0][0]
+    conv = 1.0 if spec.get("needs_stable_conversion") else 0.0
+    breakeven = (taker + (bridge_fee if tri else 0.0) + spec["fee_bps"] + dex_slip * 1e4
+                 + cex_slip * 1e4 + conv + gas_usd / NOMINAL * 1e4)
+    spread = max(20.0, min(1000.0, breakeven + 30.0))
+    edge = max((bids[0][0] / reference - 1) * 1e4, (1 - asks[0][0] / reference) * 1e4)
+    row = {
+        "t": round(now, 3), "route": spec["route_id"], "token": spec["token"],
+        "venue": spec["venue"], "chain": spec["chain"], "strategy": spec["strategy"],
+        "spot": price_native, "reference": reference, "bridge": bridge_usd,
+        "bid": bids[0][0], "ask": asks[0][0], "sequence": 0,
+        "book_ts": kucoin_ts, "book_got_at": round(got_at, 3),
+        "edge_bps": round(edge, 4), "breakeven_bps": round(breakeven, 4),
+        "spread_bps": round(spread, 4),
+        "cex_taker_fee_bps": spec["cex_taker_fee_bps"],
+        "bridge_taker_fee_bps": spec.get("bridge_taker_fee_bps") or 0.0,
+        "dex_fee_bps": spec["fee_bps"], "dex_slip_bps": round(dex_slip * 1e4, 4),
+        "cex_slip_bps": round(cex_slip * 1e4, 4), "gas_usd": round(gas_usd, 6),
+        "latency_s": LATENCY.get(spec["chain"], 12.0),
+        "max_notional_usd": spec.get("max_notional_usd"), "kcs_discount": disc,
+        "nominal": NOMINAL, "depth_source": depth_source, "pool_tvl_usd": spec.get("tvl_usd"),
+        "v3_liquidity": st.get("liquidity"), "block": block,
+        "side": "", "crossing_usd": 0.0, "fill_usd": 0.0, "consumed": [],
+        "bids": [[p, s] for p, s in bids[:LEVELS]], "asks": [[p, s] for p, s in asks[:LEVELS]],
+    }
+    if tri and bridge is not None:
+        row["bridge_bids"] = [[p, s] for p, s in bridge[1][:5]]
+        row["bridge_asks"] = [[p, s] for p, s in bridge[2][:5]]
+    return row
+
+
+# ---------------------------------------------------------------------------
+# main loop
+# ---------------------------------------------------------------------------
+
+
+async def native_prices(session) -> dict[str, float]:
+    async with session.get("https://api.kucoin.com/api/v1/market/allTickers") as r:
+        j = await r.json(content_type=None)
+    out = {}
+    for t in j["data"]["ticker"]:
+        if t["symbol"] in ("BNB-USDT", "ETH-USDT", "AVAX-USDT"):
+            out[t["symbol"].split("-")[0]] = 0.5 * (float(t["buy"]) + float(t["sell"]))
+    return out
+
+
+async def run(args) -> None:
+    specs = json.loads(Path(args.specs).read_text())
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    stop = asyncio.Event()
+    async with aiohttp.ClientSession(headers={"User-Agent": "audit3-recorder/1.0"}) as session:
+        chains = {c: Chain(session, c) for c in sorted({s["chain"] for s in specs}) if c in RPCS}
+        readers = {c: PoolReader(chains[c], [s for s in specs if s["chain"] == c]) for c in chains}
+        for c, r in readers.items():
+            await r.resolve()
+            log.info("%s: %d pools resolved (%s)", c, len(r.meta),
+                     {k: sum(1 for m in r.meta.values() if m["kind"] == k) for k in ("v3", "v2", None)})
+        ku_syms = [s["symbol"] for s in specs if s["venue"] == "kucoin"]
+        ku_syms += [s["bridge_symbol"] for s in specs if s["venue"] == "kucoin" and s.get("bridge_symbol")]
+        ku = KucoinBooks(session, ku_syms) if ku_syms else None
+        rest: dict[str, RestBooks] = {}
+        for v in sorted({s["venue"] for s in specs} - {"kucoin"}):
+            syms = [s["symbol"] for s in specs if s["venue"] == v]
+            syms += [s["bridge_symbol"] for s in specs if s["venue"] == v and s.get("bridge_symbol")]
+            rest[v] = await RestBooks(v, syms, args.rest_rate).__aenter__()
+        ws_task = asyncio.create_task(ku.run(stop)) if ku else None
+        gas: dict[str, float] = {}
+        gas_at = 0.0
+        deadline = time.time() + args.duration
+        written = skipped = samples = 0
+        last_log = time.time()
+        await asyncio.sleep(3.0)  # let the websocket fill
+        with out_path.open("a", encoding="utf-8") as fh:
+            while time.time() < deadline:
+                tick = math.floor(time.time()) + 1.0
+                await asyncio.sleep(max(0.0, tick - time.time()))
+                if time.time() - gas_at > 600:
+                    try:
+                        nat = await native_prices(session)
+                        for c, ch in chains.items():
+                            wei = int(await ch.rpc("eth_gasPrice", []), 16)
+                            gas[c] = wei * SWAP_GAS / 1e18 * nat.get(NATIVE[c], 0.0)
+                        gas_at = time.time()
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("gas refresh failed: %r", exc)
+                        gas_at = time.time() - 540
+                reads = await asyncio.gather(
+                    *(r.read() for r in readers.values()),
+                    *(rb.poll() for rb in rest.values()),
+                    return_exceptions=True,
+                )
+                now = time.time()
+                pool_states = {}
+                blocks = {}
+                for c, res in zip(readers, reads[: len(readers)]):
+                    if isinstance(res, BaseException):
+                        log.debug("%s pool read failed: %r", c, res)
+                        continue
+                    pool_states[c], blocks[c] = res
+                samples += 1
+                for s in specs:
+                    c = s["chain"]
+                    st = pool_states.get(c, {}).get(s["pool"].lower())
+                    meta = readers[c].meta.get(s["pool"].lower()) if c in readers else None
+                    books = ku.latest if s["venue"] == "kucoin" and ku else (
+                        rest[s["venue"]].latest if s["venue"] in rest else {})
+                    book = books.get(s["symbol"])
+                    bridge = books.get(s["bridge_symbol"]) if s.get("bridge_symbol") else None
+                    if st is None or meta is None or book is None:
+                        skipped += 1
+                        continue
+                    row = build_row(s, meta, st, book, bridge, gas.get(c, 0.0), blocks.get(c), now)
+                    if row is None:
+                        skipped += 1
+                        continue
+                    fh.write(json.dumps(row) + "\n")
+                    written += 1
+                fh.flush()
+                if time.time() - last_log > 300:
+                    last_log = time.time()
+                    log.info("samples %d, rows %d, skipped %d, ws msgs %s, reconnects %s, rest errors %s, rpc failures %s",
+                             samples, written, skipped, ku.messages if ku else "-",
+                             ku.reconnects if ku else "-",
+                             {v: r.errors for v, r in rest.items()},
+                             {c: ch.failures for c, ch in chains.items()})
+        stop.set()
+        if ws_task:
+            ws_task.cancel()
+        for r in rest.values():
+            await r.__aexit__(None, None, None)
+    log.info("done: %d samples, %d rows, %d skipped -> %s", samples, written, skipped, out_path)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--specs", required=True)
+    ap.add_argument("--duration", type=float, default=21600.0)
+    ap.add_argument("--output", required=True)
+    ap.add_argument("--rest-rate", type=float, default=5.0, help="per non-KuCoin venue, req/s")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    asyncio.run(run(args))
+
+
+if __name__ == "__main__":
+    main()
