@@ -67,3 +67,20 @@
   perps on 6-10 venues.
 - Turnover: audit3/phase3/turnover.py (KuCoin 1-min candles). POP 09-25 window $9,297; WOD $40,385.
 - Participation budget (10% of min(cex vol, pool vol)): POP ~$255/h, WOD $733/h.
+
+## Added 2026-09-26 ~11:15 UTC
+- Checkpoint 1 (11:06 UTC, 581 cycles): report.json gross -$17.405 = sum of 16 trades in trades.jsonl;
+  travel $0.0713; net -$17.4763 = gross - travel; report.txt prints gross/transfers/net side by side.
+  Suitability ranking uses feed metrics (N7): ETHFI #2 with 0 trades, "SUST$/HR $2.78".
+- Arrival fills (replay cells arrive / rest_engine): POP 09-25 engine $9.36 -> arrive $2.80 -> REST-lag
+  engine -$1.40 (decided $14.42); POP day2 $22.26 -> $15.10 -> $12.85; POP night $12.81 -> $12.46 -> $10.02;
+  WOD 09-25 $11.39 -> $8.30 -> $4.54 (audit3/replay/results/arr_*.json). 1-s rows make "arrival" = next
+  second (harsher than 0.2 s); the recorder's --events log gives exact 0.2 s arrival on new recordings.
+- Turnover share (audit3/phase3/turnover_shares_hist.txt): POP 33% (night), 41% (day2), 19.5% (09-25) of
+  KuCoin POP turnover at the engine cell (27-57% at 1 s); WOD 7.7%; HANA 1.3%; AIOZ 0.6%; AKE/MUBARAK 0.1%.
+- Incident: my turnover helper looped on a fractional end time for a few minutes (~3 extra KuCoin
+  req/s over the 12/s budget); fixed (int bound) and re-run.
+- Candidate selection after ~50 min: engine 32 routes; scan 137 routes to record (MEXC 68, Gate 21,
+  BingX 14, KuCoin 12, Bybit 9, HTX 7, OKX 6) + 36 blind spots (Solana etc.).
+- Recorder: REST polling decoupled (1 Hz rows; REST book ~0.9 s old at sample); per-venue rates
+  (--rest-rates); depth_check.py (engine rule, factory check vs N1) drops ROBO as one-sided.

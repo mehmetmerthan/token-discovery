@@ -27,8 +27,9 @@ def _get(url: str):
 def kucoin_candles(symbol: str, start: float, end: float) -> list:
     out = {}
     s = int(start)
-    while s < end:
-        e = min(int(end), s + 1500 * 60)
+    end_i = int(end) + 1  # integer bound: a fractional end never let s reach it
+    while s < end_i:
+        e = min(end_i, s + 1500 * 60)
         j = _get(f"https://api.kucoin.com/api/v1/market/candles?type=1min&symbol={symbol}"
                  f"&startAt={s}&endAt={e}")
         for c in j.get("data") or []:
