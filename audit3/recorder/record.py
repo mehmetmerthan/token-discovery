@@ -212,6 +212,7 @@ class KucoinBooks:
         self.latest: dict[str, tuple] = {}
         self.reconnects = 0
         self.messages = 0
+        self.seeded = 0
         # every book change of the token markets, top 10, for arrival fills
         # at sub-second resolution in the replay
         self.events = events
@@ -225,6 +226,30 @@ class KucoinBooks:
                 log.warning("kucoin ws dropped: %r", exc)
             self.reconnects += 1
             await asyncio.sleep(min(30, 2 ** min(self.reconnects, 4)))
+
+    async def _seed(self, since: float) -> None:
+        for sym in self.symbols:
+            current = self.latest.get(sym)
+            if current is not None and current[3] >= since:
+                continue  # a push arrived after (re)subscribing
+            try:
+                async with self.session.get(
+                    "https://api.kucoin.com/api/v1/market/orderbook/level2_20",
+                    params={"symbol": sym}, timeout=aiohttp.ClientTimeout(total=10)) as r:
+                    j = await r.json(content_type=None)
+                data = j.get("data") or {}
+                current = self.latest.get(sym)
+                if current is None or current[3] < since:
+                    self.latest[sym] = (
+                        int(data.get("time") or 0),
+                        [(float(p), float(s)) for p, s in (data.get("bids") or [])[:LEVELS] if float(s) > 0],
+                        [(float(p), float(s)) for p, s in (data.get("asks") or [])[:LEVELS] if float(s) > 0],
+                        time.time(),
+                    )
+                    self.seeded += 1
+            except Exception as exc:  # noqa: BLE001
+                log.debug("seed %s failed: %r", sym, exc)
+            await asyncio.sleep(0.5)  # 2 requests/s
 
     async def _session_once(self, stop: asyncio.Event) -> None:
         async with self.session.post("https://api.kucoin.com/api/v1/bullet-public") as r:
@@ -241,6 +266,19 @@ class KucoinBooks:
                                     "topic": f"/spotMarket/level2Depth50:{chunk}",
                                     "privateChannel": False, "response": True})
                 await asyncio.sleep(0.2)
+            if self.events is not None and self.event_symbols:
+                # every public trade print of the token markets: who else
+                # takes the levels a replay would have taken
+                ev = sorted(self.event_symbols)
+                for i in range(0, len(ev), 50):
+                    await ws.send_json({"id": uuid.uuid4().hex, "type": "subscribe",
+                                        "topic": f"/market/match:{','.join(ev[i: i + 50])}",
+                                        "privateChannel": False, "response": True})
+                    await asyncio.sleep(0.2)
+            # level2Depth50 pushes on change and sends no snapshot on
+            # subscribe: a quiet book (WOD changed twice in 30 s) has no state
+            # until it moves. Seed each market once by REST, never over a push.
+            asyncio.create_task(self._seed(time.time()))
             last_ping = time.time()
             while not stop.is_set():
                 if time.time() - last_ping > ping_s * 0.8:
@@ -258,6 +296,15 @@ class KucoinBooks:
                 sym = d["topic"].split(":", 1)[1]
                 data = d["data"]
                 got = time.time()
+                if d["topic"].startswith("/market/match:"):
+                    if self.events is not None:
+                        self.events.write(json.dumps({
+                            "s": data.get("symbol", sym), "k": "t",
+                            "ts": int(int(data.get("time") or 0) // 1_000_000), "rx": round(got, 3),
+                            "p": float(data.get("price") or 0), "q": float(data.get("size") or 0),
+                            "side": data.get("side"), "mo": data.get("makerOrderId"),
+                            "to": data.get("takerOrderId")}, separators=(",", ":")) + "\n")
+                    continue
                 bids = [(float(p), float(s)) for p, s in data["bids"][:LEVELS] if float(s) > 0]
                 asks = [(float(p), float(s)) for p, s in data["asks"][:LEVELS] if float(s) > 0]
                 self.latest[sym] = (int(data.get("timestamp") or 0), bids, asks, got)

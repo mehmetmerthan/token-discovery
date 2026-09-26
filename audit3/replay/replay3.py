@@ -103,12 +103,30 @@ def load_events(path: Path, symbols: set | None = None) -> dict:
                 e = json.loads(raw)
             except json.JSONDecodeError:
                 continue
+            if e.get("k") == "t":  # a trade print, not a book
+                continue
             if symbols is not None and e["s"] not in symbols:
                 continue
             t, b, a = out.setdefault(e["s"], ([], [], []))
             t.append(float(e["rx"]))
             b.append(tuple((float(p), float(s)) for p, s in e["b"]))
             a.append(tuple((float(p), float(s)) for p, s in e["a"]))
+    return out
+
+
+def load_trades(path: Path, symbols: set | None = None) -> dict:
+    """``{symbol: [(receive_time, price, size, taker_side, maker_order_id), ...]}``
+    from the recorder's event log: KuCoin's public trade prints."""
+    out: dict = {}
+    with path.open("r", encoding="utf-8") as fh:
+        for raw in fh:
+            if '"k":"t"' not in raw:
+                continue
+            e = json.loads(raw)
+            if symbols is not None and e["s"] not in symbols:
+                continue
+            out.setdefault(e["s"], []).append((float(e["rx"]), float(e["p"]), float(e["q"]),
+                                               e.get("side"), e.get("mo")))
     return out
 
 
