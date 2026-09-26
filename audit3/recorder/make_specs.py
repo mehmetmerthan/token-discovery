@@ -56,7 +56,7 @@ async def resolve(session, chain: str, pools: list[str]) -> dict:
     for k, p in enumerate(pools):
         ok0, b0 = out[2 * k]
         ok1, b1 = out[2 * k + 1]
-        if ok0 and ok1:
+        if ok0 and ok1 and len(b0) >= 32 and len(b1) >= 32:
             tokens[p] = ("0x" + b0[12:32].hex(), "0x" + b1[12:32].hex())
     uniq = sorted({t for pair in tokens.values() for t in pair})
     syms = await ch.multicall([(t, SYMBOL) for t in uniq])
@@ -64,11 +64,22 @@ async def resolve(session, chain: str, pools: list[str]) -> dict:
     return {p: {"token0": a, "token1": b, "sym0": names[a], "sym1": names[b]} for p, (a, b) in tokens.items()}
 
 
-def engine_specs(route_ids: list[str]) -> list[dict]:
+def _route_records(paths: list[str]) -> dict:
+    """Route.as_dict() records from routes_at_start.jsonl or discover routes.json files."""
     routes = {}
-    for line in open(ROOT / "audit3/engine_full/routes_at_start.jsonl"):
-        r = json.loads(line)
-        routes[r["route_id"]] = r
+    for path in paths:
+        text = Path(path).read_text(encoding="utf-8")
+        if path.endswith(".jsonl"):
+            items = [json.loads(line) for line in text.splitlines() if line.strip()]
+        else:
+            items = json.loads(text)["routes"]
+        for r in items:
+            routes.setdefault(r["route_id"], r)
+    return routes
+
+
+def engine_specs(route_ids: list[str], route_files: list[str] | None = None) -> list[dict]:
+    routes = _route_records(route_files or [str(ROOT / "audit3/engine_full/routes_at_start.jsonl")])
     out = []
     for rid in route_ids:
         r = routes.get(rid)
@@ -96,6 +107,7 @@ def engine_specs(route_ids: list[str]) -> list[dict]:
 def scan_specs(route_ids: list[str], scan_file: Path, discount: bool = True) -> list[dict]:
     wanted = set(route_ids)
     latest = {}
+    evidence: dict = {}
     with scan_file.open(encoding="utf-8") as fh:
         for line in fh:
             # the scanner writes compact and spaced JSON; prefilter on the id
@@ -104,6 +116,8 @@ def scan_specs(route_ids: list[str], scan_file: Path, discount: bool = True) -> 
             r = json.loads(line)
             if r.get("type") == "route" and r.get("route_id") in wanted:
                 latest[r["route_id"]] = r
+                if r.get("open"):
+                    evidence[r["route_id"]] = evidence.get(r["route_id"], 0) + 1
     discounts = {"kucoin": 0.20, "mexc": 0.20, "bitget": 0.20, "htx": 0.25}
     out = []
     for rid in route_ids:
@@ -128,7 +142,7 @@ def scan_specs(route_ids: list[str], scan_file: Path, discount: bool = True) -> 
             "cex_taker_fee_bps": taker_after / (1 - disc) if disc < 1 else taker_after,
             "bridge_taker_fee_bps": 10.0, "discount": disc, "max_notional_usd": None,
             "needs_stable_conversion": counter in ("USDC", "USD1", "FDUSD") and venue != "x",
-            "source": "scan", "transfers": r.get("transfers"),
+            "source": "scan", "transfers": r.get("transfers"), "evidence": evidence.get(rid, 0),
         })
     return out
 
@@ -138,11 +152,17 @@ async def main(argv=None) -> int:
     ap.add_argument("--engine-routes", default=None, help="file with engine route ids, one per line")
     ap.add_argument("--scan-routes", default=None, help="file with scanner route ids, one per line")
     ap.add_argument("--scan-file", default="audit3/venues_full.jsonl")
+    ap.add_argument("--route-files", default=None,
+                    help="comma list of routes_at_start.jsonl / discover routes.json files for --engine-routes")
+    ap.add_argument("--source-label", default="engine", help="label stored in each engine-route spec")
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
     specs = []
     if args.engine_routes:
-        specs += engine_specs([l.strip() for l in open(args.engine_routes) if l.strip()])
+        specs += engine_specs([l.strip() for l in open(args.engine_routes, encoding="utf-8") if l.strip()],
+                              args.route_files.split(",") if args.route_files else None)
+        for sp in specs:
+            sp["source"] = args.source_label
     if args.scan_routes:
         specs += scan_specs([l.strip() for l in open(args.scan_routes) if l.strip()], Path(args.scan_file))
     async with aiohttp.ClientSession() as session:

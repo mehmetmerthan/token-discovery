@@ -152,7 +152,7 @@ class PoolReader:
             t1ok, t1 = out[4 * k + 1]
             s0ok, s0 = out[4 * k + 2]
             rok, rv = out[4 * k + 3]
-            if not (t0ok and t1ok):
+            if not (t0ok and t1ok) or len(t0) < 32 or len(t1) < 32:
                 log.warning("%s %s: token0/token1 unreadable", self.chain.name, p)
                 continue
             kind = "v3" if s0ok and len(s0) >= 64 else ("v2" if rok and len(rv) >= 64 else None)
@@ -317,6 +317,75 @@ class KucoinBooks:
                     fh.write(json.dumps({"s": sym, "ts": int(data.get("timestamp") or 0),
                                                   "rx": round(got, 3), "b": bids[:10], "a": asks[:10]},
                                                  separators=(",", ":")) + "\n")
+
+
+class SolanaPrices:
+    """Jupiter's keyless USD price for Solana mints, every 5 s.
+
+    The pool side of a Solana route cannot be read at 1 s without a key
+    (keyless quotes are 0.5 req/s), but the price endpoint takes many mints
+    per request and is cached 5 s at the edge, so 50 mints cost one request
+    per 5 s. The price is Jupiter's aggregate over Solana venues, not the
+    route's own pool; depth is left to the route's TVL."""
+
+    URL = "https://lite-api.jup.ag/price/v3"
+
+    def __init__(self, session: aiohttp.ClientSession, mints: list[str]) -> None:
+        self.session = session
+        self.mints = sorted(set(mints))
+        self.latest: dict[str, tuple] = {}
+        self.errors = 0
+
+    async def run(self, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            started = time.time()
+            for i in range(0, len(self.mints), 50):
+                chunk = self.mints[i: i + 50]
+                try:
+                    async with self.session.get(self.URL, params={"ids": ",".join(chunk)},
+                                                timeout=aiohttp.ClientTimeout(total=10)) as r:
+                        j = await r.json(content_type=None)
+                    for mint, v in (j or {}).items():
+                        if isinstance(v, dict) and v.get("usdPrice"):
+                            self.latest[mint] = (float(v["usdPrice"]), int(v.get("blockId") or 0),
+                                                 float(v.get("liquidity") or 0), time.time())
+                except Exception as exc:  # noqa: BLE001
+                    self.errors += 1
+                    log.debug("jupiter price failed: %r", exc)
+                await asyncio.sleep(2.1)  # <= 0.5 requests/s keyless
+            await asyncio.sleep(max(0.0, 5.0 - (time.time() - started)))
+
+
+def build_solana_row(spec: dict, px: tuple, book: tuple, now: float) -> dict | None:
+    """A row for a Solana route: the pool price is Jupiter's USD price; the
+    depth is the engine's half-TVL model on the route's pool TVL."""
+    usd, slot, liq, got_at = px
+    kucoin_ts, bids, asks, book_got = book
+    if not bids or not asks or bids[0][0] >= asks[0][0] or usd <= 0:
+        return None
+    fee = spec["fee_bps"] / 10_000.0
+    tvl = float(spec.get("tvl_usd") or 0.0)
+    rb = tvl / 2.0 / usd if tvl > 0 else 0.0
+    dex_slip = slip_sell(rb, fee, NOMINAL / usd)
+    disc = float(spec.get("discount", 0.2))
+    taker = spec["cex_taker_fee_bps"] * (1 - disc)
+    breakeven = taker + spec["fee_bps"] + dex_slip * 1e4 + 0.02 / NOMINAL * 1e4
+    edge = max((bids[0][0] / usd - 1) * 1e4, (1 - asks[0][0] / usd) * 1e4)
+    return {
+        "t": round(now, 3), "route": spec["route_id"], "token": spec["token"], "venue": spec["venue"],
+        "symbol": spec["symbol"], "chain": "solana", "strategy": "two_point",
+        "spot": usd, "reference": usd, "bridge": 1.0, "bid": bids[0][0], "ask": asks[0][0],
+        "sequence": 0, "book_ts": kucoin_ts, "book_got_at": round(book_got, 3),
+        "price_source": "jupiter_price_v3", "price_age_s": round(now - got_at, 3), "slot": slot,
+        "jupiter_liquidity": liq, "edge_bps": round(edge, 4), "breakeven_bps": round(breakeven, 4),
+        "spread_bps": round(max(20.0, breakeven + 30.0), 4),
+        "cex_taker_fee_bps": spec["cex_taker_fee_bps"], "bridge_taker_fee_bps": 0.0,
+        "dex_fee_bps": spec["fee_bps"], "dex_slip_bps": round(dex_slip * 1e4, 4), "cex_slip_bps": 0.0,
+        "gas_usd": 0.02, "latency_s": 2.0, "max_notional_usd": spec.get("max_notional_usd"),
+        "kcs_discount": disc, "nominal": NOMINAL, "depth_source": "synthetic_half_tvl",
+        "pool_tvl_usd": tvl, "side": "", "crossing_usd": 0.0, "fill_usd": 0.0, "consumed": [],
+        "bids": [[p, s] for p, s in bids[:LEVELS]], "asks": [[p, s] for p, s in asks[:LEVELS]],
+    }
 
 
 class RestBooks:
@@ -504,7 +573,13 @@ async def run(args) -> None:
             rate = json.loads(args.rest_rates).get(v, args.rest_rate) if args.rest_rates else args.rest_rate
             rest[v] = await RestBooks(v, syms, rate).__aenter__()
             log.info("%s: %d book symbol(s) by REST at %.1f req/s", v, len(set(syms)), rate)
+        sol_mints = [s["base_address"] for s in specs if s["chain"] == "solana"]
+        sol = SolanaPrices(session, sol_mints) if sol_mints else None
+        if sol:
+            log.info("solana: %d mint(s) priced from Jupiter every 5 s", len(set(sol_mints)))
         ws_tasks = [asyncio.create_task(k.run(stop)) for k in kus]
+        if sol:
+            ws_tasks.append(asyncio.create_task(sol.run(stop)))
         rest_tasks = [asyncio.create_task(rb.run(stop)) for rb in rest.values()]
         handles = {s["route_id"]: open(out_dir / "rows" / f"{safe_name(s['route_id'])}.jsonl", "a",
                                        encoding="utf-8") for s in specs}
@@ -543,6 +618,18 @@ async def run(args) -> None:
                 samples += 1
                 for s in specs:
                     c = s["chain"]
+                    if c == "solana":
+                        books = latest if s["venue"] == "kucoin" else (
+                            rest[s["venue"]].latest if s["venue"] in rest else {})
+                        px = sol.latest.get(s["base_address"]) if sol else None
+                        book = books.get(s["symbol"])
+                        row = build_solana_row(s, px, book, now) if px and book else None
+                        if row is None:
+                            skipped += 1
+                            continue
+                        handles[s["route_id"]].write(json.dumps(row) + "\n")
+                        written += 1
+                        continue
                     st = pool_states.get(c, {}).get(s["pool"].lower())
                     meta = readers[c].meta.get(s["pool"].lower()) if c in readers else None
                     books = latest if s["venue"] == "kucoin" else (

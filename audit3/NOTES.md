@@ -84,3 +84,18 @@
   BingX 14, KuCoin 12, Bybit 9, HTX 7, OKX 6) + 36 blind spots (Solana etc.).
 - Recorder: REST polling decoupled (1 Hz rows; REST book ~0.9 s old at sample); per-venue rates
   (--rest-rates); depth_check.py (engine rule, factory check vs N1) drops ROBO as one-sided.
+
+## Recording plan (prepared Sat 11:40 UTC)
+- Engine universe: audit3/candidates/specs_engine.json (103 KuCoin EVM routes; 32 engine routes blocked =
+  Uniswap V4/Curve pools the engine can never read). Depth audit (audit3/recorder/depth_check.py):
+  74 verified, 5 capped (BR $50, BLUAI $25, CHIP/BRETT/AIXBT $300), 23 V2, 1 no quoter (LINK Sushi V3, N1).
+- Halved floors: audit3/candidates/specs_halved.json (55 routes; 24 verified, 3 capped, 28 V2).
+- Solana (blind spot): audit3/candidates/specs_solana.json (63 routes / 34 tokens), Jupiter lite price v3
+  every 5 s (cached 5 s at the edge), mint = KuCoin-published contract; triangular ones recorded in USD with
+  the bridge taker fee added to the pool fee.
+- Scan candidates: after the scan ends (Sun 10:05 UTC): select_candidates.py -> make_specs --scan-routes ->
+  depth_check -> plan_batches (rates mexc 25, gate/bybit/okx/bitget 15, htx 10, bingx 8).
+- Batch 1: Sun ~12:10 -> ~21:10 UTC (after the engine ends ~12:07); batches 2-3 Mon 09:00-15:00, 15:00-21:00.
+  Command: venv/Scripts/python.exe audit3/recorder/record.py --specs <batch.json> --duration <s>
+           --output audit3/recordings/b<n> --events --rest-rates '{...}'
+- Before batch 1: 60 s scale test with all specs (not while the engine runs, rule 5).
