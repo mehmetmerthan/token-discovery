@@ -93,6 +93,25 @@ def implied_reserve_base(row: dict, nominal: float) -> float:
     return x_eff * (1.0 - slip) / slip
 
 
+def load_events(path: Path, symbols: set | None = None) -> dict:
+    """``{symbol: (receive_times, bids_list, asks_list)}`` from the recorder's
+    ``--events`` log (every KuCoin book change, local receive time)."""
+    out: dict = {}
+    with path.open("r", encoding="utf-8") as fh:
+        for raw in fh:
+            try:
+                e = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if symbols is not None and e["s"] not in symbols:
+                continue
+            t, b, a = out.setdefault(e["s"], ([], [], []))
+            t.append(float(e["rx"]))
+            b.append(tuple((float(p), float(s)) for p, s in e["b"]))
+            a.append(tuple((float(p), float(s)) for p, s in e["a"]))
+    return out
+
+
 def load(path: Path, nominal: float = 300.0, routes: set | None = None,
          gas_override: float | None = None, levels: int = 50) -> dict:
     """``{route_id: [Row, ...]}`` sorted by time, duplicates dropped."""
@@ -316,6 +335,23 @@ class Memory:
             return levels
         reduce: dict = {}
         for e in kept:
+            reduce[e.price] = reduce.get(e.price, 0.0) + e.qty
+        out = []
+        for p, s in levels:
+            r = reduce.get(p)
+            if r is None:
+                out.append((p, s))
+            elif s - r > s * 1e-12:
+                out.append((p, s - r))
+        return tuple(out)
+
+    def peek(self, side: str, levels: tuple) -> tuple:
+        """``levels`` less what our standing fills took, without touching state
+        (for pricing an order's arrival, not for classifying snapshots)."""
+        if self.mode == "none" or not self.taken[side]:
+            return levels
+        reduce: dict = {}
+        for e in self.taken[side]:
             reduce[e.price] = reduce.get(e.price, 0.0) + e.qty
         out = []
         for p, s in levels:
@@ -567,6 +603,7 @@ class Cell:
     bucket: float = 1000.0  # per bucket; 0 = unbounded (no inventory limit)
     gas: float | None = None  # override the recorded gas
     kcs: float | None = None
+    fee_scale: float = 1.0  # multiplies the exchange taker fees (lower VIP tier: < 1)
     withdraw_fee_token_usd: float = 1.0
     withdraw_fee_quote_usd: float = 1.0
     withdraw_delay: float = 900.0
@@ -574,6 +611,8 @@ class Cell:
     require_followup: bool = True
     repeat_guard: bool = True  # the engine's 5 bps reference-move rule
     cex_depth_cap: bool = True  # engine: quote size <= book within 0.5% of the touch
+    book_lag: float = 0.0  # decide on the book this many seconds old (engine REST: ~2.4)
+    arrival: float | None = None  # fill the exchange leg on the book this long after deciding
     memory_every_row: bool = False  # engine: memory sees only decision snapshots
     a2_memory_rules: bool = False  # 2026-09-25 replay: release on growth, last size only
     breakeven_nominal: float | None = None  # None: engine (at the quote size)
@@ -595,6 +634,7 @@ class Trade:
     still_6s: float
     impact_bps: float
     token_units: float
+    arrived: float | None = None
 
 
 def _later(rows, times, t: float) -> int | None:
@@ -612,7 +652,12 @@ def _standing_fraction(consumed, levels) -> float:
     return keep / tot if tot > 0 else 0.0
 
 
-def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0) -> dict:
+def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
+           events: tuple | None = None) -> dict:
+    """``events``: ``(receive_times, bids_list, asks_list)`` of the route's
+    token book from the recorder's event log; with ``cell.arrival`` the
+    exchange leg then fills on the book exactly ``arrival`` s after the
+    decision instead of the next 1-second row."""
     times = [r.t for r in rows]
     mem_asks = Memory(cell.memory, release_on_growth=cell.a2_memory_rules,
                       last_size_only=cell.a2_memory_rules)
@@ -664,8 +709,13 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0) 
         if not deciding and not cell.memory_every_row:
             continue
         now = row.t
-        asks = mem_asks.effective("asks", row.asks, now)
-        bids = mem_bids.effective("bids", row.bids, now)
+        book_row = row
+        if cell.book_lag > 0:
+            # the engine prices on a book fetched seconds before it decides
+            k = bisect.bisect_right(times, now - cell.book_lag) - 1
+            book_row = rows[max(0, k)]
+        asks = mem_asks.effective("asks", book_row.asks, now)
+        bids = mem_bids.effective("bids", book_row.bids, now)
         if not deciding:
             continue
         if cell.bucket > 0:
@@ -675,8 +725,8 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0) 
                                  cell.gas if cell.gas is not None else row.gas_usd, earned)
             earned -= paid
         kcs = row.kcs if cell.kcs is None else cell.kcs
-        fee_cex = row.cex_fee * (1.0 - kcs)
-        fee_bridge = row.bridge_fee * (1.0 - kcs)
+        fee_cex = row.cex_fee * (1.0 - kcs) * cell.fee_scale
+        fee_bridge = row.bridge_fee * (1.0 - kcs) * cell.fee_scale
         gas = cell.gas if cell.gas is not None else row.gas_usd
         mid = 0.5 * (row.bids[0][0] + row.asks[0][0])
         mark = token_units * (mid - mid0)
@@ -789,19 +839,43 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0) 
                             fee_cex, fee_bridge, gas, cell.bridge_half_spread)
             if strict_delivered is None:
                 strict_delivered = 0.0
+        # arrival: the exchange leg fills on the book as it stands when the
+        # order arrives, the swap on the pool one latency later
+        arrived = None
+        fill = cyc
+        if cell.arrival is not None:
+            ka = _later(rows, times, now + cell.arrival)
+            if ka is None:
+                break
+            arr = rows[ka]
+            arr_bids, arr_asks = arr.bids, arr.asks
+            if events is not None:
+                ev_t, ev_b, ev_a = events
+                ke = bisect.bisect_right(ev_t, now + cell.arrival) - 1
+                if ke >= 0 and ev_t[ke] >= now - 60.0:
+                    arr_bids, arr_asks = ev_b[ke], ev_a[ke]
+            ca = price_cycle(direction, notional, mem_bids.peek("bids", arr_bids),
+                             mem_asks.peek("asks", arr_asks), pool_later, later.bridge,
+                             triangular, fee_cex, fee_bridge, gas, cell.bridge_half_spread)
+            arrived = 0.0 if ca.exhausted else ca.profit
+            if not ca.exhausted:
+                fill = ca
         # book the trade
-        realised = strict_delivered if cell.strict else delivered
+        if arrived is not None:
+            realised = arrived
+        else:
+            realised = strict_delivered if cell.strict else delivered
         trades.append(Trade(now, direction, cyc.notional, cyc.profit, delivered,
                             strict_delivered, still1, still6, impact_bps,
-                            sum(q for _, q in cyc.consumed)))
+                            sum(q for _, q in cyc.consumed), arrived))
         earned += realised
         traded_notional += cyc.notional
         inv.spend(direction, cyc.notional, realised)
         last_ref = ref
         if direction == "buy_cex":
-            mem_asks.record("asks", cyc.consumed, row.asks, now)
+            mem_asks.record("asks", fill.consumed, book_row.asks if fill is cyc else arr_asks, now)
         else:
-            mem_bids.record("bids", cyc.consumed, row.bids, now)
+            mem_bids.record("bids", fill.consumed, book_row.bids if fill is cyc else arr_bids, now)
         if cell.half_life != 0:
             pending.append((dex_side, cyc.dex_amount, now))
             if not math.isinf(cell.half_life):
@@ -809,10 +883,11 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0) 
     decided = sum(t.decided for t in trades)
     delivered = sum(t.delivered for t in trades)
     strict = sum(t.strict_delivered for t in trades) if cell.strict else None
+    arrived_total = sum(t.arrived for t in trades) if cell.arrival is not None else None
     taken = sum(t.notional for t in trades)
     still6 = (sum(t.still_6s * t.notional for t in trades) / taken) if taken else 0.0
     still1 = (sum(t.still_1s * t.notional for t in trades) / taken) if taken else 0.0
-    realised = strict if cell.strict else delivered
+    realised = arrived_total if cell.arrival is not None else (strict if cell.strict else delivered)
     hours = (rows[-1].t - rows[0].t) / 3600.0 if len(rows) > 1 else 0.0
     passed = (
         len(trades) >= 10
@@ -826,6 +901,7 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0) 
         "decided": decided,
         "delivered": delivered,
         "strict": strict,
+        "arrived": arrived_total,
         "kept": (delivered / decided) if decided > 0 else None,
         "wins": sum(1 for t in trades if t.delivered > 0),
         "notional": taken,

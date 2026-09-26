@@ -82,15 +82,35 @@ CELLS = {
     "lat_4": replace(ENGINE, latency=4.0),
     # the scanner's margin (10 bps) instead of the engine's 30
     "margin_10": replace(ENGINE, margin_bps=10.0),
+    # the exchange leg filled on the book when the order arrives (next snapshot)
+    "arrive": replace(ENGINE, arrival=0.2),
+    # the shipped engine: decides on a ~2.4 s-old REST book, fills on arrival
+    "rest_engine": replace(ENGINE, book_lag=2.4, arrival=0.2),
+    "arrive_inv1000": replace(ENGINE, arrival=0.2, bucket=1000.0),
+    # a lower fee tier: taker fees halved / quartered, fills on arrival
+    "fee_half_arrive": replace(ENGINE, arrival=0.2, fee_scale=0.5),
+    "fee_quarter_arrive": replace(ENGINE, arrival=0.2, fee_scale=0.25),
+    # faster landing (next block on BSC is ~0.45 s; 1 s is the finest the rows allow)
+    "lat_1_arrive": replace(ENGINE, arrival=0.2, latency=1.0),
 }
 
 GROUPS = {
     "core": ["engine", "a2_S", "a2_P", "a2_T", "a2_none", "a2_strict", "mem_none",
              "mem_price", "mem_pct1", "imp_300", "imp_inf", "imp_0", "strict",
              "inv_500", "inv_1000", "inv_2000", "inv_1000_strict", "one_second",
-             "lat_1", "lat_4", "margin_10"],
+             "lat_1", "lat_4", "margin_10", "arrive", "rest_engine",
+             "arrive_inv1000", "fee_half_arrive", "fee_quarter_arrive",
+             "lat_1_arrive"],
     "quick": ["engine", "a2_S", "strict", "inv_1000"],
 }
+
+
+def symbol_of(route_id: str) -> str:
+    """The exchange token market of a route id (engine or scanner style)."""
+    if "|" in route_id:
+        return route_id.split("|")[-1].split("+")[0]
+    parts = route_id.split(":")
+    return parts[1] if len(parts) > 2 else route_id
 
 
 def summarise(result: dict) -> dict:
@@ -114,10 +134,12 @@ def main(argv=None) -> int:
     ap.add_argument("--trades", default=None, help="directory for per-cell trade logs")
     ap.add_argument("--start", type=float, default=None, help="unix start (inclusive)")
     ap.add_argument("--end", type=float, default=None, help="unix end (exclusive)")
+    ap.add_argument("--events", default=None, help="recorder --events log for arrival fills")
     args = ap.parse_args(argv)
 
     t0 = time.time()
     data = R.load(Path(args.file), nominal=args.nominal, gas_override=args.gas)
+    events = R.load_events(Path(args.events)) if args.events else {}
     fees = json.loads(Path(args.fees).read_text()) if args.fees else {}
     wanted = {t.strip().upper() for t in args.routes.split(",")} if args.routes else None
     names = GROUPS.get(args.cells, args.cells.split(","))
@@ -150,7 +172,7 @@ def main(argv=None) -> int:
                 withdraw_delay=f.get("withdraw_s", 900.0),
                 deposit_delay=f.get("deposit_s", 600.0),
             )
-            res = R.replay(rows, tri, cell)
+            res = R.replay(rows, tri, cell, events=events.get(symbol_of(rid)))
             route_out["cells"][name] = summarise(res)
             if args.trades:
                 d = Path(args.trades)

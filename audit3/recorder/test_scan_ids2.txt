@@ -1,0 +1,2 @@
+gate:BLZ_USDT:ethereum
+mexc:WMTXUSDT:bsc

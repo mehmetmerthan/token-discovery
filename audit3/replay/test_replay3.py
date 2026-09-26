@@ -136,3 +136,24 @@ def test_replay_gate_counts():
         rows.append(_row(float(t), spot, 0.985, 0.99, size=30.0))
     out = R.replay(rows, False, R.Cell(cadence=6, memory="none", half_life=0.0, bucket=0.0))
     assert out["trades"] > 10 and out["still_6s"] == 1.0
+
+
+def test_arrival_fill_on_a_vanished_level():
+    # an ask 100 bps under the pool shows at t, and is gone one second later
+    # (the next level is 20 bps under the pool): the decided trade is priced
+    # on the first, the arrival fill on the second
+    rows = []
+    for t in range(0, 60):
+        if t % 12 == 6:
+            asks = ((0.99, 40.0), (0.998, 1000.0))
+        else:
+            asks = ((0.998, 1000.0),)
+        rows.append(R.Row(t=float(t), spot=1.0 + 0.001 * (t // 6), reference=1.0 + 0.001 * (t // 6),
+                          bridge=1.0, bids=((0.985, 1000.0),), asks=asks, sequence=t,
+                          cex_fee=0.001, bridge_fee=0.001, dex_fee=0.0025, reserve_base=5e6,
+                          gas_usd=0.006, max_notional=1000.0, kcs=0.2))
+    base = R.Cell(cadence=6, memory="none", half_life=0.0, bucket=0.0, require_followup=False)
+    plain = R.replay(rows, False, base)
+    arr = R.replay(rows, False, R.Cell(**{**base.__dict__, "arrival": 0.2}))
+    assert plain["trades"] >= 1 and arr["trades"] == plain["trades"]
+    assert arr["arrived"] < arr["delivered"], (arr["arrived"], arr["delivered"])

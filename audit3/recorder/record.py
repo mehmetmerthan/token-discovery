@@ -205,12 +205,17 @@ class PoolReader:
 class KucoinBooks:
     """Latest level2Depth50 snapshot per symbol from the public websocket."""
 
-    def __init__(self, session: aiohttp.ClientSession, symbols: list[str]) -> None:
+    def __init__(self, session: aiohttp.ClientSession, symbols: list[str],
+                 events=None, event_symbols: set | None = None) -> None:
         self.session = session
         self.symbols = sorted(set(symbols))
         self.latest: dict[str, tuple] = {}
         self.reconnects = 0
         self.messages = 0
+        # every book change of the token markets, top 10, for arrival fills
+        # at sub-second resolution in the replay
+        self.events = events
+        self.event_symbols = event_symbols or set()
 
     async def run(self, stop: asyncio.Event) -> None:
         while not stop.is_set():
@@ -252,13 +257,15 @@ class KucoinBooks:
                     continue
                 sym = d["topic"].split(":", 1)[1]
                 data = d["data"]
-                self.latest[sym] = (
-                    int(data.get("timestamp") or 0),
-                    [(float(p), float(s)) for p, s in data["bids"][:LEVELS] if float(s) > 0],
-                    [(float(p), float(s)) for p, s in data["asks"][:LEVELS] if float(s) > 0],
-                    time.time(),
-                )
+                got = time.time()
+                bids = [(float(p), float(s)) for p, s in data["bids"][:LEVELS] if float(s) > 0]
+                asks = [(float(p), float(s)) for p, s in data["asks"][:LEVELS] if float(s) > 0]
+                self.latest[sym] = (int(data.get("timestamp") or 0), bids, asks, got)
                 self.messages += 1
+                if self.events is not None and sym in self.event_symbols:
+                    self.events.write(json.dumps({"s": sym, "ts": int(data.get("timestamp") or 0),
+                                                  "rx": round(got, 3), "b": bids[:10], "a": asks[:10]},
+                                                 separators=(",", ":")) + "\n")
 
 
 class RestBooks:
@@ -282,6 +289,17 @@ class RestBooks:
 
     async def __aexit__(self, *exc):
         await self.http.__aexit__(*exc)
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Poll every symbol once a second, independently of the sampler, so
+        a slow round trip delays a book, never the 1-second row clock."""
+        while not stop.is_set():
+            started = time.time()
+            try:
+                await self.poll()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("%s poll failed: %r", self.venue_name, exc)
+            await asyncio.sleep(max(0.0, 1.0 - (time.time() - started)))
 
     async def poll(self) -> None:
         async def one(sym):
@@ -355,7 +373,8 @@ def build_row(spec: dict, meta: dict, st: dict, book: tuple, bridge: tuple | Non
     edge = max((bids[0][0] / reference - 1) * 1e4, (1 - asks[0][0] / reference) * 1e4)
     row = {
         "t": round(now, 3), "route": spec["route_id"], "token": spec["token"],
-        "venue": spec["venue"], "chain": spec["chain"], "strategy": spec["strategy"],
+        "venue": spec["venue"], "symbol": spec["symbol"], "chain": spec["chain"],
+        "strategy": spec["strategy"],
         "spot": price_native, "reference": reference, "bridge": bridge_usd,
         "bid": bids[0][0], "ask": asks[0][0], "sequence": 0,
         "book_ts": kucoin_ts, "book_got_at": round(got_at, 3),
@@ -407,13 +426,18 @@ async def run(args) -> None:
                      {k: sum(1 for m in r.meta.values() if m["kind"] == k) for k in ("v3", "v2", None)})
         ku_syms = [s["symbol"] for s in specs if s["venue"] == "kucoin"]
         ku_syms += [s["bridge_symbol"] for s in specs if s["venue"] == "kucoin" and s.get("bridge_symbol")]
-        ku = KucoinBooks(session, ku_syms) if ku_syms else None
+        events = open(args.events, "a", encoding="utf-8") if args.events else None
+        ku = KucoinBooks(session, ku_syms, events=events,
+                         event_symbols={s["symbol"] for s in specs if s["venue"] == "kucoin"}) if ku_syms else None
         rest: dict[str, RestBooks] = {}
         for v in sorted({s["venue"] for s in specs} - {"kucoin"}):
             syms = [s["symbol"] for s in specs if s["venue"] == v]
             syms += [s["bridge_symbol"] for s in specs if s["venue"] == v and s.get("bridge_symbol")]
-            rest[v] = await RestBooks(v, syms, args.rest_rate).__aenter__()
+            rate = json.loads(args.rest_rates).get(v, args.rest_rate) if args.rest_rates else args.rest_rate
+            rest[v] = await RestBooks(v, syms, rate).__aenter__()
+            log.info("%s: %d book symbol(s) by REST at %.1f req/s", v, len(set(syms)), rate)
         ws_task = asyncio.create_task(ku.run(stop)) if ku else None
+        rest_tasks = [asyncio.create_task(rb.run(stop)) for rb in rest.values()]
         gas: dict[str, float] = {}
         gas_at = 0.0
         deadline = time.time() + args.duration
@@ -436,7 +460,6 @@ async def run(args) -> None:
                         gas_at = time.time() - 540
                 reads = await asyncio.gather(
                     *(r.read() for r in readers.values()),
-                    *(rb.poll() for rb in rest.values()),
                     return_exceptions=True,
                 )
                 now = time.time()
@@ -466,6 +489,8 @@ async def run(args) -> None:
                     fh.write(json.dumps(row) + "\n")
                     written += 1
                 fh.flush()
+                if events is not None:
+                    events.flush()
                 if time.time() - last_log > 300:
                     last_log = time.time()
                     log.info("samples %d, rows %d, skipped %d, ws msgs %s, reconnects %s, rest errors %s, rpc failures %s",
@@ -476,6 +501,8 @@ async def run(args) -> None:
         stop.set()
         if ws_task:
             ws_task.cancel()
+        for task in rest_tasks:
+            task.cancel()
         for r in rest.values():
             await r.__aexit__(None, None, None)
     log.info("done: %d samples, %d rows, %d skipped -> %s", samples, written, skipped, out_path)
@@ -487,6 +514,9 @@ def main() -> None:
     ap.add_argument("--duration", type=float, default=21600.0)
     ap.add_argument("--output", required=True)
     ap.add_argument("--rest-rate", type=float, default=5.0, help="per non-KuCoin venue, req/s")
+    ap.add_argument("--events", default=None, help="also log every KuCoin token-book change here")
+    ap.add_argument("--rest-rates", default=None,
+                    help='per-venue REST rates as JSON, e.g. {"mexc": 25, "gate": 15}')
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if sys.platform == "win32":

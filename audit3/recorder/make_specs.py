@@ -96,12 +96,13 @@ def engine_specs(route_ids: list[str]) -> list[dict]:
 def scan_specs(route_ids: list[str], scan_file: Path, discount: bool = True) -> list[dict]:
     wanted = set(route_ids)
     latest = {}
-    with scan_file.open() as fh:
+    with scan_file.open(encoding="utf-8") as fh:
         for line in fh:
-            if '"type": "route"' not in line[:40]:
+            # the scanner writes compact and spaced JSON; prefilter on the id
+            if not any(w in line for w in wanted):
                 continue
             r = json.loads(line)
-            if r["route_id"] in wanted:
+            if r.get("type") == "route" and r.get("route_id") in wanted:
                 latest[r["route_id"]] = r
     discounts = {"kucoin": 0.20, "mexc": 0.20, "bitget": 0.20, "htx": 0.25}
     out = []
