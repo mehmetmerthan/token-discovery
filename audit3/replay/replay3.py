@@ -130,6 +130,10 @@ def load_trades(path: Path, symbols: set | None = None) -> dict:
     return out
 
 
+STRATEGY: dict = {}
+"""route id -> the recorded ``strategy`` field, filled by :func:`load`."""
+
+
 def load(path: Path, nominal: float = 300.0, routes: set | None = None,
          gas_override: float | None = None, levels: int = 50) -> dict:
     """``{route_id: [Row, ...]}`` sorted by time, duplicates dropped."""
@@ -145,6 +149,8 @@ def load(path: Path, nominal: float = 300.0, routes: set | None = None,
                 continue
             if not r.get("bids") or not r.get("asks") or float(r.get("reference") or 0) <= 0:
                 continue
+            if rid not in STRATEGY:
+                STRATEGY[rid] = r.get("strategy") or ("triangular" if "|triangular|" in rid else "two_point")
             gas = gas_override if gas_override is not None else float(r.get("gas_usd") or 0.0)
             kcs = float(r.get("kcs_discount", 0.2) if r.get("kcs_discount") is not None else 0.2)
             out.setdefault(rid, []).append(

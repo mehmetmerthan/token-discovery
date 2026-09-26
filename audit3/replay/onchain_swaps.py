@@ -72,8 +72,14 @@ def main(argv=None):
     ap.add_argument("--trades", default=None)
     ap.add_argument("--chunk", type=int, default=2000)
     args = ap.parse_args(argv)
+    rec = Path(args.recording)
+    specs_path = rec.with_suffix(".specs.json")
+    if rec.is_dir():
+        safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in args.route)[:150]
+        specs_path = rec / "specs.json"
+        rec = rec / "rows" / f"{safe}.jsonl"
     rows = []
-    with open(args.recording, encoding="utf-8") as fh:
+    with open(rec, encoding="utf-8") as fh:
         for raw in fh:
             if args.route not in raw:
                 continue
@@ -88,7 +94,6 @@ def main(argv=None):
     times = [r["t"] for r in rows]
     spec_pool = None
     # the pool address from the route id is abbreviated; take it from the rows' spec via the recorder specs
-    specs_path = Path(args.recording).with_suffix(".specs.json")
     if specs_path.exists():
         for s in json.loads(specs_path.read_text()):
             if s["route_id"] == args.route:

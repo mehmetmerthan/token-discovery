@@ -105,6 +105,10 @@ GROUPS = {
 }
 
 
+def safe_name(text: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in text)[:150]
+
+
 def symbol_of(route_id: str) -> str:
     """The exchange token market of a route id (engine or scanner style)."""
     if "|" in route_id:
@@ -138,15 +142,21 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
 
     t0 = time.time()
-    data = R.load(Path(args.file), nominal=args.nominal, gas_override=args.gas)
-    events = R.load_events(Path(args.events)) if args.events else {}
+    src = Path(args.file)
+    # a recorder directory (rows/<route>.jsonl, events/<symbol>.jsonl) is read
+    # one route at a time; a single recording file is read whole
+    files = sorted((src / "rows").glob("*.jsonl")) if src.is_dir() else [src]
+    ev_dir = src / "events" if src.is_dir() else None
+    events_all = R.load_events(Path(args.events)) if args.events else {}
     fees = json.loads(Path(args.fees).read_text()) if args.fees else {}
     wanted = {t.strip().upper() for t in args.routes.split(",")} if args.routes else None
     names = GROUPS.get(args.cells, args.cells.split(","))
     out = {"file": args.file, "gas": args.gas, "cells": {n: asdict(CELLS[n]) for n in names},
            "routes": {}}
-    for rid, rows in sorted(data.items()):
-        token = rid.split("|")[0]
+    for path in files:
+      data = R.load(path, nominal=args.nominal, gas_override=args.gas)
+      for rid, rows in sorted(data.items()):
+        token = rid.split("|")[0] if "|" in rid else rid.split(":")[1].replace("-USDT", "").replace("_USDT", "").replace("USDT", "")
         if wanted and token.upper() not in wanted:
             continue
         if args.start is not None:
@@ -155,7 +165,11 @@ def main(argv=None) -> int:
             rows = [r for r in rows if r.t < args.end]
         if len(rows) < 60:
             continue
-        tri = "|triangular|" in rid
+        tri = R.STRATEGY.get(rid, "") == "triangular" or "|triangular|" in rid
+        events = events_all
+        if ev_dir is not None:
+            ev_file = ev_dir / (safe_name(symbol_of(rid)) + ".jsonl")
+            events = R.load_events(ev_file) if ev_file.exists() else {}
         f = dict(fees.get(token, {}))
         if "token_units" in f:
             # published fees are in units: value them at this window's own prices
@@ -177,7 +191,7 @@ def main(argv=None) -> int:
             if args.trades:
                 d = Path(args.trades)
                 d.mkdir(parents=True, exist_ok=True)
-                with (d / f"{Path(args.file).stem}_{token}_{name}.jsonl").open("w") as fh:
+                with (d / f"{Path(args.file).stem}_{safe_name(rid)}_{name}.jsonl").open("w") as fh:
                     for tr in res["trade_log"]:
                         fh.write(json.dumps(tr) + "\n")
         if args.phases:
