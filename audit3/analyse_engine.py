@@ -177,12 +177,33 @@ def main(run_dir: str) -> None:
               f"{sum(r['d2'] for r in ok):8.2f} {sum(r['d6'] for r in ok if r['d6'] is not None):8.2f} "
               f"{statistics.mean([r['stand0'] for r in rs if r['stand0'] is not None] or [0]):7.2f}")
 
+    # -- what each guard declined, and what the market would have paid ----------
+    reason_of = {}
+    for c in cycles:
+        key = (c["route"], round(c["decided_profit"], 6))
+        reason_of[key] = [o for o in c["outcome"] if o.startswith(("declined", "rejected"))] or ["booked"]
+    by_reason = defaultdict(list)
+    for v in verify:
+        if v.get("skipped") or not v.get("checks") or v.get("booked"):
+            continue
+        key = (v["route"], round(v.get("decided") or 0.0, 6))
+        reason = ",".join(reason_of.get(key, ["unmatched"]))
+        c2 = {c["delay"]: c for c in v["checks"]}.get(2.0) or {}
+        if c2.get("delivered_less_impact") is not None:
+            by_reason[reason].append((v.get("decided") or 0.0, c2["delivered_less_impact"]))
+    if by_reason:
+        print("\nDECLINED CYCLES BY GUARD: decided vs the market at +2 s (book and pool re-read)")
+        for reason, xs in sorted(by_reason.items(), key=lambda kv: -len(kv[1])):
+            print(f"  {reason:48} {len(xs):5d} cycles  decided ${sum(a for a, _ in xs):8.2f}  "
+                  f"market ${sum(b for _, b in xs):8.2f}  positive at +2 s {sum(1 for _, b in xs if b > 0)}")
+
     # -- the drift model against the market -------------------------------------
     print("\nWHAT MOVED THE OUTCOME, per booked trade (sums per route):")
     print("  engine drift = booked - decided (what the drift model charged)")
     print("  pool at +2 s = the same cycle re-priced with only the pool read 2 s after the decision")
     print("  book at +0.3 s = re-priced with only the exchange book fetched right after the decision")
-    print(f"  {'route':58} {'n':>3} {'decided':>8} {'eng drift':>9} {'pool+2s':>8} {'book+0.3s':>9} {'both+2s':>8}")
+    print("  real order ~ decided + book effect at +0.3 s (the order's arrival) + pool effect at +2 s (the swap's landing)")
+    print(f"  {'route':58} {'n':>3} {'decided':>8} {'eng drift':>9} {'pool+2s':>8} {'book+0.3s':>9} {'both+2s':>8} {'booked':>8} {'real order':>10}")
     tot = [0, 0.0, 0.0, 0.0, 0.0, 0.0]
     for rid, rs in sorted(per.items(), key=lambda kv: -len(kv[1])):
         ok = [r for r in rs if r["d2"] is not None and r["dex2"] is not None and r["cex0"] is not None]
@@ -194,8 +215,10 @@ def main(run_dir: str) -> None:
         book = sum(r["cex0"] - r["decided"] for r in ok)
         both = sum(r["d2"] - r["decided"] for r in ok)
         tot = [tot[0] + len(ok), tot[1] + dec, tot[2] + eng, tot[3] + pool, tot[4] + book, tot[5] + both]
-        print(f"  {rid[:58]:58} {len(ok):3d} {dec:8.2f} {eng:9.2f} {pool:8.2f} {book:9.2f} {both:8.2f}")
-    print(f"  {'ALL':58} {tot[0]:3d} {tot[1]:8.2f} {tot[2]:9.2f} {tot[3]:8.2f} {tot[4]:9.2f} {tot[5]:8.2f}")
+        print(f"  {rid[:58]:58} {len(ok):3d} {dec:8.2f} {eng:9.2f} {pool:8.2f} {book:9.2f} {both:8.2f} "
+              f"{dec + eng:8.2f} {dec + pool + book:10.2f}")
+    print(f"  {'ALL':58} {tot[0]:3d} {tot[1]:8.2f} {tot[2]:9.2f} {tot[3]:8.2f} {tot[4]:9.2f} {tot[5]:8.2f} "
+          f"{tot[1] + tot[2]:8.2f} {tot[1] + tot[3] + tot[4]:10.2f}")
 
     # -- book ages -----------------------------------------------------------
     ages = [a + CLOCK_SKEW_MS for t in ticks for a in t.get("book_age_ms", {}).values()]
