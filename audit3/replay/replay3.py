@@ -653,6 +653,7 @@ class Trade:
     impact_bps: float
     token_units: float
     arrived: float | None = None
+    consumed: list | None = None  # (price, base qty) taken at the decision
 
 
 def _later(rows, times, t: float) -> int | None:
@@ -885,7 +886,8 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
             realised = strict_delivered if cell.strict else delivered
         trades.append(Trade(now, direction, cyc.notional, cyc.profit, delivered,
                             strict_delivered, still1, still6, impact_bps,
-                            sum(q for _, q in cyc.consumed), arrived))
+                            sum(q for _, q in cyc.consumed), arrived,
+                            [[p, q] for p, q in cyc.consumed]))
         earned += realised
         traded_notional += cyc.notional
         inv.spend(direction, cyc.notional, realised)
