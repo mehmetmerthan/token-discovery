@@ -99,3 +99,11 @@
   Command: venv/Scripts/python.exe audit3/recorder/record.py --specs <batch.json> --duration <s>
            --output audit3/recordings/b<n> --events --rest-rates '{...}'
 - Before batch 1: 60 s scale test with all specs (not while the engine runs, rule 5).
+
+## Sat ~11:45 UTC interim
+- Engine, first ~1.7 h, 20 booked trades: decided +$16.37; engine drift charged -$35.98 (booked -$19.61);
+  market: pool move at +2 s -$18.08, book change at +0.3 s -$3.60, both -$20.81 (market outcome -$4.44).
+  Drift model ~2x the pool's real move (Q); Ethereum routes charged 0 drift where the market took $0.30-$1.27.
+- A4: in the partial scan 1,216 of 4,094 open rows (30%) were open only below $100; 121 of 227 open routes
+  had such a sample -- invisible at the default sizes 100/300/1000 used by the earlier scans.
+- Draft report sections: audit3/draft_sections.md.

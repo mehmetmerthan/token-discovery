@@ -177,6 +177,26 @@ def main(run_dir: str) -> None:
               f"{sum(r['d2'] for r in ok):8.2f} {sum(r['d6'] for r in ok if r['d6'] is not None):8.2f} "
               f"{statistics.mean([r['stand0'] for r in rs if r['stand0'] is not None] or [0]):7.2f}")
 
+    # -- the drift model against the market -------------------------------------
+    print("\nWHAT MOVED THE OUTCOME, per booked trade (sums per route):")
+    print("  engine drift = booked - decided (what the drift model charged)")
+    print("  pool at +2 s = the same cycle re-priced with only the pool read 2 s after the decision")
+    print("  book at +0.3 s = re-priced with only the exchange book fetched right after the decision")
+    print(f"  {'route':58} {'n':>3} {'decided':>8} {'eng drift':>9} {'pool+2s':>8} {'book+0.3s':>9} {'both+2s':>8}")
+    tot = [0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for rid, rs in sorted(per.items(), key=lambda kv: -len(kv[1])):
+        ok = [r for r in rs if r["d2"] is not None and r["dex2"] is not None and r["cex0"] is not None]
+        if not ok:
+            continue
+        dec = sum(r["decided"] for r in ok)
+        eng = sum(r["booked"] - r["decided"] for r in ok)
+        pool = sum(r["dex2"] - r["decided"] for r in ok)
+        book = sum(r["cex0"] - r["decided"] for r in ok)
+        both = sum(r["d2"] - r["decided"] for r in ok)
+        tot = [tot[0] + len(ok), tot[1] + dec, tot[2] + eng, tot[3] + pool, tot[4] + book, tot[5] + both]
+        print(f"  {rid[:58]:58} {len(ok):3d} {dec:8.2f} {eng:9.2f} {pool:8.2f} {book:9.2f} {both:8.2f}")
+    print(f"  {'ALL':58} {tot[0]:3d} {tot[1]:8.2f} {tot[2]:9.2f} {tot[3]:8.2f} {tot[4]:9.2f} {tot[5]:8.2f}")
+
     # -- book ages -----------------------------------------------------------
     ages = [a + CLOCK_SKEW_MS for t in ticks for a in t.get("book_age_ms", {}).values()]
     fetch = [t["books_fetch_s"] for t in ticks if t.get("books_fetch_s")]
