@@ -39,6 +39,9 @@ TOPICS = {
     "0x" + keccak(text="Swap(address,address,int256,int256,uint160,uint128,int24)").hex(): "v3",
     "0x" + keccak(text="Swap(address,address,int256,int256,uint160,uint128,int24,uint128,uint128)").hex(): "pcs_v3",
     "0x" + keccak(text="Swap(address,uint256,uint256,uint256,uint256,address)").hex(): "v2",
+    # Aerodrome / Velodrome (Solidly) pools: same data words and indexed
+    # sender/recipient as Uniswap V2, parameters declared in another order
+    "0x" + keccak(text="Swap(address,address,uint256,uint256,uint256,uint256)").hex(): "v2",
 }
 
 

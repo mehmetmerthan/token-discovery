@@ -99,7 +99,27 @@ CELLS = {
     "tokyo": replace(ENGINE, arrival=0.02),
     "tokyo_bundle": replace(ENGINE, arrival=0.02, latency=1.0),
     "tokyo_bundle_fee_half": replace(ENGINE, arrival=0.02, latency=1.0, fee_scale=0.5),
+    # the project's live design (arbsim/live/cycle.py): swap first, then one
+    # IOC limit at the decided price -/+ 25 bps, 0.3 s after the swap lands;
+    # an unfilled part halts the bot and is marked at the touch
+    "live_ioc": replace(ENGINE, swap_first=True),
+    "live_ioc_inv1000": replace(ENGINE, swap_first=True, bucket=1000.0),
+    # one $1,000 bucket set, never refilled: what inventory already in place
+    # could take from a route whose transfers are closed
+    "live_ioc_inv1000_norot": replace(ENGINE, swap_first=True, bucket=1000.0, rotate=False),
+    # co-located: the swap lands in 1 s (builder), the hedge leaves 20 ms later
+    "tokyo_live": replace(ENGINE, swap_first=True, latency=1.0, hedge_delay=0.02),
+    # the pre-fix landing (the row 2 s later, even if it re-reads the same
+    # Ethereum block or the same 5 s Solana aggregate): disclosure only
+    "engine_stale": replace(ENGINE, fresh_pool=False),
+    "live_ioc_stale": replace(ENGINE, swap_first=True, fresh_pool=False),
+    # the engine's own landing times by chain (arbsim/sim/drift.py
+    # DEFAULT_LATENCY_SECONDS; Solana 2 s): run_batch sets ``latency`` per route
+    "live_ioc_inv1000_chainlat": replace(ENGINE, swap_first=True, bucket=1000.0),
 }
+
+CHAIN_LATENCY = {"bsc": 2.0, "arbitrum": 2.0, "base": 4.0, "optimism": 4.0, "avalanche": 4.0,
+                 "ethereum": 15.0, "solana": 2.0}
 
 GROUPS = {
     "core": ["engine", "a2_S", "a2_P", "a2_T", "a2_none", "a2_strict", "mem_none",
@@ -107,7 +127,9 @@ GROUPS = {
              "inv_500", "inv_1000", "inv_2000", "inv_1000_strict", "one_second",
              "lat_1", "lat_4", "margin_10", "arrive", "rest_engine",
              "arrive_inv1000", "fee_half_arrive", "fee_quarter_arrive",
-             "lat_1_arrive", "tokyo", "tokyo_bundle", "tokyo_bundle_fee_half"],
+             "lat_1_arrive", "tokyo", "tokyo_bundle", "tokyo_bundle_fee_half",
+             "live_ioc", "live_ioc_inv1000", "live_ioc_inv1000_norot", "tokyo_live",
+             "engine_stale", "live_ioc_stale", "live_ioc_inv1000_chainlat"],
     "quick": ["engine", "a2_S", "strict", "inv_1000"],
 }
 

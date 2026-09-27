@@ -76,6 +76,8 @@ class Row:
     gas_usd: float
     max_notional: float | None
     kcs: float
+    block: int | None = None  # EVM: block of the pool read
+    obs_age: float = 0.0  # Solana: age of the aggregate price at ``t`` (s)
 
 
 def implied_reserve_base(row: dict, nominal: float) -> float:
@@ -169,6 +171,8 @@ def load(path: Path, nominal: float = 300.0, routes: set | None = None,
                     gas_usd=gas,
                     max_notional=r.get("max_notional_usd"),
                     kcs=kcs,
+                    block=int(r["block"]) if r.get("block") is not None else None,
+                    obs_age=float(r.get("price_age_s") or 0.0),
                 )
             )
     for rid, rows in out.items():
@@ -440,18 +444,22 @@ class Cycle:
 
 def price_cycle(direction: str, notional: float, bids, asks, pool: PoolState,
                 bridge_usd: float, triangular: bool, fee_cex: float,
-                fee_bridge: float, gas: float, bridge_half_spread: float = 0.0) -> Cycle:
+                fee_bridge: float, gas: float, bridge_half_spread: float = 0.0,
+                tax_buy: float = 0.0, tax_sell: float = 0.0) -> Cycle:
     """Settle one taker cycle leg by leg (Eq. 32-43 of the paper, taker form).
 
     Fees are the effective rates (class x base x (1 - KCS)). The bridge leg of
     a triangular route is priced at the bridge mid +/- ``bridge_half_spread``
-    (the project's recordings keep only the bridge ticker)."""
+    (the project's recordings keep only the bridge ticker). A token transfer
+    tax is charged in the DEX leg as scripts/scan_venues.py does: a sell tax
+    shrinks the tokens that reach the pool, a buy tax the tokens that reach
+    us."""
     if direction == "buy_cex":
         base, spent, consumed, exhausted = walk_buy(asks, notional)
         if exhausted or base <= 0:
             return Cycle(direction, notional, float("nan"), consumed, "sell_base", 0.0, True)
         fee_t = spent * fee_cex
-        out_quote = cpmm_out(pool.rb, pool.rq, base, pool.fee)
+        out_quote = cpmm_out(pool.rb, pool.rq, base * (1.0 - tax_sell), pool.fee)
         if triangular:
             usd = out_quote * bridge_usd * (1.0 - bridge_half_spread)
             usd -= usd * fee_bridge
@@ -461,7 +469,7 @@ def price_cycle(direction: str, notional: float, bids, asks, pool: PoolState,
         return Cycle(direction, spent, profit, consumed, "sell_base", base)
     # buy on the DEX, sell at the exchange
     quote_in = notional / bridge_usd if triangular else notional
-    base = cpmm_out(pool.rq, pool.rb, quote_in, pool.fee)
+    base = cpmm_out(pool.rq, pool.rb, quote_in, pool.fee) * (1.0 - tax_buy)
     sold, got, consumed, exhausted = walk_sell(bids, base)
     if exhausted or sold <= 0:
         return Cycle(direction, notional, float("nan"), consumed, "buy_base", quote_in, True)
@@ -477,7 +485,8 @@ def price_cycle(direction: str, notional: float, bids, asks, pool: PoolState,
 
 def reprice_dex(cycle: Cycle, pool_later: PoolState, bids, asks, bridge_usd: float,
                 triangular: bool, fee_cex: float, fee_bridge: float, gas: float,
-                bridge_half_spread: float = 0.0) -> float:
+                bridge_half_spread: float = 0.0, tax_buy: float = 0.0,
+                tax_sell: float = 0.0) -> float:
     """Profit of the same fills with the swap landing on ``pool_later``.
 
     The CEX leg is what was decided (the consumed levels); only the pool
@@ -488,7 +497,7 @@ def reprice_dex(cycle: Cycle, pool_later: PoolState, bids, asks, bridge_usd: flo
     if cycle.direction == "buy_cex":
         spent = sum(p * q for p, q in cycle.consumed)
         base = sum(q for _, q in cycle.consumed)
-        out_quote = cpmm_out(pool_later.rb, pool_later.rq, base, pool_later.fee)
+        out_quote = cpmm_out(pool_later.rb, pool_later.rq, base * (1.0 - tax_sell), pool_later.fee)
         usd = out_quote * (bridge_usd * (1.0 - bridge_half_spread) if triangular else 1.0)
         if triangular:
             usd -= usd * fee_bridge
@@ -496,13 +505,99 @@ def reprice_dex(cycle: Cycle, pool_later: PoolState, bids, asks, bridge_usd: flo
     got = sum(p * q for p, q in cycle.consumed)
     sold = sum(q for _, q in cycle.consumed)
     quote_in = cycle.dex_amount
-    base_now = cpmm_out(pool_later.rq, pool_later.rb, quote_in, pool_later.fee)
+    base_now = cpmm_out(pool_later.rq, pool_later.rb, quote_in, pool_later.fee) * (1.0 - tax_buy)
     token_usd = pool_later.spot * (bridge_usd if triangular else 1.0)
     shortfall_usd = (sold - base_now) * token_usd
     cost = quote_in * bridge_usd * (1.0 + bridge_half_spread) if triangular else quote_in
     if triangular:
         cost += cost * fee_bridge
     return got - got * fee_cex - cost - gas - shortfall_usd
+
+
+def hedge_ioc(cycle: Cycle, pool_later: PoolState, bids, asks, bridge_usd: float,
+              triangular: bool, fee_cex: float, fee_bridge: float, gas: float,
+              bridge_half_spread: float = 0.0, tax_buy: float = 0.0, tax_sell: float = 0.0,
+              margin_bps: float = 25.0) -> tuple:
+    """The project's live design (arbsim/live/cycle.py): the swap first, on
+    ``pool_later``; then one immediate-or-cancel limit on the exchange for
+    what the swap measurably moved, limited at the decided price -/+
+    ``margin_bps`` (here the worst decided level, the generous reading of
+    "decided price"), on the book as it stands then (``bids``/``asks``).
+    A part the IOC cannot fill is a half-done cycle -- the live bot halts --
+    and is valued as an immediate unwind: a market order for the rest into
+    the same book beyond the IOC's levels, after the taker fee (beyond the
+    last displayed level, at that level's price).
+    Returns ``(profit, halted, consumed, left_units)``."""
+    m = margin_bps / 10_000.0
+
+    def unwind_walk(levels, start: int, first_left: float, qty: float) -> float:
+        """Quote value of ``qty`` walked through ``levels`` from ``start``
+        (``first_left`` still available at that level)."""
+        value, rest, last = 0.0, qty, None
+        for i in range(start, len(levels)):
+            p, s = levels[i]
+            avail = first_left if i == start else s
+            q = min(avail, rest)
+            value += q * p
+            rest -= q
+            last = p
+            if rest <= qty * 1e-12:
+                return value
+        return value + rest * (last if last is not None else 0.0)
+
+    if cycle.direction == "buy_cex":
+        base = sum(q for _, q in cycle.consumed)
+        limit = max(p for p, _ in cycle.consumed) * (1.0 + m)
+        out_quote = cpmm_out(pool_later.rb, pool_later.rq, base * (1.0 - tax_sell), pool_later.fee)
+        usd = out_quote * (bridge_usd * (1.0 - bridge_half_spread) if triangular else 1.0)
+        if triangular:
+            usd -= usd * fee_bridge
+        got = spent = 0.0
+        consumed = []
+        idx, left_at = len(asks), 0.0
+        for i, (p, s) in enumerate(asks):
+            if p > limit or got >= base:
+                idx, left_at = i, s
+                break
+            q = min(s, base - got)
+            got += q
+            spent += q * p
+            consumed.append((p, q))
+            if q < s:
+                idx, left_at = i, s - q
+        short = max(0.0, base - got)
+        rebuy = 0.0
+        if short > 0:
+            fallback = asks[-1][0] if asks else limit
+            rebuy = (unwind_walk(asks, idx, left_at, short) if idx < len(asks) else short * fallback)
+            rebuy *= 1.0 + fee_cex
+        return usd - spent * (1.0 + fee_cex) - gas - rebuy, short > base * 1e-9, consumed, short
+    quote_in = cycle.dex_amount
+    base_now = cpmm_out(pool_later.rq, pool_later.rb, quote_in, pool_later.fee) * (1.0 - tax_buy)
+    limit = min(p for p, _ in cycle.consumed) * (1.0 - m)
+    sold = got = 0.0
+    consumed = []
+    idx, left_at = len(bids), 0.0
+    for i, (p, s) in enumerate(bids):
+        if p < limit or sold >= base_now:
+            idx, left_at = i, s
+            break
+        q = min(s, base_now - sold)
+        sold += q
+        got += q * p
+        consumed.append((p, q))
+        if q < s:
+            idx, left_at = i, s - q
+    left = max(0.0, base_now - sold)
+    unwind = 0.0
+    if left > 0:
+        fallback = bids[-1][0] if bids else limit
+        unwind = (unwind_walk(bids, idx, left_at, left) if idx < len(bids) else left * fallback)
+        unwind *= 1.0 - fee_cex
+    cost = quote_in * bridge_usd * (1.0 + bridge_half_spread) if triangular else quote_in
+    if triangular:
+        cost += cost * fee_bridge
+    return got * (1.0 - fee_cex) + unwind - cost - gas, left > base_now * 1e-9, consumed, left
 
 
 # ---------------------------------------------------------------------------
@@ -644,6 +739,20 @@ class Cell:
     max_trade: float = MAX_TRADE_USD
     bridge_half_spread: float = 0.0
     turnover_cap: float = 0.0  # max share of venue turnover (0 = off)
+    tax_buy: float = 0.0  # token transfer tax on a pool buy (fraction)
+    tax_sell: float = 0.0  # token transfer tax on a pool sell (fraction)
+    # the live design: swap first, then an IOC hedge ``hedge_delay`` s after
+    # the swap lands, limited at the decided price -/+ ``ioc_margin_bps``
+    swap_first: bool = False
+    hedge_delay: float = 0.3
+    ioc_margin_bps: float = 25.0
+    rotate: bool = True  # False: buckets are never refilled (a route whose transfers are closed)
+    # the swap lands on the first pool observation made at or after ``latency``
+    # that is new: a later block than the decision's (EVM), a price observed
+    # after the landing time (Solana's 5 s aggregate); False: the row
+    # ``latency`` s later, whatever it re-reads (the pre-fix reading)
+    fresh_pool: bool = True
+    max_landing_wait: float = 60.0
 
 
 @dataclass
@@ -660,11 +769,34 @@ class Trade:
     token_units: float
     arrived: float | None = None
     consumed: list | None = None  # (price, base qty) taken at the decision
+    halted: bool = False  # swap-first: the IOC hedge filled only in part
 
 
 def _later(rows, times, t: float) -> int | None:
     i = bisect.bisect_left(times, t)
     return i if i < len(rows) else None
+
+
+def _landing(rows, times, idx: int, t: float, fresh: bool, max_wait: float) -> int | None:
+    """Row the swap decided at ``rows[idx]`` lands on, ``t`` = decision + latency.
+    ``fresh``: the first row at or after ``t`` whose pool observation is new --
+    a block after the decision's, or an aggregate price observed at or after
+    ``t``. None when the recording ends (or nothing new arrives within
+    ``max_wait`` s: returned as -1, the decision is skipped)."""
+    j = _later(rows, times, t)
+    if j is None or not fresh:
+        return j
+    b0 = rows[idx].block
+    while j < len(rows):
+        r = rows[j]
+        if r.t - t > max_wait:
+            return -1
+        new_block = b0 is None or r.block is None or r.block > b0
+        observed = r.t - r.obs_age >= t - 1e-9
+        if new_block and observed:
+            return j
+        j += 1
+    return None
 
 
 def _standing_fraction(consumed, levels) -> float:
@@ -743,7 +875,7 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
         bids = mem_bids.effective("bids", book_row.bids, now)
         if not deciding:
             continue
-        if cell.bucket > 0:
+        if cell.bucket > 0 and cell.rotate:
             paid = inv.rebalance(now, {"withdraw_token": cell.withdraw_fee_token_usd,
                                        "withdraw_quote": cell.withdraw_fee_quote_usd},
                                  {"withdraw": cell.withdraw_delay, "deposit": cell.deposit_delay},
@@ -789,9 +921,11 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
         else:
             cost_bps = (fee_cex + pool_obs.fee + dex_slip) * 1e4
         breakeven = cost_bps + gas / size * 1e4
-        spread = max(MIN_SPREAD_BPS, min(MAX_SPREAD_BPS, breakeven + cell.margin_bps))
-        bid_px = ref * (1 - spread / 1e4)
-        ask_px = ref * (1 + spread / 1e4)
+        # a transfer tax is a cost of the side whose pool leg pays it
+        spread_bid = max(MIN_SPREAD_BPS, min(MAX_SPREAD_BPS, breakeven + cell.tax_sell * 1e4 + cell.margin_bps))
+        spread_ask = max(MIN_SPREAD_BPS, min(MAX_SPREAD_BPS, breakeven + cell.tax_buy * 1e4 + cell.margin_bps))
+        bid_px = ref * (1 - spread_bid / 1e4)
+        ask_px = ref * (1 + spread_ask / 1e4)
         bid_ok = bid_usd > 0 and bid_px >= asks[0][0]
         ask_ok = ask_usd > 0 and ask_px <= bids[0][0]
         moved = (not cell.repeat_guard or last_ref <= 0
@@ -825,20 +959,23 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
             continue
         dex_side = "sell_base" if direction == "buy_cex" else "buy_base"
         pool_px, impact_bps = impacted(pool_obs, dex_side, now)
+        taxes = (cell.tax_buy, cell.tax_sell)
         cyc = price_cycle(direction, notional, bids, asks, pool_px, row.bridge, triangular,
-                          fee_cex, fee_bridge, gas, cell.bridge_half_spread)
+                          fee_cex, fee_bridge, gas, cell.bridge_half_spread, *taxes)
         if cyc.exhausted or not (cyc.profit >= MIN_PROFIT_USD):
             continue
         if cyc.profit / cyc.notional * 1e4 > MAX_TRADEABLE_EDGE_BPS:
             continue
         # delivered: the pool one latency later, our pending swaps still in it
-        j = _later(rows, times, now + cell.latency)
+        j = _landing(rows, times, idx, now + cell.latency, cell.fresh_pool, cell.max_landing_wait)
         if j is None:
             break
+        if j < 0:
+            continue  # no new pool observation within max_landing_wait: cannot price the landing
         later = rows[j]
         pool_later, _ = impacted(pool_of(later), dex_side, later.t)
         delivered = reprice_dex(cyc, pool_later, bids, asks, later.bridge, triangular,
-                                fee_cex, fee_bridge, gas, cell.bridge_half_spread)
+                                fee_cex, fee_bridge, gas, cell.bridge_half_spread, *taxes)
         # persistence of what we took, on the raw books
         k1 = _later(rows, times, now + 1.0)
         k6 = _later(rows, times, now + 6.0)
@@ -857,18 +994,37 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
                 n2 = sum(p * q for p, q in kept)
                 if n2 >= floor:
                     c2 = price_cycle(direction, n2, bids, asks, pool_px, row.bridge, triangular,
-                                     fee_cex, fee_bridge, gas, cell.bridge_half_spread)
+                                     fee_cex, fee_bridge, gas, cell.bridge_half_spread, *taxes)
                     if not c2.exhausted:
                         strict_delivered = reprice_dex(
                             c2, pool_later, bids, asks, later.bridge, triangular,
-                            fee_cex, fee_bridge, gas, cell.bridge_half_spread)
+                            fee_cex, fee_bridge, gas, cell.bridge_half_spread, *taxes)
             if strict_delivered is None:
                 strict_delivered = 0.0
         # arrival: the exchange leg fills on the book as it stands when the
         # order arrives, the swap on the pool one latency later
         arrived = None
+        halted = False
         fill = cyc
-        if cell.arrival is not None:
+        mem_consumed, mem_levels = cyc.consumed, (book_row.asks if direction == "buy_cex" else book_row.bids)
+        if cell.swap_first:
+            # the hedge leaves once the swap has landed, on the book then
+            t_h = later.t + cell.hedge_delay
+            kh = _later(rows, times, t_h)
+            if kh is None:
+                break
+            h_bids, h_asks = rows[kh].bids, rows[kh].asks
+            if events is not None:
+                ev_t, ev_b, ev_a = events
+                ke = bisect.bisect_right(ev_t, t_h) - 1
+                if ke >= 0 and ev_t[ke] >= now - 60.0:
+                    h_bids, h_asks = ev_b[ke], ev_a[ke]
+            arrived, halted, h_consumed, _ = hedge_ioc(
+                cyc, pool_later, mem_bids.peek("bids", h_bids), mem_asks.peek("asks", h_asks),
+                later.bridge, triangular, fee_cex, fee_bridge, gas, cell.bridge_half_spread,
+                cell.tax_buy, cell.tax_sell, cell.ioc_margin_bps)
+            mem_consumed, mem_levels = h_consumed, (h_asks if direction == "buy_cex" else h_bids)
+        elif cell.arrival is not None:
             ka = _later(rows, times, now + cell.arrival)
             if ka is None:
                 break
@@ -881,10 +1037,11 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
                     arr_bids, arr_asks = ev_b[ke], ev_a[ke]
             ca = price_cycle(direction, notional, mem_bids.peek("bids", arr_bids),
                              mem_asks.peek("asks", arr_asks), pool_later, later.bridge,
-                             triangular, fee_cex, fee_bridge, gas, cell.bridge_half_spread)
+                             triangular, fee_cex, fee_bridge, gas, cell.bridge_half_spread, *taxes)
             arrived = 0.0 if ca.exhausted else ca.profit
             if not ca.exhausted:
                 fill = ca
+                mem_consumed, mem_levels = ca.consumed, (arr_asks if direction == "buy_cex" else arr_bids)
         # book the trade
         if arrived is not None:
             realised = arrived
@@ -893,27 +1050,30 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
         trades.append(Trade(now, direction, cyc.notional, cyc.profit, delivered,
                             strict_delivered, still1, still6, impact_bps,
                             sum(q for _, q in cyc.consumed), arrived,
-                            [[p, q] for p, q in cyc.consumed]))
+                            [[p, q] for p, q in cyc.consumed], halted))
         earned += realised
         traded_notional += cyc.notional
         inv.spend(direction, cyc.notional, realised)
         last_ref = ref
         if direction == "buy_cex":
-            mem_asks.record("asks", fill.consumed, book_row.asks if fill is cyc else arr_asks, now)
+            mem_asks.record("asks", mem_consumed, mem_levels, now)
         else:
-            mem_bids.record("bids", fill.consumed, book_row.bids if fill is cyc else arr_bids, now)
+            mem_bids.record("bids", mem_consumed, mem_levels, now)
         if cell.half_life != 0:
-            pending.append((dex_side, cyc.dex_amount, now))
+            # what reaches the pool: a sell tax keeps part of the tokens out of it
+            reach = cyc.dex_amount * ((1.0 - cell.tax_sell) if dex_side == "sell_base" else 1.0)
+            pending.append((dex_side, reach, now))
             if not math.isinf(cell.half_life):
                 pending[:] = [p for p in pending if now - p[2] <= 12 * cell.half_life]
     decided = sum(t.decided for t in trades)
     delivered = sum(t.delivered for t in trades)
     strict = sum(t.strict_delivered for t in trades) if cell.strict else None
-    arrived_total = sum(t.arrived for t in trades) if cell.arrival is not None else None
+    live = cell.arrival is not None or cell.swap_first
+    arrived_total = sum(t.arrived for t in trades) if live else None
     taken = sum(t.notional for t in trades)
     still6 = (sum(t.still_6s * t.notional for t in trades) / taken) if taken else 0.0
     still1 = (sum(t.still_1s * t.notional for t in trades) / taken) if taken else 0.0
-    realised = arrived_total if cell.arrival is not None else (strict if cell.strict else delivered)
+    realised = arrived_total if live else (strict if cell.strict else delivered)
     hours = (rows[-1].t - rows[0].t) / 3600.0 if len(rows) > 1 else 0.0
     passed = (
         len(trades) >= 10
@@ -934,6 +1094,10 @@ def replay(rows: list, triangular: bool, cell: Cell, turnover_usd: float = 0.0,
         "median_notional": sorted(t.notional for t in trades)[len(trades) // 2] if trades else 0.0,
         "still_1s": still1,
         "still_6s": still6,
+        "halts": sum(1 for t in trades if t.halted),
+        "first_halt": next((t.t for t in trades if t.halted), None),
+        "wins_realised": sum(1 for t in trades if (t.arrived if live else
+                                                   (t.strict_delivered if cell.strict else t.delivered)) > 0),
         "transfers": inv.transfers,
         "transfer_cost": inv.transfer_cost,
         "net": (realised or 0.0) - inv.transfer_cost,

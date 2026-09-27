@@ -29,7 +29,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
 import replay3 as R  # noqa: E402
-from run_replay import CELLS, GROUPS, safe_name, summarise, symbol_of  # noqa: E402
+from run_replay import CELLS, CHAIN_LATENCY, GROUPS, safe_name, summarise, symbol_of  # noqa: E402
 
 
 def kucoin_fees() -> dict:
@@ -63,6 +63,32 @@ def fee_for(spec: dict, cur: dict) -> dict:
     return out
 
 
+def load_taxes(paths) -> dict:
+    """``{"chain|address": [buy, sell, source, blocked]}``: the scan's GoPlus
+    readings, overridden by tax_lookup.py where the scan had no figure."""
+    merged: dict = {}
+    for p in paths:
+        if not p or not Path(p).exists():
+            continue
+        for key, v in json.loads(Path(p).read_text())["by_token"].items():
+            v = list(v) + [""] * (4 - len(v))
+            old = merged.get(key)
+            if old is None or old[0] is None or old[1] is None:
+                merged[key] = v
+    return merged
+
+
+def tax_for(spec: dict, taxes: dict) -> dict:
+    addr = spec.get("base_address") or ""
+    key = spec["chain"] + "|" + (addr if spec["chain"] == "solana" else addr.lower())
+    v = taxes.get(key) or taxes.get(spec["chain"] + "|" + addr.lower())
+    if v is None:
+        return {"tax_buy": 0.0, "tax_sell": 0.0, "tax_source": "none", "tax_blocked": ""}
+    known = v[0] is not None and v[1] is not None
+    return {"tax_buy": float(v[0] or 0.0), "tax_sell": float(v[1] or 0.0),
+            "tax_source": v[2] if known else f"unpriced:{v[2]}", "tax_blocked": v[3] or ""}
+
+
 def work(job):
     path, spec, events_path, screen, full = job
     t0 = time.time()
@@ -83,15 +109,24 @@ def work(job):
         tok_usd = f.get("token_usd", f.get("token_units", 0.0) * mid0 if "token_units" in f else 1.0)
         quote_usd = f.get("quote_units", 1.0) * (rows[0].bridge if tri else 1.0)
         ev = events.get(symbol_of(rid)) if spec["venue"] == "kucoin" else None
+        tax = spec.get("_tax") or {"tax_buy": 0.0, "tax_sell": 0.0, "tax_source": "none", "tax_blocked": ""}
+        # measured Jupiter execution against the replay's Solana pool model
+        # (jupiter_match.py), charged per leg like a known cost
+        xb, xs = (spec.get("_dex_extra") or (0.0, 0.0))
         res = {"rows": len(rows), "hours": round((rows[-1].t - rows[0].t) / 3600, 3),
                "first": rows[0].t, "last": rows[-1].t, "venue": spec["venue"], "chain": spec["chain"],
                "source": spec.get("source"), "depth_status": spec.get("depth_status"),
-               "fee_source": f.get("fee_source"), "cells": {}}
+               "fee_source": f.get("fee_source"), **tax, "dex_extra_buy_bps": xb, "dex_extra_sell_bps": xs,
+               "cells": {}}
 
         def run(name, phase=0):
+            extra = {}
+            if name.endswith("_chainlat"):
+                extra["latency"] = CHAIN_LATENCY.get(spec["chain"], 12.0)
             cell = replace(CELLS[name], phase=phase, withdraw_fee_token_usd=tok_usd,
                            withdraw_fee_quote_usd=quote_usd, withdraw_delay=f.get("withdraw_s", 900.0),
-                           deposit_delay=f.get("deposit_s", 600.0))
+                           deposit_delay=f.get("deposit_s", 600.0),
+                           tax_buy=tax["tax_buy"] + xb / 1e4, tax_sell=tax["tax_sell"] + xs / 1e4, **extra)
             return R.replay(rows, tri, cell, events=ev)
 
         traded = False
@@ -110,6 +145,7 @@ def work(job):
             # keep the engine cell's trade log for the book-behind and on-chain studies
             res["trade_log_engine"] = run("engine")["trade_log"]
             res["trade_log_arrive"] = run("arrive")["trade_log"]
+            res["trade_log_live"] = run("live_ioc")["trade_log"]
         res["seconds"] = round(time.time() - t0, 1)
         out[rid] = res
     return {"file": path, "routes": out}
@@ -125,7 +161,18 @@ def main(argv=None):
     ap.add_argument("--limit", type=int, default=0, help="only the first N route files (testing)")
     ap.add_argument("--scan-file", default="audit3/venues_full.jsonl",
                     help="latest withdrawal fee per scan route (withdraw_fee_usd)")
+    ap.add_argument("--taxes", default="audit3/candidates/tax_from_scan.json,audit3/candidates/tax_lookup.json",
+                    help="transfer-tax readings (scan GoPlus, then tax_lookup.py)")
+    ap.add_argument("--jupiter-excess", default=None,
+                    help="jupiter_match.py summary: per-mint executable-vs-model excess for Solana pool legs")
+    ap.add_argument("--jupiter-size", type=float, default=100.0)
     args = ap.parse_args(argv)
+    taxes = load_taxes(args.taxes.split(","))
+    jx = {}
+    if args.jupiter_excess:
+        for v in json.loads(Path(args.jupiter_excess).read_text())["summary"].values():
+            if abs(v["usd"] - args.jupiter_size) < 1e-6:
+                jx[v["mint"]] = (v["excess_buy"], v["excess_sell"])
     rec = Path(args.recording)
     specs = {s["route_id"]: s for s in json.loads((rec / "specs.json").read_text())}
     cur = kucoin_fees()
@@ -150,6 +197,9 @@ def main(argv=None):
             continue
         spec = dict(spec)
         spec["_fees"] = fee_for(spec, cur)
+        spec["_tax"] = tax_for(spec, taxes)
+        if spec["chain"] == "solana" and jx:
+            spec["_dex_extra"] = jx.get(spec.get("base_address"))
         ev = rec / "events" / f"{safe_name(spec['symbol'])}.jsonl"
         jobs.append((str(path), spec, str(ev) if ev.exists() else None, screen, full))
     if args.limit:
@@ -169,7 +219,8 @@ def main(argv=None):
                 if e.get("trades"):
                     a = r["cells"].get("arrive", {})
                     print(f"[{done}/{len(jobs)}] {rid[:60]:60} {r['hours']:.1f} h engine {e['trades']} tr "
-                          f"${e['delivered']:.2f} arrive ${a.get('arrived') or 0:.2f} pass {e['pass']}", flush=True)
+                          f"${e['delivered']:.2f} arrive ${a.get('arrived') or 0:.2f} pass {e['pass']} "
+                          f"tax {r['tax_buy']:.3f}/{r['tax_sell']:.3f} {r['tax_source']}", flush=True)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(merged))
     print(f"{len(merged['routes'])} routes replayed from {len(jobs)} files in {time.time() - t0:.0f} s -> {args.out}")

@@ -38,3 +38,9 @@ audit3/**/*.jsonl
 audit3/**/cache/
 audit3/**/__pycache__/
 audit3/recordings/
+# audit3 batch replay outputs (large; regenerate with audit3/replay/run_batch.py)
+audit3/replay/results/b*_interim*.json
+audit3/replay/results/b1.json
+audit3/replay/results/b2.json
+audit3/replay/results/*_recheck.json
+audit3/replay/trades/

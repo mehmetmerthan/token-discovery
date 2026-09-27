@@ -37,6 +37,22 @@ All 16 reproduce on the unchanged code. Corrections: F2's line citation; F5's do
 
 N1 (medium): the depth audit prices Uniswap-V3 forks through Uniswap's quoter, which quotes Uniswap's own pool (LINK SushiSwap V3 "verified" to $1,000 from Uniswap's pool). N2 (medium): one transient RPC failure marks a pool unreadable for the whole run. N3 (low-medium): Solidly stable pools priced as x*y=k ($9.70 phantom on $250 in the reproduction). N4-N12 low/info (liquid-staking bridges, report labels, capacity column, feed-based ranking -- ETHFI ranked #2 with 0 trades in this run's first report --, fallback gas table, stablecoin par).
 
+### 3.5 Corrections to this audit's own tools (caught before any result was reported)
+
+| # | tool | defect | effect when caught | fix |
+|---|---|---|---|---|
+| S1 | replay (`replay3.py`) | token transfer taxes ignored (the scanner charges them; the engine drops taxed tokens) | Gate LUCIC (GoPlus 4.5%/4.5%) booked $1,271.71 decided in 3.2 h; 14 batch-1 routes taxed (0.3%-10%) | a sell tax shrinks the tokens reaching the pool, a buy tax the tokens received; the tax enters the decision threshold; readings for all 920 routes (`candidates/tax_lookup.py`: GoPlus, then the engine's getter probe) |
+| S2 | replay, live-design cell | an unfilled IOC remainder was marked at the touch whatever its size | RWA's pump booked $71.46 on decided $42.34 | the remainder is an immediate unwind walking the rest of the book |
+| S3 | replay, landing | "the pool 2 s later" re-read the same Ethereum block (12 s) or the same 5 s Solana aggregate price, so delivered = decided by construction there | Ethereum POND delivered $23.61 -> $7.99; MEXC PHA $20.70 -> -$14.29; Solana EACC $37.31 -> -$10.06 (4 h) | the swap lands on the first new pool observation at or after decision + latency (a later block; a price observed after the landing time) |
+| S4 | replay, arrival cells | the exchange leg walked the next book for the whole notional (a market order); the live design sends one IOC limit at the decided price +/- 25 bps after the swap | HTX AUDIO (median spread 449 bps, tick 52 bps) arrival -$270.76 on decided +$296.67 | new cells `live_ioc*` model the live design (swap first, IOC, a partial fill halts the bot); arrival cells kept as the CEX-first bound |
+| S5 | Solana pricing (recorder + replay) | the recorder prices a Solana pool at Jupiter's aggregate USD price (5 s cache) with a synthetic half-TVL pool; executable quotes sit far from it | NATIX $100 round trip -187 bps vs -75 bps modelled; executable buy +237 bps / sell +45 bps against the aggregate price at the same second | measured per-mint excess charged per leg (`jupiter_match.py`); a triggered executable-quote test replaces the batch-2 replay for Solana routes (`jupiter_triggered.py`) |
+| S6 | turnover helper | infinite loop on a fractional end time | about 3 KuCoin requests/s above the budget for a few minutes | fixed (`end_i = int(end) + 1`) |
+| S7 | on-chain tool | Aerodrome/Velodrome Swap topic missing | 0 swaps reported on a pool with 613 | topic added |
+
+### 3.6 What the project's pass rule cannot see
+
+The rule (>= 10 trades, delivered >= half of decided, >= 30% of the taken notional still there 6 s later) measures whether latency eats the edge. A gap that nobody can close -- transfers suspended, a different asset under the ticker, a tax -- also survives 2 s, so it passes: in batch 1's first hours MEXC ANTFUN passed with 454 trades and $2,074 decided in 3.2 h; MEXC FET (a large cap) passed with $460 while MEXC's FET traded 3-7% above OKX's for three hours and snapped back at ~15:00 UTC. The engine re-reads KuCoin's transfer status; for other venues the rule needs a closability test: this audit adds a standing-gap test (one side open in >= 70% of samples with an unbroken stretch >= 60 min) and a cross-venue check on the same contract.
+
 ## 5. Claims C1-C14 (PENDING numbers marked)
 
 | claim | their verdict | my verdict | their number | my number | evidence |

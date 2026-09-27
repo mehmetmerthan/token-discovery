@@ -130,3 +130,87 @@
 - V4: recorder reads Uniswap V4 pools via StateView (0x7fFE42C4...); 29 V4 specs (audit3/candidates/specs_v4.json)
   price within their fee bands vs KuCoin (most within +-45 bps). For batch 2.
 - Replay at scale: audit3/replay/run_batch.py (multiprocessing; screen cells for all routes, full grid for trading routes).
+
+## Sun 2026-09-27 ~15:30-16:10 UTC: own-pipeline bug, forensics, live-design cell
+- OWN BUG (caught before any result): replay3 ignored token transfer taxes. Gate LUCIC (GoPlus 4.5%/4.5%) booked
+  $1,271.71 decided in 3.2 h. Fixed: a sell tax shrinks the tokens reaching the pool, a buy tax the tokens reaching us
+  (same rule as scripts/scan_venues.py DexLeg); the spread threshold adds the tax of the side that pays it; own impact
+  uses what reaches the pool. Tests: test_transfer_tax_in_both_legs_by_hand, test_replay_tax_removes_a_standing_gap.
+- Tax coverage batch 1 (920 routes): the scan had a figure for only 464 routes (301 'not_looked_up', 117 GoPlus
+  records without a figure, 30 absent). audit3/candidates/tax_lookup.py (GoPlus, 20/min; then the engine's getter
+  probe, read-only): 641 GoPlus figure, 276 getters_none, 3 unpriced (USDG Solana: Token-2022 transfer fee, no rate),
+  1 honeypot flag (bsc 0x4b8285ab...). 14 taxed routes: SMARS 10%/8.8%, AIDOGE 8%, TATSU 5%, LUCIC 4.5%, FEG 3%/5%,
+  MAX 3%, ARCAI 3%, M87 3% (mexc, bingx), KISHU 2%, WKC 2%, FLOKI 0.3% (kucoin tri, gate, htx).
+  FLOKI-eth KuCoin tri: 19 trades $19.43 -> 1 trade $1.04 with its 0.3% tax.
+- Forensics (audit3/replay/forensics.py on the interim passes, 3.5 h): STANDING gaps, open on one side 77-100% of
+  samples with unbroken stretches of 129-197 min: mexc ANTFUN +339 bps, SIREN +767, FET +322, MAME +849, WKC +247
+  (tax 2%), TATSU +676 (tax 5%), AIDOGE +538 (tax 8%), gate LUCIC 494-612 (tax 4.5%), bingx BLUAI +137.
+  Other venues listing the same contract disagree with these venues and agree with the pool:
+  MEXC FET vs OKX FET +363 bps (median, 3.5 h); BingX BLUAI vs KuCoin +167 (KuCoin vs pool +7).
+- Cross-venue snapshot 15:41 UTC (audit3/replay/results/cross_venue_now.txt, public tickers): FET now agrees on
+  MEXC/OKX/KuCoin (HTX -94 bps). MEXC FET's recorded book is live (a new exchange timestamp every row, age 0-2 s):
+  MEXC FET traded 3-7% above OKX 12:10-~15:00 UTC and snapped to OKX by 15:12 -- a temporary venue-specific
+  premium that closed within minutes once it closed at all (the signature of suspended transfers, not our feed).
+  SIREN: two different tokens -- KuCoin/Gate $0.0376-0.0395, MEXC/BingX/BSC pool $0.0229-0.0246; MEXC 7.8% over
+  BingX and the pool. ANTFUN: MEXC now $0.0303 vs Gate $0.0129, KuCoin $0.0127, Meteora $0.0126 (2.4x).
+  MAME: MEXC only; pool 24 h volume $827. MEXC transfer status: api v2 coin list 404, website API 'Access Denied';
+  not readable without the operator's read-only key (GET /api/v3/capital/config/getall).
+- HTX AUDIO arrival -$270.76 vs decided +$296.67 is a MODEL artifact: HTX AUDIO median spread 449 bps, p90 1,272,
+  tick 0.0001 on $0.019 (52 bps); the 'arrive' cells walk the next book for the full notional (a market order).
+  The live design (arbsim/live/cycle.py) is swap first, then ONE IOC limit at the decided price -/+ 25 bps
+  (DEFAULT_CEX_MARGIN_BPS), never a market order; a partial fill halts the bot. New cells: live_ioc (swap lands
+  +2 s, hedge +0.3 s after on the book then, limit = worst decided level -/+ 25 bps, unfilled part marked at the
+  touch after fee and counted as a halt), live_ioc_inv1000, live_ioc_inv1000_norot (no refill: a closed route),
+  tokyo_live (swap +1 s, hedge +20 ms). Test: test_swap_first_ioc_hedge_by_hand. 13/13 replay tests pass.
+
+## PRE-SET VERDICT RULE (fixed 2026-09-27 ~16:20 UTC, before batch 1's full replay and batch 2)
+A route counts as PROFITABLE (measured) in a recording only if all hold:
+1. the project's gate passes in the engine cell (>= 10 trades, delivered >= 50% of decided, >= 30% of the taken
+   notional still at its price 6 s later);
+2. the live-design cell with inventory limits, live_ioc_inv1000 (swap first, IOC hedge at the decided price
+   -/+ 25 bps, $1,000 per bucket, rotation with the venue's withdrawal fees and delays), nets > $0 after transfers;
+3. its tax is known (a GoPlus figure, or no tax getter answers) and not blocked (honeypot etc.);
+4. it is not a standing gap (open on one side in >= 70% of samples with an unbroken stretch >= 60 min), or, if it
+   is, its transfers on that chain are shown open by the venue's public status (KuCoin, Gate, HTX) and every other
+   venue listing the same contract agrees with the pool within 100 bps (otherwise: 'standing, not capturable').
+A route PASSES the audit only if it is profitable in batch 1 AND batch 2 (a second day, Monday, incl. 09-12 UTC).
+Daily figures: the recording's live_ioc_inv1000 net scaled by 24 / window hours, stated with the window.
+Everything else fails; routes are judged one by one, never pooled.
+
+## Sun ~16:30-17:00 UTC: two more own-replay defects fixed (before any final number)
+- OWN DEFECT 2 (live cell leftover): halted IOC hedges were marked at the touch whatever its size; RWA's pump
+  (15:02-15:06 UTC, +20%) booked live $71.46 on decided $42.34 that way. Now the unfilled part is an immediate
+  unwind walking the rest of the book as a market order (test_swap_first_leftover_walks_the_book).
+- OWN DEFECT 3 (landing): 'the pool 2 s later' was the row 2 s later even when it re-read the same Ethereum block
+  (12 s blocks) or the same Solana aggregate price (5 s cache): delivered ~= decided by construction there. Now the
+  swap lands on the first NEW pool observation at or after decision + latency (EVM: block > the decision's block;
+  Solana: price observed at or after the landing time), max 60 s (test_fresh_landing_waits_for_the_next_block).
+  Default for every cell; 'engine_stale'/'live_ioc_stale' keep the old reading for disclosure; new sensitivity cell
+  live_ioc_inv1000_chainlat uses the engine's own landing times (drift.py: BSC/Arb 2 s, Base/OP/Avax 4 s, Eth 15 s;
+  Solana 2 s). 15/15 replay tests pass.
+- Effect on the interim gate passes (b1 12:10-~16:15 UTC; audit3/replay/results/b1_interim2_fresh_recheck.json):
+  BSC/Base/Avalanche routes unchanged. Ethereum: POND delivered $23.61 -> $7.99 (gate fails, live -$1.64);
+  MEXC PHA $20.70 -> -$14.29; BingX AUDIO $51.31 -> -$21.82; RAD $11.22 -> -$2.54. Solana: EACC $37.31 -> -$10.06;
+  ARX $13.21 -> -$3.45; READY $12.89 -> $2.59; MET(5hbf) $8.62 -> $1.67; Gate NATIX $54.31 -> $23.19;
+  KuCoin NATIX $109.42 -> $84.53 (live $1,000/bucket $71.72); MEXC NATIX live $50.27 -> $9.70.
+- Remaining non-standing candidates with live $1,000/bucket net > 0 (4 h, before the Jupiter check for Solana):
+  KuCoin NATIX-sol $71.72, MEXC NOCK-base $61.97 (transfers unknown), KuCoin RWA-base $32.94 (one pump), MEXC
+  PAYAI-sol $25.41, MEXC NATIX-sol $24.83, MEXC ALLINU-sol $22.06, MEXC BGB-eth $12.10, then < $10 each.
+
+## Sun ~16:45 UTC: Solana leg is not the aggregate price; batch 2 plan change (decided before batch 2)
+- jupiter_check.py (keyless quotes, 1 per 10 s alongside the recorder's 0.32 req/s): first round trips USDC->token->
+  USDC: NATIX $100 -187 bps; ALLINU $100 -240, $300 -306; PAYAI $100 -204, $300 -208. The replay's model implies
+  about -75 bps (NATIX, $100). Matched to the recorder's aggregate price at the same second (jupiter_match.py):
+  NATIX exe buy +237 bps / sell +45 bps vs the aggregate price (model +38 / -37): the aggregate price is not the
+  executable mid, and it is off in either direction at a given moment.
+- Random-time quotes miss the selection effect (the replay trades exactly when the aggregate price disagrees with
+  the exchange). Decisive test = jupiter_triggered.py: exchange books by websocket + aggregate price every 5 s; on
+  the replay's own trigger, an executable Jupiter quote for that direction and size; executable profit with the
+  exchange leg on the trigger-time book and on the book when the quote returns (live order). <= 0.5 req/s keyless.
+- DECISION (before batch 2): batch 2 records every non-Solana candidate; Solana routes are NOT recorded in batch 2
+  (the recorder's aggregate-price polling would use the keyless Jupiter budget); instead jupiter_triggered.py runs
+  from the end of batch 1 (~21:15 UTC) through batch 2's day (to Monday ~21:00 UTC) on the Solana candidates. For
+  Solana routes the triggered result replaces the batch-2 replay in the pre-set rule's second-day condition; a
+  Solana route passes only if its triggered executable profit is positive over >= 10 triggers.
+- The batch-1 replay of Solana routes is re-run with the measured per-mint excess (run_batch --jupiter-excess,
+  median of jupiter_match at $100, charged per leg in decision and outcome, credited when negative).

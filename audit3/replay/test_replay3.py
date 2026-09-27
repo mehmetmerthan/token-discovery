@@ -157,3 +157,107 @@ def test_arrival_fill_on_a_vanished_level():
     arr = R.replay(rows, False, R.Cell(**{**base.__dict__, "arrival": 0.2}))
     assert plain["trades"] >= 1 and arr["trades"] == plain["trades"]
     assert arr["arrived"] < arr["delivered"], (arr["arrived"], arr["delivered"])
+
+
+def test_transfer_tax_in_both_legs_by_hand():
+    # 4.5% each way (LUCIC): a sell tax keeps tokens out of the pool, a buy
+    # tax keeps tokens from reaching us
+    pool = R.PoolState(1_000_000.0, 1_000_000.0, 0.0025)
+    c = R.price_cycle("buy_cex", 50.0, ((0.98, 1000.0),), ((0.99, 1000.0),), pool,
+                      1.0, False, 0.0008, 0.0008, 0.006, 0.0, 0.045, 0.045)
+    base = 50.0 / 0.99
+    x = base * (1 - 0.045) * 0.9975
+    out = 1_000_000.0 * x / (1_000_000.0 + x)
+    assert approx(c.profit, out - 50.0 - 50.0 * 0.0008 - 0.006)
+    assert approx(R.reprice_dex(c, pool, ((0.98, 1000.0),), ((0.99, 1000.0),), 1.0, False,
+                                0.0008, 0.0008, 0.006, 0.0, 0.045, 0.045), c.profit)
+    d = R.price_cycle("buy_dex", 50.0, ((1.02, 1000.0),), ((1.03, 1000.0),), pool,
+                      1.0, False, 0.0024, 0.0008, 0.006, 0.0, 0.045, 0.045)
+    x = 50.0 * 0.9975
+    got = 1_000_000.0 * x / (1_000_000.0 + x) * (1 - 0.045) * 1.02
+    assert approx(d.profit, got - got * 0.0024 - 50.0 - 0.006)
+    assert approx(R.reprice_dex(d, pool, ((1.02, 1000.0),), ((1.03, 1000.0),), 1.0, False,
+                                0.0024, 0.0008, 0.006, 0.0, 0.045, 0.045), d.profit)
+
+
+def test_replay_tax_removes_a_standing_gap_its_own_size():
+    # a taxed token's pool sits 4% above the exchange ask for good: untaxed it
+    # looks like an edge, with a 4.5% sell tax it is not one
+    rows = []
+    for t in range(0, 600):
+        ref = 1.04 * (1.0 + 0.001 * ((t // 6) % 2))  # moves 10 bps so the repeat rule passes
+        rows.append(R.Row(t=float(t), spot=ref, reference=ref, bridge=1.0,
+                          bids=((0.985, 1000.0),), asks=((0.99, 1000.0),), sequence=t,
+                          cex_fee=0.001, bridge_fee=0.001, dex_fee=0.0025, reserve_base=5e6,
+                          gas_usd=0.006, max_notional=1000.0, kcs=0.2))
+    cell = R.Cell(cadence=6, memory="none", half_life=0.0, bucket=0.0)
+    assert R.replay(rows, False, cell)["trades"] > 10
+    taxed = R.replay(rows, False, R.Cell(**{**cell.__dict__, "tax_buy": 0.045, "tax_sell": 0.045}))
+    assert taxed["trades"] == 0, taxed
+
+
+def test_swap_first_ioc_hedge_by_hand():
+    pool = R.PoolState(1_000_000.0, 1_000_000.0, 0.0025)
+    asks, bids = ((0.99, 1000.0),), ((0.98, 1000.0),)
+    c = R.price_cycle("buy_cex", 50.0, bids, asks, pool, 1.0, False, 0.0008, 0.0008, 0.006)
+    # nothing moved: the live design books what was decided
+    p, halted, consumed, left = R.hedge_ioc(c, pool, bids, asks, 1.0, False, 0.0008, 0.0008, 0.006)
+    assert approx(p, c.profit) and not halted and left == 0.0
+    # the ask left; the next one (1.01) is beyond the 25 bps limit: no fill,
+    # the whole amount is a half-done cycle marked at the touch
+    p2, halted2, consumed2, left2 = R.hedge_ioc(c, pool, bids, ((1.01, 1000.0),), 1.0, False,
+                                                0.0008, 0.0008, 0.006)
+    base = 50.0 / 0.99
+    x = base * 0.9975
+    out = 1_000_000.0 * x / (1_000_000.0 + x)
+    assert halted2 and consumed2 == [] and approx(left2, base)
+    assert approx(p2, out - 0.006 - base * 1.01 * 1.0008)
+    # buy_dex, same book: equal to decided; a bid 20 bps lower still fills
+    d = R.price_cycle("buy_dex", 50.0, ((1.02, 1000.0),), ((1.03, 1000.0),), pool,
+                      1.0, False, 0.0024, 0.0008, 0.006)
+    p3, h3, _, _ = R.hedge_ioc(d, pool, ((1.02, 1000.0),), ((1.03, 1000.0),), 1.0, False,
+                               0.0024, 0.0008, 0.006)
+    assert approx(p3, d.profit) and not h3
+    p4, h4, _, _ = R.hedge_ioc(d, pool, ((1.02 * 0.998, 1000.0),), ((1.03, 1000.0),), 1.0, False,
+                               0.0024, 0.0008, 0.006)
+    assert not h4 and p4 < p3
+
+
+def test_swap_first_leftover_walks_the_book():
+    # the IOC takes the 10 tokens still bid at 1.02; the rest is an immediate
+    # unwind into the 1.00 level (beyond the 25 bps limit), not the touch
+    pool = R.PoolState(1_000_000.0, 1_000_000.0, 0.0025)
+    d = R.price_cycle("buy_dex", 50.0, ((1.02, 1000.0),), ((1.03, 1000.0),), pool,
+                      1.0, False, 0.0024, 0.0008, 0.006)
+    p, halted, consumed, left = R.hedge_ioc(d, pool, ((1.02, 10.0), (1.00, 1000.0)), ((1.03, 1000.0),),
+                                            1.0, False, 0.0024, 0.0008, 0.006)
+    x = 50.0 * 0.9975
+    base = 1_000_000.0 * x / (1_000_000.0 + x)
+    assert halted and consumed == [(1.02, 10.0)] and approx(left, base - 10.0)
+    assert approx(p, 10.0 * 1.02 * (1 - 0.0024) + (base - 10.0) * 1.00 * (1 - 0.0024) - 50.0 - 0.006)
+
+
+def test_fresh_landing_waits_for_the_next_block():
+    # Ethereum-like: a new block every 12 rows; the pool drops 2% in block 1.
+    # A decision in block 0 cannot land in block 0: with the fresh landing the
+    # swap meets block 1's pool, with the stale reading it re-reads block 0.
+    rows = []
+    for t in range(0, 120):
+        blk = t // 12
+        spot = 1.0 if blk == 0 else 0.98
+        rows.append(R.Row(t=float(t), spot=spot, reference=spot, bridge=1.0,
+                          bids=((0.975, 1000.0),), asks=((0.985, 1000.0),), sequence=t,
+                          cex_fee=0.001, bridge_fee=0.001, dex_fee=0.0025, reserve_base=5e6,
+                          gas_usd=0.006, max_notional=1000.0, kcs=0.2, block=blk))
+    base = dict(cadence=6, memory="none", half_life=0.0, bucket=0.0, require_followup=False)
+    stale = R.replay(rows, False, R.Cell(**base, fresh_pool=False))
+    fresh = R.replay(rows, False, R.Cell(**base, fresh_pool=True))
+    assert stale["trades"] == fresh["trades"] == 1
+    assert stale["delivered"] > 0 > fresh["delivered"], (stale["delivered"], fresh["delivered"])
+    # Solana-like: the aggregate price is 5 s old; the landing waits for a
+    # price observed at or after decision + latency
+    j = R._landing([R.Row(t=float(t), spot=1.0, reference=1.0, bridge=1.0, bids=(), asks=(), sequence=0,
+                          cex_fee=0.0, bridge_fee=0.0, dex_fee=0.0, reserve_base=1.0, gas_usd=0.0,
+                          max_notional=None, kcs=0.2, obs_age=float(t % 5)) for t in range(20)],
+                   [float(t) for t in range(20)], 0, 2.0, True, 60.0)
+    assert j == 5  # t=2,3,4 re-read the price observed at t=0; t=5 is a new one

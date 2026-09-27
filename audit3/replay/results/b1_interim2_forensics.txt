@@ -1,0 +1,46 @@
+AIXBT|triangular|base:uniswap:0x7464850C|AIXBT  3.8 h gap dex     -41 cex     +18 be    59 open 0.04/0.37 longest 3/46 min | AIXBT|two_point|base this-vs-it +0 it-vs-pool -30
+COQ|triangular|avalanche:traderjoe:0x41aB86EE|  3.8 h gap dex    -106 cex     +58 be   118 open 0.00/0.19 longest 0/10 min | 
+MARSCOIN|two_point|bsc:uniswap:0xEEE6C8b8|MARS  3.8 h gap dex     -12 cex      +4 be    62 open 0.11/0.21 longest 3/4 min | MARSCOIN|two_point|bsc this-vs-it +0 it-vs-pool -8; htx this-vs-it -8 it-vs-pool +3; mexc this-vs-it +0 it-vs-pool -8
+POND|two_point|ethereum:uniswap:0xd18748B9|PON  3.8 h gap dex     -84 cex     +16 be    89 open 0.09/0.18 longest 3/4 min | gate this-vs-it -2 it-vs-pool -45; mexc this-vs-it +1 it-vs-pool -48
+MET|two_point|solana:meteora:BnztueWcXv|MET-US  3.8 h gap dex      -1 cex      -8 be    40 open 0.02/0.03 longest 1/1 min | MET|triangular|solana this-vs-it +0 it-vs-pool +4; MET|two_point|solana this-vs-it +0 it-vs-pool +4; htx this-vs-it +91 it-vs-pool -90; mexc this-vs-it +1 it-vs-pool +2; bybit this-vs-it +0 it-vs-pool +4; okx this-vs-it +0 it-vs-pool +4
+CARDS|two_point|solana:raydium:HnhpJPJgBG|CARD  3.8 h gap dex     -78 cex     +42 be    43 open 0.01/0.49 longest 1/7 min | CARDS|triangular|solana this-vs-it +0 it-vs-pool -60; okx this-vs-it -19 it-vs-pool -41
+MET|two_point|solana:meteora:5hbf9JP8k5|MET-US  3.8 h gap dex      -1 cex      -8 be    45 open 0.01/0.03 longest 1/1 min | MET|two_point|solana this-vs-it +0 it-vs-pool +4; MET|triangular|solana this-vs-it +0 it-vs-pool +4; htx this-vs-it +91 it-vs-pool -90; mexc this-vs-it +1 it-vs-pool +2; bybit this-vs-it +0 it-vs-pool +4; okx this-vs-it +0 it-vs-pool +4
+kucoin:ESE-USDT:bsc                             3.8 h gap dex    -128 cex    +110 be   106 open 0.00/0.38 longest 0/11 min | bybit this-vs-it -38 it-vs-pool -65; gate this-vs-it -33 it-vs-pool -70; mexc this-vs-it -43 it-vs-pool -64
+kucoin:NEON-USDT:solana                         3.8 h gap dex    -119 cex     +61 be   182 open 0.01/0.19 longest 2/11 min | gate this-vs-it -104 it-vs-pool +25
+kucoin:NATIX-USDT:solana                        3.8 h gap dex    -167 cex     -43 be    77 open 0.10/0.26 longest 4/6 min | mexc this-vs-it -27 it-vs-pool -4; gate this-vs-it -27 it-vs-pool -12
+kucoin:READY-USDT:solana                        3.8 h gap dex     -41 cex      -4 be    84 open 0.01/0.11 longest 1/4 min | mexc this-vs-it -36 it-vs-pool +38; gate this-vs-it -12 it-vs-pool -16
+kucoin:RWA-USDT:base                            3.8 h gap dex     -57 cex     -20 be   114 open 0.19/0.01 longest 9/1 min | 
+mexc:MAMEUSDT:bsc                               3.8 h gap dex    +855 cex   -1015 be    56 open 1.00/0.00 longest 197/0 min | 
+bingx:BLUAI-USDT:bsc                            3.8 h gap dex    +134 cex    -195 be    20 open 1.00/0.00 longest 197/0 min | BLUAI|two_point|bsc this-vs-it +164 it-vs-pool +8
+mexc:SIRENUSDT:bsc                              3.8 h gap dex    +765 cex    -786 be   176 open 1.00/0.00 longest 197/0 min | 
+bybit:AVAILUSDT:ethereum                        3.8 h gap dex    +124 cex    -147 be   106 open 0.53/0.01 longest 58/1 min | gate this-vs-it +58 it-vs-pool +53
+mexc:FETUSDT:ethereum                           3.8 h gap dex    +272 cex    -313 be   149 open 0.70/0.00 longest 162/0 min | okx this-vs-it +330 it-vs-pool -36
+mexc:ANTFUNUSDT:solana                          3.8 h gap dex    +342 cex    -362 be    35 open 0.89/0.01 longest 129/1 min | 
+mexc:NOCKUSDT:base                              3.8 h gap dex     -36 cex     -67 be    40 open 0.19/0.04 longest 9/2 min | 
+mexc:PAALUSDT:ethereum                          3.8 h gap dex    -146 cex     +70 be   102 open 0.00/0.36 longest 0/11 min | PAAL|triangular|ethereum this-vs-it +13 it-vs-pool -115; gate this-vs-it +8 it-vs-pool -110
+mexc:ALLINUUSDT:solana                          3.8 h gap dex     +78 cex    -299 be    80 open 0.50/0.04 longest 22/3 min | 
+mexc:TATSUUSDT:ethereum                         3.8 h gap dex    +597 cex    -751 be   507 open 0.80/0.00 longest 44/0 min | 
+mexc:EYEUSDT:solana                             3.8 h gap dex    -128 cex     -51 be   131 open 0.02/0.09 longest 4/2 min | 
+mexc:GROKUSDT:ethereum                          3.8 h gap dex     -31 cex     -35 be   120 open 0.04/0.20 longest 7/46 min | 
+mexc:EACCUSDT:solana                            3.8 h gap dex     -85 cex     -77 be   124 open 0.05/0.05 longest 1/0 min | 
+htx:payaiusdt:solana                            3.8 h gap dex    -142 cex     -49 be   121 open 0.09/0.20 longest 7/24 min | mexc this-vs-it +11 it-vs-pool -35
+bingx:STONK-USDT:solana                         3.8 h gap dex      -1 cex    -146 be    43 open 0.29/0.00 longest 10/0 min | htx this-vs-it +49 it-vs-pool +13; mexc this-vs-it +56 it-vs-pool +12; gate this-vs-it +58 it-vs-pool +11
+bingx:HUMA-USDT:solana                          3.8 h gap dex      +0 cex     -40 be    49 open 0.27/0.04 longest 33/4 min | HUMA|two_point|solana this-vs-it +2 it-vs-pool +18; mexc this-vs-it +0 it-vs-pool +19; bybit this-vs-it -5 it-vs-pool +26; okx this-vs-it -4 it-vs-pool +25; gate this-vs-it +0 it-vs-pool +20
+mexc:PHAUSDT:ethereum                           3.8 h gap dex      +5 cex     -24 be    78 open 0.03/0.06 longest 2/3 min | PHA|triangular|ethereum this-vs-it -4 it-vs-pool +21; okx this-vs-it -3 it-vs-pool +19; htx this-vs-it -45 it-vs-pool +48; gate this-vs-it -7 it-vs-pool +20
+mexc:JEANPHILUSDT:solana                        3.8 h gap dex    -128 cex     -98 be   126 open 0.04/0.05 longest 1/2 min | 
+gate:XCX_USDT:bsc                               3.8 h gap dex    -102 cex     +31 be   108 open 0.01/0.16 longest 0/4 min | mexc this-vs-it -102 it-vs-pool +32
+gate:NEON_USDT:solana                           3.8 h gap dex     -10 cex     -57 be   186 open 0.09/0.06 longest 2/4 min | kucoin this-vs-it +105 it-vs-pool -88
+htx:audiousdt:ethereum                          3.8 h gap dex    -253 cex    -171 be   247 open 0.02/0.10 longest 3/0 min | bingx this-vs-it -28 it-vs-pool -6; gate this-vs-it -28 it-vs-pool -3
+mexc:BGBUSDT:ethereum                           3.8 h gap dex     -85 cex     +63 be    74 open 0.00/0.30 longest 0/25 min | 
+mexc:RADUSDT:ethereum                           3.8 h gap dex     -55 cex     -10 be    54 open 0.04/0.02 longest 1/1 min | htx this-vs-it -50 it-vs-pool -5; bingx this-vs-it +0 it-vs-pool -28
+bingx:AUDIO-USDT:ethereum                       3.8 h gap dex     -51 cex     -33 be    84 open 0.04/0.05 longest 0/1 min | htx this-vs-it +28 it-vs-pool -21; gate this-vs-it +2 it-vs-pool -5
+mexc:PAIDUSDT:solana                            3.8 h gap dex     +21 cex     -77 be   110 open 0.02/0.00 longest 0/0 min | 
+mexc:NATIXUSDT:solana                           3.8 h gap dex    -104 cex     -95 be    58 open 0.13/0.23 longest 4/8 min | kucoin this-vs-it +27 it-vs-pool -57; gate this-vs-it +11 it-vs-pool -12
+mexc:INUSDT:bsc                                 3.8 h gap dex     -46 cex     +14 be    10 open 0.00/0.62 longest 0/20 min | 
+mexc:PAYAIUSDT:solana                           3.8 h gap dex    -113 cex     -40 be    40 open 0.10/0.26 longest 9/17 min | htx this-vs-it -11 it-vs-pool -40
+gate:NATIX_USDT:solana                          3.8 h gap dex    -122 cex     -72 be   143 open 0.07/0.15 longest 2/4 min | kucoin this-vs-it +27 it-vs-pool -57; mexc this-vs-it -11 it-vs-pool -4
+mexc:HUMAUSDT:solana                            3.8 h gap dex     +17 cex     -21 be    43 open 0.35/0.11 longest 42/5 min | HUMA|two_point|solana this-vs-it +1 it-vs-pool +18; bingx this-vs-it +0 it-vs-pool +20; bybit this-vs-it -5 it-vs-pool +26; okx this-vs-it -5 it-vs-pool +25; gate this-vs-it +0 it-vs-pool +20
+bybit:HUMAUSDT:solana                           3.8 h gap dex     +19 cex     -33 be    49 open 0.33/0.05 longest 42/4 min | HUMA|two_point|solana this-vs-it +7 it-vs-pool +18; bingx this-vs-it +5 it-vs-pool +20; mexc this-vs-it +5 it-vs-pool +19; okx this-vs-it +2 it-vs-pool +25; gate this-vs-it +5 it-vs-pool +20
+mexc:ARXUSDT:solana                             3.8 h gap dex      -0 cex     -23 be    51 open 0.08/0.01 longest 2/0 min | bybit this-vs-it -2 it-vs-pool +14
+okx:HUMA-USDT:solana                            3.8 h gap dex     +18 cex     -31 be    49 open 0.32/0.05 longest 42/4 min | HUMA|two_point|solana this-vs-it +5 it-vs-pool +18; bingx this-vs-it +4 it-vs-pool +20; mexc this-vs-it +5 it-vs-pool +19; bybit this-vs-it -2 it-vs-pool +26; gate this-vs-it +4 it-vs-pool +20
+gate:HUMA_USDT:solana                           3.8 h gap dex      +8 cex     -34 be    59 open 0.26/0.04 longest 27/4 min | HUMA|two_point|solana this-vs-it +2 it-vs-pool +18; bingx this-vs-it +0 it-vs-pool +20; mexc this-vs-it +0 it-vs-pool +19; bybit this-vs-it -5 it-vs-pool +26; okx this-vs-it -4 it-vs-pool +25
