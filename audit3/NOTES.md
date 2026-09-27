@@ -107,3 +107,26 @@
 - A4: in the partial scan 1,216 of 4,094 open rows (30%) were open only below $100; 121 of 227 open routes
   had such a sample -- invisible at the default sizes 100/300/1000 used by the earlier scans.
 - Draft report sections: audit3/draft_sections.md.
+
+## Engine run final (2026-09-26 10:06 -> 09-27 12:06 UTC, 26.00 h, 14,905 ticks) -- audit3/engine_full_analysis.txt
+- Report: 708 trades on 37 routes, gross -$161.92, transfers -$35.26, net -$197.18 (report.txt/json reconcile).
+- Flagged route-ticks 1,024,329 over 131 routes (median 68/tick); evaluated 690,261; dropped 334,068 (all but
+  32 = 'blocked': 32 Uniswap V4/Curve routes never readable); 5 routes never flagged. Tick median 6.11 s.
+- Positive net edge at the touch: 143 route-directions on 82 routes.
+- Book age at decision median 1.74 s, p90 3.33 s (clock-corrected). Taken levels still at price +0.3 s 44%, +1 s 40%.
+- Shadow (708 booked): decided +$483.31; engine booked -$161.92; real order (book +0.3 s, pool +2 s) +$46.62;
+  pool +6 s instead: -$22.44. Ethereum routes +$97.57 (+2 s) -> +$4.40 (+6 s); non-Ethereum -$50.94 (+2 s).
+  Per-chain landing (BSC/Arb +2 s, Ethereum +6 s, generous): about -$47 over 26 h before transfers.
+  Positive at +6 s: POP +$21.72 (138 tr), ANYONE +$12.00 (30), PAAL +$9.22 (38), ACN +$4.71 (8), FLOKI-eth +$2.00.
+  Losers: Q -$31.97..-$56.10 (109), SOON -$11.1 (18), QNT -$20.62 at +6 s (200 trades; +$33.18 at +2 s).
+- Declined by guard (market +2 s, not additive): below floor 1,247 cyc dec $79.95 mkt $55.44; implausible outcome 96
+  dec $146.67 mkt $88.92; no own follow-up 19 dec $14.85 mkt -$3.58.
+- Scan final (audit3/venues_full.jsonl, 24.00 h, 1,326 samples, 0 lost): 1,098 open route-directions (354 clean);
+  >=60 samples 278 (94 clean); >=600 samples 22 (1 clean). Candidates: 559 EVM + 185 Solana scan routes.
+- Batch 1 recording started 2026-09-27 12:10:07 UTC (PID 29616), 9 h, 920 routes (audit3/candidates/batch1.json),
+  all venues by websocket, KuCoin events, output audit3/recordings/b1.
+- Batch 1 data quality (12:20 UTC): median |pool ref / exchange mid - 1| by venue 17-53 bps; 7 routes > 1,000 bps,
+  all MEXC transfers-unknown (ZKJ +3,393, SMARS +2,582, GLQ +2,573, CELL +1,941, WMTX +1,525, MAME -1,072, TATSU -1,308).
+- V4: recorder reads Uniswap V4 pools via StateView (0x7fFE42C4...); 29 V4 specs (audit3/candidates/specs_v4.json)
+  price within their fee bands vs KuCoin (most within +-45 bps). For batch 2.
+- Replay at scale: audit3/replay/run_batch.py (multiprocessing; screen cells for all routes, full grid for trading routes).

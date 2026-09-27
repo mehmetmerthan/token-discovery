@@ -1,0 +1,300 @@
+RUN audit3\engine_full: 14,905 ticks, 2026-09-26 10:06:37 -> 2026-09-27 12:06:36 UTC, 26.00 h; 136 routes simulated
+tick duration: median 6.11 s, p90 6.77 s, max 25.38 s; cadence 6.28 s per tick
+
+flagged route-ticks: 1,024,329 over 131 routes (median 68 per tick, max 111); evaluated 690,261; dropped 334,068 ({'unconfirmed': 32, 'blocked': 334036}); 'stale repeat' screens 13,253
+routes never flagged: 5
+routes flagged but never priced (all flags dropped): 32: AAVE/ethereum, APE/ethereum, CFG/ethereum, CRV/ethereum, EIGEN/ethereum, ESP/ethereum, ETHFI/ethereum, EUL/ethereum, H/ethereum, KITE/ethereum, LINK/ethereum, LIT/ethereum, LSK/ethereum, NIL/ethereum, ONDO/ethereum, QNT/ethereum, REZ/ethereum, SKY/ethereum, SPK/ethereum, SYRUP/ethereum, UNI/ethereum, USDS/ethereum, USUAL/ethereum, WLFI/ethereum
+
+POSITIVE NET EDGE AT THE TOUCH (engine's own cycle pricing, chain-confirmed pool, raw book): 143 route-directions on 82 routes
+route                                                      dir       ticks  share   med $   med N  med bps   max $  sum $/h
+POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT          buy_cex_   5186  0.348   0.071    14.8     52.0   1.491    17.07
+FLOKI|triangular|bsc:pancakeswap:0x231d9e71|FLOKI-USDT+BNB buy_dex_   2297  0.154   0.068   101.8      7.7   1.576    10.65
+ADI|two_point|ethereum:uniswap:0x41a561B9|ADI-USDT         buy_dex_   2217  0.149   0.432   300.0     14.4   1.512    32.69
+ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+ buy_cex_   2100  0.141   0.109    50.6     30.7   9.486    31.36
+BABYDOGE|triangular|bsc:pancakeswap:0xc736cA3d|BABYDOGE-US buy_cex_   2081  0.140   0.212   293.4     10.7   0.914    20.78
+PAAL|triangular|ethereum:uniswap:0x2a6c340b|PAAL-USDT+ETH- buy_cex_   1962  0.132   0.069    48.0     16.0   0.580     8.26
+FLOKI|triangular|bsc:pancakeswap:0x231d9e71|FLOKI-USDT+BNB buy_cex_   1854  0.124   0.047   111.9      6.5   1.399     7.89
+MILADYCULT|triangular|ethereum:uniswap:0xC4ce8E63|MILADYCU buy_cex_   1795  0.120   0.044    15.3     25.0   0.602     4.25
+FLOKI|triangular|ethereum:uniswap:0xca7c2771|FLOKI-USDT+ET buy_cex_   1736  0.116   0.254   250.1     16.3   2.187    28.31
+WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT          buy_dex_   1706  0.114   0.039    19.3     20.4   0.430     3.26
+WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT          buy_cex_   1404  0.094   0.007    12.5      4.7   0.901     1.02
+AWE|two_point|base:aerodrome:0xcb7f520d|AWE-USDT           buy_cex_    991  0.066   0.041    97.7      4.4   0.539     2.30
+NUMI|two_point|bsc:pancakeswap:0x39D2d7bE|NUMI-USDT        buy_dex_    985  0.066   0.096    80.3     10.3   0.710     4.82
+HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT        buy_cex_    983  0.066   0.091   254.2      5.3   0.594     5.21
+ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT         buy_dex_    978  0.066   0.057    71.5     12.8   8.965     3.55
+NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC-USDT+ETH-US buy_cex_    895  0.060   0.040    60.1     11.4   1.459    12.96
+PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-US buy_cex_    808  0.054   0.134   300.0     13.2   6.031    12.45
+SYRUP|triangular|ethereum:uniswap:0x27941A23|SYRUP-USDT+ET buy_cex_    785  0.053   0.050    59.6      4.4   1.684     2.27
+FLOKI|triangular|ethereum:uniswap:0xca7c2771|FLOKI-USDT+ET buy_dex_    784  0.053   0.112   205.7      8.3   2.307     5.74
+BLUAI|two_point|bsc:pancakeswap:0xBA20Fe95|BLUAI-USDT      buy_dex_    718  0.048   0.055   249.7      3.1   1.367     2.62
+PAAL|triangular|ethereum:uniswap:0x2a6c340b|PAAL-USDT+ETH- buy_dex_    676  0.045   0.197    50.2     43.5   4.876    17.93
+QNT|triangular|ethereum:uniswap:0x24EE2c6B|QNT-USDT+ETH-US buy_dex_    559  0.038   0.243   160.9     17.5   6.346    10.78
+QNT|triangular|ethereum:uniswap:0x24EE2c6B|QNT-USDT+ETH-US buy_cex_    550  0.037   0.283   156.7     22.0  30.256    19.61
+SUPER|triangular|ethereum:uniswap:0x25647E01|SUPER-USDT+ET buy_cex_    460  0.031   0.062    90.4      8.1   8.216     3.51
+BABYDOGE|triangular|bsc:pancakeswap:0x61db764C|BABYDOGE-US buy_cex_    410  0.028   0.254   240.0     11.3   0.401     3.61
+AIOZ|triangular|bsc:pancakeswap:0x80968a47|AIOZ-USDT+BNB-U buy_cex_    328  0.022   0.021    33.5      6.1   0.135     0.42
+Q|two_point|bsc:pancakeswap:0x8Bafe0bd|Q-USDT              buy_cex_    269  0.018   0.060    56.7     14.2   7.817     3.68
+NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC-USDT+ETH-US buy_dex_    258  0.017   0.070    59.1      8.5   1.934     2.61
+AIOZ|triangular|bsc:pancakeswap:0x80968a47|AIOZ-USDT+BNB-U buy_dex_    231  0.015   0.007    10.0      6.5   0.095     0.14
+BR|two_point|bsc:pancakeswap:0xe2461367|BR-USDT            buy_cex_    211  0.014   0.036    52.0      4.9   3.174     0.83
+RAIN|triangular|arbitrum:uniswap:0xd13040d4|RAIN-USDT+ETH- buy_cex_    209  0.014   0.080    97.5     13.3   0.851     1.58
+LQTY|triangular|ethereum:uniswap:0xD1D5A4c0|LQTY-USDT+ETH- buy_cex_    199  0.013   0.157   189.7     11.4   1.991     2.43
+PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-US buy_dex_    192  0.013   0.184   188.5     13.0   3.773     3.26
+XCN|triangular|ethereum:uniswap:0x859f7092|XCN-USDT+ETH-US buy_dex_    191  0.013   0.042    82.7      5.2   1.495     0.97
+POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT          buy_dex_    161  0.011   0.018    15.4     14.3   0.198     0.24
+Q|two_point|bsc:pancakeswap:0x8Bafe0bd|Q-USDT              buy_dex_    158  0.011   0.144    47.5     32.5  14.924     3.25
+ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+ buy_dex_    151  0.010   0.095    48.9     34.7   1.336     1.67
+SOON|triangular|bsc:pancakeswap:0x0b2EB433|SOON-USDT+BNB-U buy_cex_    124  0.008   0.218   300.0      9.6   2.391     1.70
+ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT         buy_cex_     93  0.006   0.023    47.9      5.0   0.932     0.22
+TAG|triangular|bsc:pancakeswap:0xf0750c37|TAG-USDT+BNB-USD buy_dex_     74  0.005   0.009    20.0      3.8   0.173     0.06
+MARSCOIN|two_point|bsc:pancakeswap:0x14ca9d55|MARSCOIN-USD buy_dex_     71  0.005   0.008    24.0      3.6   0.623     0.09
+SOON|triangular|bsc:pancakeswap:0x0b2EB433|SOON-USDT+BNB-U buy_dex_     70  0.005   0.132   300.0      8.9   2.463     0.90
+SUPER|triangular|ethereum:uniswap:0x25647E01|SUPER-USDT+ET buy_dex_     68  0.005   0.080   142.6      6.5   0.694     0.32
+MNT|two_point|ethereum:uniswap:0x9Aac67dE|MNT-USDT         buy_cex_     56  0.004   0.045   100.0      4.2   0.932     0.20
+ZAMA|two_point|ethereum:uniswap:0x4d68B530|ZAMA-USDT       buy_dex_     55  0.004   0.098   150.8      5.1   1.219     0.32
+ZAMA|two_point|ethereum:uniswap:0x4d68B530|ZAMA-USDT       buy_cex_     55  0.004   0.101   200.0      6.8   1.171     0.40
+TRAC|triangular|ethereum:uniswap:0xb1914469|TRAC-USDT+ETH- buy_cex_     50  0.003   0.038    78.7      4.8   0.487     0.13
+NUMI|two_point|bsc:pancakeswap:0x39D2d7bE|NUMI-USDT        buy_cex_     44  0.003   0.013    37.7      3.3   0.018     0.02
+ELSA|two_point|base:pancakeswap:0x83f3ACa2|ELSA-USDT       buy_dex_     32  0.002   0.003    10.0      3.3   0.491     0.03
+LQTY|triangular|ethereum:uniswap:0xD1D5A4c0|LQTY-USDT+ETH- buy_dex_     30  0.002   0.269   200.0     40.2   4.140     1.35
+ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-US buy_dex_     26  0.002   0.061    56.6      7.4   0.777     0.18
+MNT|two_point|ethereum:uniswap:0x9Aac67dE|MNT-USDT         buy_dex_     24  0.002   0.035   100.0      3.4   0.142     0.04
+UNI|triangular|ethereum:uniswap:0x1d42064F|UNI-USDT+ETH-US buy_dex_     19  0.001   0.054    87.1      6.2   0.823     0.10
+MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT buy_dex_     18  0.001   0.039   191.6      6.6   3.939     0.26
+ENA|triangular|ethereum:uniswap:0xc3Db44AD|ENA-USDT+ETH-US buy_dex_     16  0.001   0.147   243.7      7.2   0.388     0.10
+ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-US buy_cex_     16  0.001   0.449    56.9     29.5   4.466     0.63
+CHIP|two_point|arbitrum:uniswap:0x49340Dbb|CHIP-USDT       buy_dex_     16  0.001   0.054   141.7      3.8   0.434     0.05
+BLUAI|two_point|bsc:pancakeswap:0xBA20Fe95|BLUAI-USDT      buy_cex_     14  0.001   0.139   250.1      5.5   2.993     0.17
+MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT buy_cex_     13  0.001   0.161   300.0     13.6  12.661     0.59
+LDO|two_point|ethereum:uniswap:0x78235D08|LDO-USDT         buy_cex_     13  0.001   0.173    87.9     27.4   9.453     0.57
+AEVO|two_point|ethereum:uniswap:0x62e0d3fD|AEVO-USDT       buy_dex_     12  0.001   0.278   250.0     11.1   1.016     0.16
+SYRUP|triangular|ethereum:uniswap:0x27941A23|SYRUP-USDT+ET buy_dex_     12  0.001   0.118   239.8      4.9   0.310     0.07
+XCN|triangular|ethereum:uniswap:0x859f7092|XCN-USDT+ETH-US buy_cex_     12  0.001   0.081    63.6     13.7   3.291     0.20
+MARSCOIN|two_point|bsc:pancakeswap:0x14ca9d55|MARSCOIN-USD buy_cex_     12  0.001   0.045    23.8     15.7   1.056     0.06
+AEVO|two_point|ethereum:uniswap:0x62e0d3fD|AEVO-USDT       buy_cex_     11  0.001   0.602   300.0     20.1   2.562     0.43
+BRETT|triangular|base:uniswap:0xBA3F9458|BRETT-USDT+ETH-US buy_dex_     10  0.001   0.027    66.1      6.2   0.090     0.01
+UNI|triangular|ethereum:uniswap:0x1d42064F|UNI-USDT+ETH-US buy_cex_     10  0.001   0.049    72.8      4.2   0.317     0.03
+LDO|triangular|ethereum:uniswap:0xa3f558ae|LDO-USDT+ETH-US buy_cex_     10  0.001   0.356   300.0     20.3   1.610     0.20
+BR|two_point|bsc:pancakeswap:0xe2461367|BR-USDT            buy_dex_      9  0.001   0.040    50.3      5.5   0.608     0.06
+PEPE|triangular|ethereum:uniswap:0x11950d14|PEPE-USDT+ETH- buy_cex_      9  0.001   0.593   184.5     32.5   2.749     0.35
+TRAC|triangular|ethereum:uniswap:0xb1914469|TRAC-USDT+ETH- buy_dex_      9  0.001   0.007    93.2      0.7   0.478     0.02
+NEIROCTO|triangular|ethereum:uniswap:0xC555D552|NEIROCTO-U buy_dex_      9  0.001   0.044   100.0      4.4   0.258     0.03
+SPX|triangular|ethereum:uniswap:0x52c77b0C|SPX-USDT+ETH-US buy_cex_      9  0.001   0.365   205.0     17.8   1.022     0.17
+UB|two_point|bsc:pancakeswap:0x916F992D|UB-USDT            buy_cex_      8  0.001   0.004    10.0      4.0   0.834     0.04
+AAVE|triangular|ethereum:uniswap:0x5aB53EE1|AAVE-USDT+ETH- buy_cex_      8  0.001   0.095    89.8     10.2   0.200     0.03
+LINK|triangular|ethereum:sushiswap:0xA5F43B0E|LINK-USDT+ET buy_cex_      8  0.001   0.050    83.1      5.5   0.111     0.02
+LINK|triangular|ethereum:uniswap:0xa6Cc3C25|LINK-USDT+ETH- buy_dex_      7  0.000   0.047   151.9      4.1   0.971     0.05
+ENA|triangular|ethereum:uniswap:0xc3Db44AD|ENA-USDT+ETH-US buy_cex_      7  0.000   0.523   268.0     20.6   1.553     0.18
+CAKE|two_point|bsc:uniswap:0xFe4fe5B4|CAKE-USDT            buy_dex_      7  0.000   0.013   294.8      1.5   0.128     0.01
+CAKE|two_point|bsc:pancakeswap:0x7f51c8Aa|CAKE-USDT        buy_dex_      7  0.000   0.043   294.8      1.9   0.133     0.01
+PEPE|triangular|ethereum:uniswap:0xA43fe169|PEPE-USDT+ETH- buy_cex_      7  0.000   0.568   300.0     31.1   1.173     0.18
+VIRTUAL|two_point|base:uniswap:0x529d2863|VIRTUAL-USDT     buy_cex_      7  0.000   0.005    62.6      0.9   0.180     0.01
+MOG|triangular|ethereum:uniswap:0xc2eaB7d3|MOG-USDT+ETH-US buy_cex_      6  0.000   0.043   300.0      1.4   0.321     0.02
+LINK|triangular|ethereum:sushiswap:0xA5F43B0E|LINK-USDT+ET buy_dex_      6  0.000   0.062   100.4      5.2   0.932     0.05
+VVV|triangular|base:aerodrome:0x01784ef3|VVV-USDT+ETH-USDT buy_dex_      6  0.000   0.013   104.3      5.2   0.099     0.01
+VIRTUAL|two_point|base:uniswap:0x529d2863|VIRTUAL-USDT     buy_dex_      5  0.000   0.094   300.0      3.8   0.236     0.02
+AERO|two_point|base:aerodrome:0x6cDcb1C4|AERO-USDT         buy_dex_      5  0.000   0.106   300.0      3.5   0.479     0.03
+AAVE|triangular|ethereum:uniswap:0x5aB53EE1|AAVE-USDT+ETH- buy_dex_      5  0.000   0.021    20.4      5.6   0.135     0.01
+ETHFI|triangular|ethereum:uniswap:0x06f00544|ETHFI-USDT+ET buy_cex_      5  0.000   0.051    64.1     11.7   0.130     0.01
+NEIROCTO|triangular|ethereum:uniswap:0xC555D552|NEIROCTO-U buy_cex_      5  0.000   0.038    18.4     11.1   0.111     0.01
+LINK|triangular|ethereum:uniswap:0xa6Cc3C25|LINK-USDT+ETH- buy_cex_      5  0.000   0.035    81.0      3.3   0.076     0.01
+ONDO|triangular|ethereum:uniswap:0x7b1E5D98|ONDO-USDT+ETH- buy_dex_      4  0.000   0.042    67.2     10.1   0.199     0.01
+AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USD buy_dex_      4  0.000   0.024    38.0      6.8   0.088     0.01
+AWE|two_point|base:aerodrome:0xcb7f520d|AWE-USDT           buy_dex_      4  0.000   0.457   100.8     33.1   1.020     0.08
+TWT|two_point|bsc:pancakeswap:0x3C01A8cb|TWT-USDT          buy_dex_      4  0.000   0.007    23.4      3.0   0.040     0.00
+SHIB|triangular|ethereum:shibaswap:0xCF6dAAB9|SHIB-USDT+ET buy_dex_      4  0.000   0.028    94.0      2.9   0.042     0.00
+VVV|two_point|base:uniswap:0x67A11022|VVV-USDT             buy_dex_      4  0.000   0.014    15.8      8.9   0.139     0.01
+RAIN|triangular|arbitrum:uniswap:0xd13040d4|RAIN-USDT+ETH- buy_dex_      4  0.000   0.034    12.3     24.5   0.256     0.01
+CHIP|two_point|arbitrum:uniswap:0x49340Dbb|CHIP-USDT       buy_cex_      4  0.000   0.060   132.3      7.5   0.246     0.01
+BRETT|triangular|base:uniswap:0xBA3F9458|BRETT-USDT+ETH-US buy_cex_      4  0.000   0.010    79.4      2.2   0.443     0.02
+SHIB|triangular|ethereum:uniswap:0x811beEd0|SHIB-USDT+ETH- buy_cex_      4  0.000   0.041   178.4      2.4   0.076     0.01
+ETHFI|triangular|ethereum:uniswap:0x06f00544|ETHFI-USDT+ET buy_dex_      3  0.000   0.030    63.8      1.8   0.039     0.00
+ARB|two_point|arbitrum:uniswap:0xcDa53B1F|ARB-USDT         buy_dex_      3  0.000   0.023    46.3      3.1   0.094     0.01
+TWT|triangular|bsc:pancakeswap:0x8cCB4544|TWT-USDT+BNB-USD buy_dex_      3  0.000   0.006    23.4      2.6   0.073     0.00
+AIXBT|two_point|base:uniswap:0xf1Fdc83c|AIXBT-USDT         buy_dex_      3  0.000   0.056   100.0      5.6   0.090     0.01
+VVV|triangular|base:aerodrome:0x01784ef3|VVV-USDT+ETH-USDT buy_cex_      3  0.000   0.101    97.0      6.1   0.184     0.01
+VVV|two_point|base:uniswap:0x67A11022|VVV-USDT             buy_cex_      3  0.000   0.013    56.7      8.4   0.141     0.01
+AIXBT|two_point|base:uniswap:0xf1Fdc83c|AIXBT-USDT         buy_cex_      3  0.000   0.063   100.0      6.3   0.071     0.01
+TAG|triangular|bsc:pancakeswap:0xf0750c37|TAG-USDT+BNB-USD buy_cex_      3  0.000   0.008    26.4      4.2   0.017     0.00
+BNKR|triangular|base:uniswap:0xAEC085E5|BNKR-USDT+ETH-USDT buy_cex_      3  0.000   0.001    10.0      0.8   0.004     0.00
+MOG|triangular|ethereum:uniswap:0xc2eaB7d3|MOG-USDT+ETH-US buy_dex_      3  0.000   0.361   112.0     17.0   0.509     0.04
+SKY|triangular|ethereum:uniswap:0x2621CC0B|SKY-USDT+USDS-U buy_dex_      2  0.000   0.025    50.4      6.1   0.043     0.00
+AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USD buy_cex_      2  0.000   0.010    21.9      5.8   0.011     0.00
+PEPE|triangular|ethereum:uniswap:0x11950d14|PEPE-USDT+ETH- buy_dex_      2  0.000   0.028   300.0      0.9   0.028     0.00
+PEPE|triangular|ethereum:uniswap:0xA43fe169|PEPE-USDT+ETH- buy_dex_      2  0.000   0.021   300.0      0.7   0.021     0.00
+VVV|triangular|base:uniswap:0x1D2bdB71|VVV-USDT+ETH-USDT   buy_dex_      2  0.000   0.006    15.8      4.0   0.008     0.00
+PENDLE|triangular|arbitrum:camelot:0xBfCa4230|PENDLE-USDT+ buy_dex_      2  0.000   0.070   244.5      2.9   0.113     0.01
+PAXG|triangular|ethereum:uniswap:0x9C4Fe5FF|PAXG-USDT+ETH- buy_dex_      2  0.000   0.170   300.0      5.7   0.187     0.01
+SKY|triangular|ethereum:uniswap:0x2621CC0B|SKY-USDT+USDS-U buy_cex_      2  0.000   0.129   128.4      6.6   0.257     0.01
+SHIB|triangular|ethereum:shibaswap:0xCF6dAAB9|SHIB-USDT+ET buy_cex_      2  0.000   0.103   192.5      5.8   0.150     0.01
+ARB|triangular|arbitrum:uniswap:0xC6F78049|ARB-USDT+ETH-US buy_cex_      2  0.000   0.140   231.2      5.8   0.198     0.01
+ARB|two_point|arbitrum:uniswap:0xcDa53B1F|ARB-USDT         buy_cex_      2  0.000   0.084   231.2      4.2   0.100     0.01
+PAXG|triangular|ethereum:uniswap:0x9C4Fe5FF|PAXG-USDT+ETH- buy_cex_      2  0.000   0.101   300.0      3.4   0.138     0.01
+HOLO|triangular|bsc:pancakeswap:0xF7f9fC41|HOLO-USDT+BNB-U buy_dex_      2  0.000   0.000    44.8      0.0   0.000     0.00
+ARB|triangular|arbitrum:uniswap:0xC6F78049|ARB-USDT+ETH-US buy_dex_      1  0.000   0.173   300.0      5.8   0.173     0.01
+CROSS|two_point|bsc:pancakeswap:0xE6e51Ea5|CROSS-USDT      buy_dex_      1  0.000   0.112   194.7      5.7   0.112     0.00
+AERO|triangular|base:uniswap:0x3d5D1433|AERO-USDT+ETH-USDT buy_dex_      1  0.000   0.333   300.0     11.1   0.333     0.01
+AERO|two_point|base:aerodrome:0x6cDcb1C4|AERO-USDT         buy_cex_      1  0.000   0.003    25.4      1.2   0.003     0.00
+PENDLE|triangular|arbitrum:camelot:0xBfCa4230|PENDLE-USDT+ buy_cex_      1  0.000   0.001    37.0      0.3   0.001     0.00
+TUT|triangular|bsc:pancakeswap:0x6dAfBf0A|TUT-USDT+BNB-USD buy_dex_      1  0.000   0.017    33.1      5.0   0.017     0.00
+OP|triangular|optimism:uniswap:0x68F5C0A2|OP-USDT+ETH-USDT buy_dex_      1  0.000   0.528   142.5     37.0   0.528     0.02
+SHIB|triangular|ethereum:uniswap:0x811beEd0|SHIB-USDT+ETH- buy_dex_      1  0.000   0.056    87.9      6.4   0.056     0.00
+LDO|triangular|ethereum:uniswap:0xa3f558ae|LDO-USDT+ETH-US buy_dex_      1  0.000   0.059   259.3      2.3   0.059     0.00
+VVV|triangular|base:uniswap:0x1D2bdB71|VVV-USDT+ETH-USDT   buy_cex_      1  0.000   0.007    15.3      4.8   0.007     0.00
+ONDO|triangular|ethereum:uniswap:0x7b1E5D98|ONDO-USDT+ETH- buy_cex_      1  0.000   0.087   131.7      6.6   0.087     0.00
+DGAI|two_point|bsc:pancakeswap:0x0e6E1F47|DGAI-USDT        buy_cex_      1  0.000   0.005    10.1      5.2   0.005     0.00
+CAKE|two_point|bsc:uniswap:0xFe4fe5B4|CAKE-USDT            buy_cex_      1  0.000   0.004    17.0      2.5   0.004     0.00
+ELSA|two_point|base:pancakeswap:0x83f3ACa2|ELSA-USDT       buy_cex_      1  0.000   0.003    18.8      1.5   0.003     0.00
+VIRTUAL|triangular|base:aerodrome:0x21594b99|VIRTUAL-USDT+ buy_dex_      1  0.000   0.123   289.4      4.3   0.123     0.00
+VIRTUAL|triangular|base:uniswap:0xE31c372a|VIRTUAL-USDT+ET buy_dex_      1  0.000   0.065   289.4      2.2   0.065     0.00
+CAKE|triangular|bsc:pancakeswap:0x133B3D95|CAKE-USDT+BNB-U buy_dex_      1  0.000   0.001    10.0      0.6   0.001     0.00
+AERO|triangular|base:aerodrome:0x7f670f78|AERO-USDT+ETH-US buy_cex_      1  0.000   0.044    25.3     17.4   0.044     0.00
+AERO|triangular|base:uniswap:0x3d5D1433|AERO-USDT+ETH-USDT buy_cex_      1  0.000   0.053    25.3     20.9   0.053     0.00
+
+PRICED TAKER CYCLES: 2138 on 45 routes
+route                                                      cycles  dec>0 booked    dec $  booked $  outcomes
+POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT            1163   1163    138    31.67     29.67  {'declined_below_floor': 1022, 'taker_executions': 138, 'impacted_cycles': 126, 'drifted_trades': 68}
+QNT|triangular|ethereum:uniswap:0x24EE2c6B|QNT-USDT+ETH-US    242    239    200   142.28    -31.43  {'taker_executions': 200, 'drifted_trades': 109, 'sent_below_floor': 85, 'declined_below_floor': 35}
+ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+    137     95     30    14.95     14.73  {'declined_unprofitable_taker': 42, 'rejected_implausible_outcome': 37, 'taker_executions': 30, 'declined_below_floor': 27}
+Q|two_point|bsc:pancakeswap:0x8Bafe0bd|Q-USDT                 121    121    109   150.81   -109.63  {'drifted_trades': 109, 'taker_executions': 109, 'sent_below_floor': 69, 'own_impact_reconciled': 19}
+PAAL|triangular|ethereum:uniswap:0x2a6c340b|PAAL-USDT+ETH-     86     85     38    11.00     10.78  {'declined_below_floor': 46, 'taker_executions': 38, 'impacted_cycles': 15, 'impacted_trades': 9}
+PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-US     72     71     62    47.83      0.36  {'taker_executions': 62, 'drifted_trades': 21, 'sent_below_floor': 17, 'declined_below_floor': 7}
+FLOKI|triangular|ethereum:uniswap:0xca7c2771|FLOKI-USDT+ET     64     48     10     2.22      1.66  {'declined_below_floor': 37, 'declined_unprofitable_taker': 16, 'taker_executions': 10, 'drifted_trades': 2}
+WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT              32     32     10     3.63      2.28  {'declined_below_floor': 21, 'drifted_trades': 10, 'taker_executions': 10, 'sent_below_floor': 5}
+MILADYCULT|triangular|ethereum:uniswap:0xC4ce8E63|MILADYCU     26     26      6     1.34      1.34  {'declined_below_floor': 16, 'taker_executions': 6, 'impacted_cycles': 5, 'rejected_implausible_outcome': 4}
+SOON|triangular|bsc:pancakeswap:0x0b2EB433|SOON-USDT+BNB-U     20     20     18    20.85     -7.51  {'drifted_trades': 18, 'taker_executions': 18, 'sent_below_floor': 16, 'declined_no_own_followup': 1}
+RAIN|triangular|arbitrum:uniswap:0xd13040d4|RAIN-USDT+ETH-     16     16      7     2.24      2.20  {'drifted_trades': 7, 'taker_executions': 7, 'rejected_implausible_outcome': 5, 'declined_below_floor': 4}
+ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-US     14     14      4     3.54    -24.49  {'rejected_implausible_outcome': 6, 'drifted_trades': 4, 'sent_below_floor': 4, 'taker_executions': 4}
+XCN|triangular|ethereum:uniswap:0x859f7092|XCN-USDT+ETH-US     12     12     11     6.97     -2.38  {'taker_executions': 11, 'drifted_trades': 7, 'sent_below_floor': 6, 'rejected_implausible_outcome': 1}
+LQTY|triangular|ethereum:uniswap:0xD1D5A4c0|LQTY-USDT+ETH-     11     11      9     5.98      2.67  {'taker_executions': 9, 'drifted_trades': 4, 'sent_below_floor': 4, 'rejected_implausible_outcome': 1}
+ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT             10     10      8     6.85      2.16  {'taker_executions': 8, 'drifted_trades': 6, 'sent_below_floor': 5, 'rejected_implausible_outcome': 2}
+NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC-USDT+ETH-US      9      6      4     1.78      1.71  {'taker_executions': 4, 'drifted_trades': 3, 'declined_unprofitable_taker': 3, 'declined_below_floor': 2}
+ZAMA|two_point|ethereum:uniswap:0x4d68B530|ZAMA-USDT            8      8      5     3.38     -7.34  {'drifted_trades': 5, 'sent_below_floor': 5, 'taker_executions': 5, 'declined_below_floor': 2}
+AEVO|two_point|ethereum:uniswap:0x62e0d3fD|AEVO-USDT            8      8      3     2.95     -2.46  {'rejected_implausible_outcome': 3, 'drifted_trades': 3, 'taker_executions': 3, 'declined_below_floor': 2}
+MARSCOIN|two_point|bsc:pancakeswap:0x14ca9d55|MARSCOIN-USD      7      7      2     2.95     -3.20  {'declined_below_floor': 4, 'drifted_trades': 2, 'taker_executions': 2, 'declined_no_own_followup': 1}
+BR|two_point|bsc:pancakeswap:0xe2461367|BR-USDT                 6      6      5     1.38     -1.09  {'trimmed_to_depth': 6, 'drifted_trades': 5, 'taker_executions': 5, 'sent_below_floor': 4}
+LDO|two_point|ethereum:uniswap:0x78235D08|LDO-USDT              6      6      1     0.87     -9.38  {'rejected_implausible_outcome': 5, 'drifted_trades': 1, 'sent_below_floor': 1, 'taker_executions': 1}
+SYRUP|triangular|ethereum:uniswap:0x27941A23|SYRUP-USDT+ET      5      5      1     0.98      0.62  {'rejected_implausible_outcome': 2, 'declined_below_floor': 2, 'drifted_trades': 1, 'taker_executions': 1}
+MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT      5      5      3     3.48    -19.48  {'drifted_trades': 3, 'sent_below_floor': 3, 'taker_executions': 3, 'declined_no_own_followup': 1}
+AWE|two_point|base:aerodrome:0xcb7f520d|AWE-USDT                5      5      3     1.80     -3.01  {'drifted_trades': 3, 'taker_executions': 3, 'sent_below_floor': 2, 'rejected_implausible_outcome': 1}
+FLOKI|triangular|bsc:pancakeswap:0x231d9e71|FLOKI-USDT+BNB      5      5      2     0.70     -0.02  {'declined_below_floor': 2, 'drifted_trades': 2, 'sent_below_floor': 2, 'taker_executions': 2}
+MNT|two_point|ethereum:uniswap:0x9Aac67dE|MNT-USDT              5      4      2     2.04     -1.76  {'drifted_trades': 2, 'sent_below_floor': 2, 'taker_executions': 2, 'declined_no_own_followup': 1}
+BABYDOGE|triangular|bsc:pancakeswap:0xc736cA3d|BABYDOGE-US      5      5      4     1.34      1.25  {'taker_executions': 4, 'declined_no_own_followup': 1, 'drifted_trades': 1}
+PEPE|triangular|ethereum:uniswap:0xA43fe169|PEPE-USDT+ETH-      4      4      1     0.53     -0.73  {'rejected_implausible_outcome': 3, 'drifted_trades': 1, 'sent_below_floor': 1, 'taker_executions': 1}
+PEPE|triangular|ethereum:uniswap:0x11950d14|PEPE-USDT+ETH-      4      4      1     1.53      1.53  {'rejected_implausible_outcome': 3, 'taker_executions': 1}
+UNI|triangular|ethereum:uniswap:0x1d42064F|UNI-USDT+ETH-US      4      4      3     0.69     -1.53  {'taker_executions': 3, 'drifted_trades': 2, 'sent_below_floor': 2, 'rejected_implausible_outcome': 1}
+TRAC|triangular|ethereum:uniswap:0xb1914469|TRAC-USDT+ETH-      3      3      2     1.18     -8.18  {'drifted_trades': 2, 'sent_below_floor': 2, 'taker_executions': 2, 'declined_no_own_followup': 1}
+SUPER|triangular|ethereum:uniswap:0x25647E01|SUPER-USDT+ET      3      3      1     1.38     -1.40  {'rejected_implausible_outcome': 2, 'drifted_trades': 1, 'sent_below_floor': 1, 'taker_executions': 1}
+LINK|triangular|ethereum:sushiswap:0xA5F43B0E|LINK-USDT+ET      2      2      1     0.54      0.54  {'rejected_implausible_outcome': 1, 'drifted_trades': 1, 'taker_executions': 1}
+LINK|triangular|ethereum:uniswap:0xa6Cc3C25|LINK-USDT+ETH-      2      2      1     0.13      0.13  {'rejected_implausible_outcome': 1, 'taker_executions': 1}
+ENA|triangular|ethereum:uniswap:0xc3Db44AD|ENA-USDT+ETH-US      2      2      0     0.00      0.00  {'declined_no_own_followup': 1, 'rejected_implausible_outcome': 1}
+LDO|triangular|ethereum:uniswap:0xa3f558ae|LDO-USDT+ETH-US      2      2      1     0.57     -1.40  {'declined_no_own_followup': 1, 'drifted_trades': 1, 'sent_below_floor': 1, 'taker_executions': 1}
+ADI|two_point|ethereum:uniswap:0x41a561B9|ADI-USDT              2      2      1     0.79      0.79  {'declined_no_own_followup': 1, 'taker_executions': 1}
+HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT             2      2      1     0.16      0.08  {'declined_no_own_followup': 1, 'drifted_trades': 1, 'sent_below_floor': 1, 'taker_executions': 1}
+BLUAI|two_point|bsc:pancakeswap:0xBA20Fe95|BLUAI-USDT           2      2      0     0.00      0.00  {'rejected_implausible_outcome': 2, 'trimmed_to_depth': 2}
+OP|triangular|optimism:uniswap:0x68F5C0A2|OP-USDT+ETH-USDT      1      1      0     0.00      0.00  {'declined_no_own_followup': 1}
+CHIP|two_point|arbitrum:uniswap:0x49340Dbb|CHIP-USDT            1      1      0     0.00      0.00  {'declined_no_own_followup': 1}
+AKE|triangular|bsc:pancakeswap:0x4D3bF29B|AKE-USDT+BNB-USD      1      1      0     0.00      0.00  {'declined_no_own_followup': 1}
+SPX|triangular|ethereum:uniswap:0x52c77b0C|SPX-USDT+ETH-US      1      1      0     0.00      0.00  {'rejected_implausible_outcome': 1}
+MOG|triangular|ethereum:uniswap:0xc2eaB7d3|MOG-USDT+ETH-US      1      1      0     0.00      0.00  {'declined_no_own_followup': 1}
+AAVE|triangular|ethereum:uniswap:0x5aB53EE1|AAVE-USDT+ETH-      1      1      0     0.00      0.00  {'declined_no_own_followup': 1}
+
+TRADES (trades.jsonl): 708 on 37 routes, gross $-161.92
+
+SHADOW CHECKS (what the market showed at +0/+1/+2/+6 s after the decision)
+  booked trades: 708 (with a +2 s pool read: 708); decided $483.31, engine booked $-161.92, market at +2 s $-15.24, at +6 s $-80.84; taken levels still at their price +0.3 s 0.44, +1 s 0.40
+  priced but declined: 1430 (with a +2 s pool read: 1430); decided $241.17, engine booked $0.00, market at +2 s $140.37, at +6 s $101.17; taken levels still at their price +0.3 s 0.87, +1 s 0.84
+  route                                                         n  decided   booked   mkt+2s   mkt+6s stand+0
+  QNT|triangular|ethereum:uniswap:0x24EE2c6B|QNT-USDT+ETH-US  200   142.28   -31.43    30.80   -20.88    0.10
+  POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT           138    31.67    29.67    18.82    19.12    0.74
+  Q|two_point|bsc:pancakeswap:0x8Bafe0bd|Q-USDT               109   150.81  -109.63  -104.58   -79.61    0.19
+  PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-US   62    47.83     0.36    18.72    -1.91    0.73
+  PAAL|triangular|ethereum:uniswap:0x2a6c340b|PAAL-USDT+ETH-   38    11.00    10.78     7.90     7.81    0.63
+  ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+   30    14.95    14.73    11.65    10.41    0.79
+  SOON|triangular|bsc:pancakeswap:0x0b2EB433|SOON-USDT+BNB-U   18    20.85    -7.51   -13.57   -12.75    0.28
+  XCN|triangular|ethereum:uniswap:0x859f7092|XCN-USDT+ETH-US   11     6.97    -2.38     2.39    -1.84    0.71
+  FLOKI|triangular|ethereum:uniswap:0xca7c2771|FLOKI-USDT+ET   10     2.22     1.66     1.96     2.22    0.91
+  WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT            10     3.63     2.28     1.73    -0.30    1.00
+  LQTY|triangular|ethereum:uniswap:0xD1D5A4c0|LQTY-USDT+ETH-    9     5.98     2.67    -1.57     1.92    0.62
+  ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT            8     6.85     2.16     5.76     4.44    0.56
+  RAIN|triangular|arbitrum:uniswap:0xd13040d4|RAIN-USDT+ETH-    7     2.24     2.20     0.86    -1.93    0.16
+  MILADYCULT|triangular|ethereum:uniswap:0xC4ce8E63|MILADYCU    6     1.34     1.34     1.34     0.97    0.61
+  BR|two_point|bsc:pancakeswap:0xe2461367|BR-USDT               5     1.38    -1.09    -0.93    -1.22    0.00
+  ZAMA|two_point|ethereum:uniswap:0x4d68B530|ZAMA-USDT          5     3.38    -7.34     0.63    -1.85    0.80
+  NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC-USDT+ETH-US    4     1.78     1.71     1.75     1.54    1.00
+  ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-US    4     3.54   -24.49     1.88    -0.67    0.75
+  BABYDOGE|triangular|bsc:pancakeswap:0xc736cA3d|BABYDOGE-US    4     1.34     1.25     1.11     0.92    0.75
+  MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT    3     3.48   -19.48    -1.64    -2.55    0.42
+  AWE|two_point|base:aerodrome:0xcb7f520d|AWE-USDT              3     1.80    -3.01    -3.73    -1.32    0.66
+  AEVO|two_point|ethereum:uniswap:0x62e0d3fD|AEVO-USDT          3     2.95    -2.46     1.46     1.19    0.33
+  UNI|triangular|ethereum:uniswap:0x1d42064F|UNI-USDT+ETH-US    3     0.69    -1.53     0.46     0.18    0.01
+  MARSCOIN|two_point|bsc:pancakeswap:0x14ca9d55|MARSCOIN-USD    2     2.95    -3.20    -3.92    -3.62    0.36
+  FLOKI|triangular|bsc:pancakeswap:0x231d9e71|FLOKI-USDT+BNB    2     0.70    -0.02     0.40     0.43    0.00
+  TRAC|triangular|ethereum:uniswap:0xb1914469|TRAC-USDT+ETH-    2     1.18    -8.18     0.91    -0.36    0.42
+  MNT|two_point|ethereum:uniswap:0x9Aac67dE|MNT-USDT            2     2.04    -1.76     0.93     1.16    0.80
+  LINK|triangular|ethereum:uniswap:0xa6Cc3C25|LINK-USDT+ETH-    1     0.13     0.13    -0.18    -0.19    0.00
+  LINK|triangular|ethereum:sushiswap:0xA5F43B0E|LINK-USDT+ET    1     0.54     0.54    -0.74    -0.77    0.00
+  LDO|triangular|ethereum:uniswap:0xa3f558ae|LDO-USDT+ETH-US    1     0.57    -1.40    -0.59    -0.52    0.00
+  ADI|two_point|ethereum:uniswap:0x41a561B9|ADI-USDT            1     0.79     0.79     0.79     0.79    1.00
+  SUPER|triangular|ethereum:uniswap:0x25647E01|SUPER-USDT+ET    1     1.38    -1.40     1.38     1.38    1.00
+  SYRUP|triangular|ethereum:uniswap:0x27941A23|SYRUP-USDT+ET    1     0.98     0.62    -0.49    -0.86    1.00
+  PEPE|triangular|ethereum:uniswap:0x11950d14|PEPE-USDT+ETH-    1     1.53     1.53     1.57    -0.68    1.00
+  PEPE|triangular|ethereum:uniswap:0xA43fe169|PEPE-USDT+ETH-    1     0.53    -0.73     0.57    -0.66    1.00
+  HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT           1     0.16     0.08     0.05    -0.02    0.97
+  LDO|two_point|ethereum:uniswap:0x78235D08|LDO-USDT            1     0.87    -9.38     0.88    -0.79    1.00
+
+DECLINED CYCLES BY GUARD: decided vs the market at +2 s (book and pool re-read)
+  declined_below_floor                              1247 cycles  decided $   79.95  market $   55.44  positive at +2 s 1142
+  rejected_implausible_outcome                        96 cycles  decided $  146.67  market $   88.92  positive at +2 s 80
+  declined_unprofitable_taker                         67 cycles  decided $   -0.90  market $   -1.01  positive at +2 s 2
+  declined_no_own_followup                            19 cycles  decided $   14.85  market $   -3.58  positive at +2 s 6
+  booked                                               1 cycles  decided $    0.61  market $    0.61  positive at +2 s 1
+
+WHAT MOVED THE OUTCOME, per booked trade (sums per route):
+  engine drift = booked - decided (what the drift model charged)
+  pool at +2 s = the same cycle re-priced with only the pool read 2 s after the decision
+  book at +0.3 s = re-priced with only the exchange book fetched right after the decision
+  real order ~ decided + book effect at +0.3 s (the order's arrival) + pool effect at +2 s (the swap's landing)
+  route                                                        n  decided eng drift  pool+2s book+0.3s  both+2s   booked real order
+  QNT|triangular|ethereum:uniswap:0x24EE2c6B|QNT-USDT+ETH-US 200   142.28   -173.71   -91.89    -17.21  -111.49   -31.43      33.18
+  POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT          138    31.67     -2.00    -3.79     -6.20   -12.86    29.67      21.69
+  Q|two_point|bsc:pancakeswap:0x8Bafe0bd|Q-USDT              109   150.81   -260.44  -205.53     -1.39  -255.39  -109.63     -56.10
+  PHA|triangular|ethereum:uniswap:0x8867f20c|PHA-USDT+ETH-US  62    47.83    -47.47   -29.91     -0.89   -29.11     0.36      17.03
+  PAAL|triangular|ethereum:uniswap:0x2a6c340b|PAAL-USDT+ETH-  38    11.00     -0.22     0.18     -1.41    -3.11    10.78       9.78
+  ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+  30    14.95     -0.23    -2.05     -0.16    -3.30    14.73      12.75
+  SOON|triangular|bsc:pancakeswap:0x0b2EB433|SOON-USDT+BNB-U  18    20.85    -28.37   -30.51     -1.45   -34.43    -7.51     -11.10
+  XCN|triangular|ethereum:uniswap:0x859f7092|XCN-USDT+ETH-US  11     6.97     -9.35    -3.91     -0.10    -4.58    -2.38       2.96
+  FLOKI|triangular|ethereum:uniswap:0xca7c2771|FLOKI-USDT+ET  10     2.22     -0.56    -0.24      0.01    -0.26     1.66       2.00
+  WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT           10     3.63     -1.35    -1.34      0.00    -1.89     2.28       2.29
+  LQTY|triangular|ethereum:uniswap:0xD1D5A4c0|LQTY-USDT+ETH-   9     5.98     -3.31    -3.31     -1.43    -7.55     2.67       1.24
+  ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT           8     6.85     -4.69     0.00     -1.05    -1.08     2.16       5.79
+  RAIN|triangular|arbitrum:uniswap:0xd13040d4|RAIN-USDT+ETH-   7     2.24     -0.03    -0.02     -2.41    -1.38     2.20      -0.19
+  MILADYCULT|triangular|ethereum:uniswap:0xC4ce8E63|MILADYCU   6     1.34      0.00     0.00     -0.11     0.00     1.34       1.23
+  BR|two_point|bsc:pancakeswap:0xe2461367|BR-USDT              5     1.38     -2.48    -2.22     -0.16    -2.32    -1.09      -1.01
+  ZAMA|two_point|ethereum:uniswap:0x4d68B530|ZAMA-USDT         5     3.38    -10.72    -2.66     -0.46    -2.75    -7.34       0.25
+  NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC-USDT+ETH-US   4     1.78     -0.08    -0.01     -0.01    -0.03     1.71       1.76
+  ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-US   4     3.54    -28.02    -1.33     -0.31    -1.66   -24.49       1.89
+  BABYDOGE|triangular|bsc:pancakeswap:0xc736cA3d|BABYDOGE-US   4     1.34     -0.10    -0.05     -0.16    -0.23     1.25       1.14
+  MUBARAK|triangular|bsc:pancakeswap:0x90A54475|MUBARAK-USDT   3     3.48    -22.96    -5.73      0.43    -5.12   -19.48      -1.82
+  AWE|two_point|base:aerodrome:0xcb7f520d|AWE-USDT             3     1.80     -4.81    -5.26      0.40    -5.53    -3.01      -3.06
+  AEVO|two_point|ethereum:uniswap:0x62e0d3fD|AEVO-USDT         3     2.95     -5.41    -1.58      0.09    -1.49    -2.46       1.46
+  UNI|triangular|ethereum:uniswap:0x1d42064F|UNI-USDT+ETH-US   3     0.69     -2.21    -0.30     -0.08    -0.23    -1.53       0.31
+  MARSCOIN|two_point|bsc:pancakeswap:0x14ca9d55|MARSCOIN-USD   2     2.95     -6.15    -5.98     -0.29    -6.87    -3.20      -3.32
+  FLOKI|triangular|bsc:pancakeswap:0x231d9e71|FLOKI-USDT+BNB   2     0.70     -0.72    -0.09     -0.16    -0.30    -0.02       0.44
+  TRAC|triangular|ethereum:uniswap:0xb1914469|TRAC-USDT+ETH-   2     1.18     -9.36     0.00     -0.62    -0.28    -8.18       0.56
+  MNT|two_point|ethereum:uniswap:0x9Aac67dE|MNT-USDT           2     2.04     -3.80    -1.50      0.23    -1.11    -1.76       0.78
+  LINK|triangular|ethereum:uniswap:0xa6Cc3C25|LINK-USDT+ETH-   1     0.13      0.00    -0.24     -0.04    -0.30     0.13      -0.15
+  LINK|triangular|ethereum:sushiswap:0xA5F43B0E|LINK-USDT+ET   1     0.54      0.00    -1.09     -0.11    -1.27     0.54      -0.66
+  LDO|triangular|ethereum:uniswap:0xa3f558ae|LDO-USDT+ETH-US   1     0.57     -1.97    -0.94     -0.05    -1.16    -1.40      -0.42
+  ADI|two_point|ethereum:uniswap:0x41a561B9|ADI-USDT           1     0.79      0.00     0.00      0.00     0.00     0.79       0.79
+  SUPER|triangular|ethereum:uniswap:0x25647E01|SUPER-USDT+ET   1     1.38     -2.78     0.00      0.00     0.00    -1.40       1.38
+  SYRUP|triangular|ethereum:uniswap:0x27941A23|SYRUP-USDT+ET   1     0.98     -0.36    -1.02      0.30    -1.47     0.62       0.26
+  PEPE|triangular|ethereum:uniswap:0x11950d14|PEPE-USDT+ETH-   1     1.53      0.00    -0.00      0.24     0.03     1.53       1.77
+  PEPE|triangular|ethereum:uniswap:0xA43fe169|PEPE-USDT+ETH-   1     0.53     -1.26     0.00      0.23     0.04    -0.73       0.77
+  HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT          1     0.16     -0.08    -0.05     -0.00    -0.11     0.08       0.11
+  LDO|two_point|ethereum:uniswap:0x78235D08|LDO-USDT           1     0.87    -10.26     0.00      0.01     0.01    -9.38       0.88
+  ALL                                                        708   483.31   -645.23  -402.39    -34.30  -498.55  -161.92      46.62
+
+BOOK AGE when the tick's batch completed (KuCoin timestamp to local time, +659 ms clock correction): median 1.74 s, p90 3.33 s, max 10.88 s; batch fetch median 3.77 s
+
+flags by UTC hour: {0: 38255, 1: 38784, 2: 39097, 3: 39474, 4: 40517, 5: 38459, 6: 39101, 7: 39957, 8: 37626, 9: 40018, 10: 73861, 11: 76314, 12: 42632, 13: 39355, 14: 39279, 15: 40512, 16: 39968, 17: 41038, 18: 41331, 19: 40740, 20: 39597, 21: 40907, 22: 38955, 23: 38552}
