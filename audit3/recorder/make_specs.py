@@ -164,7 +164,8 @@ async def main(argv=None) -> int:
         for sp in specs:
             sp["source"] = args.source_label
     if args.scan_routes:
-        specs += scan_specs([l.strip() for l in open(args.scan_routes) if l.strip()], Path(args.scan_file))
+        specs += scan_specs([l.strip() for l in open(args.scan_routes, encoding="utf-8") if l.strip()],
+                            Path(args.scan_file))
     async with aiohttp.ClientSession() as session:
         for chain in sorted({s["chain"] for s in specs}):
             if chain not in RPCS:
@@ -191,7 +192,13 @@ async def main(argv=None) -> int:
                         s["quote_address"] = m["token0"]
                 else:
                     s["quote_address"] = m["token1"] if m["token0"].lower() == s["base_address"].lower() else m["token0"]
-    kept = [s for s in specs if "_drop" not in s and s.get("base_address") and s["chain"] in RPCS]
+    for s in specs:
+        if s["chain"] == "solana":
+            # priced from Jupiter's USD price by the recorder (no pool read)
+            s["strategy"], s["quote_usd"], s["bridge_symbol"] = "two_point", "peg", None
+            s["depth_status"] = "jupiter_price_only"
+    kept = [s for s in specs if "_drop" not in s and s.get("base_address")
+            and (s["chain"] in RPCS or s["chain"] == "solana")]
     for s in specs:
         if "_drop" in s:
             print(f"dropped {s['route_id']}: {s['_drop']}", file=sys.stderr)

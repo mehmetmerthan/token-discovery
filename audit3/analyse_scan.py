@@ -119,7 +119,7 @@ def main(argv=None):
         by_venue[x["venue"]] += 1
     print("by venue:", dict(sorted(by_venue.items(), key=lambda kv: -kv[1])))
     if args.csv:
-        with open(args.csv, "w", newline="") as fh:
+        with open(args.csv, "w", newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()) if rows else ["route"])
             w.writeheader()
             for x in rows:

@@ -566,10 +566,16 @@ async def run(args) -> None:
                            event_symbols=token_syms & set(ku_syms[i: i + 100]), latest=latest)
                for i in range(0, len(ku_syms), 100)]
         ku = kus[0] if kus else None
-        rest: dict[str, RestBooks] = {}
+        rest: dict = {}
+        ws_venues = {v.strip() for v in (args.ws_venues or "").split(",") if v.strip()}
         for v in sorted({s["venue"] for s in specs} - {"kucoin"}):
             syms = [s["symbol"] for s in specs if s["venue"] == v]
             syms += [s["bridge_symbol"] for s in specs if s["venue"] == v and s.get("bridge_symbol")]
+            if v in ws_venues:
+                from ws_venues import WsBooks
+                rest[v] = WsBooks(session, v, syms)
+                log.info("%s: %d book symbol(s) by public websocket", v, len(set(syms)))
+                continue
             rate = json.loads(args.rest_rates).get(v, args.rest_rate) if args.rest_rates else args.rest_rate
             rest[v] = await RestBooks(v, syms, rate).__aenter__()
             log.info("%s: %d book symbol(s) by REST at %.1f req/s", v, len(set(syms)), rate)
@@ -669,7 +675,8 @@ async def run(args) -> None:
             for h in events.values():
                 h.close()
         for r in rest.values():
-            await r.__aexit__(None, None, None)
+            if hasattr(r, "__aexit__"):
+                await r.__aexit__(None, None, None)
     log.info("done: %d samples, %d rows, %d skipped -> %s", samples, written, skipped, out_path)
 
 
@@ -681,6 +688,8 @@ def main() -> None:
     ap.add_argument("--rest-rate", type=float, default=5.0, help="per non-KuCoin venue, req/s")
     ap.add_argument("--events", action="store_true",
                     help="also log every KuCoin token-book change and trade print (events/)")
+    ap.add_argument("--ws-venues", default="",
+                    help="non-KuCoin venues to read by public websocket (gate,okx,bybit,htx,bingx,mexc)")
     ap.add_argument("--rest-rates", default=None,
                     help='per-venue REST rates as JSON, e.g. {"mexc": 25, "gate": 15}')
     args = ap.parse_args()
