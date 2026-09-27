@@ -276,3 +276,18 @@ Everything else fails; routes are judged one by one, never pooled.
   3-hour episode (MEXC 3-7% over OKX, 12:10-~15:00) is 34% of 9 h, so FET ($38.74) counts as PROFITABLE in batch 1.
   The second-day requirement is the backstop.
 - Triggered Jupiter test restarted 21:37 UTC with 119 routes over 50 mints (all 26 Solana gate passes), to Monday 21:00.
+
+## Sun ~22:15 UTC: halved scan done, batch 2 built and scheduled
+- Halved-floor scan (audit3/venues_halved.jsonl): 645 samples, 09-27 10:11-22:11 UTC (11.99 h), 0 lost; 2,637
+  route-directions screened, 946 ever open (audit3/venues_halved_analysis.txt, candidates/halved.csv).
+- select_candidates (batch 1's rule: open in >= 1 sample, recordable EVM chain, not on an engine route's pool): 538
+  scan routes; 201 not in batch 1 (118 Ethereum, 59 BSC, 16 Base, 8 Arbitrum). make_specs: 196 (5 non-ASCII ids
+  unmatched). Depth audit: 81 verified, 76 V2 reserves, 17 capped, 14 dropped (short at the floor, ROBO etc.), 8 no
+  quoter (candidates/specs_halved_scan.json).
+- batch2.json: 877 routes = batch 1 without its 239 Solana routes + 29 Uniswap V4 + 182 halved-scan routes (15
+  duplicates, 14 depth-dropped): KuCoin 242 (engine 103, V4 29, halved floors 54, scan 56), MEXC 258, Gate 121, BingX 83,
+  HTX 69, Bybit 62, OKX 42; Ethereum 506, BSC 246, Base 96, Arbitrum 25, Avalanche 3, Optimism 1.
+- 90 s trial (audit3/recordings/b2_smoke): all pools resolved (Ethereum 244 incl. 29 V4 via StateView), 6 venues by
+  websocket, 86 samples, 877 route files; V4 pool vs exchange mid median +31 bps (-55..+826).
+- Launcher audit3/start_batch2.ps1 started (PID 2864): waits to 2026-09-28 09:00 UTC, refuses to start while a recorder,
+  engine or scan runs (waits up to 60 min), records 12 h to audit3/recordings/b2 (log b2.log, status b2.start).

@@ -17,7 +17,9 @@ aggregate price disagrees with the exchange, so the question is conditional:
   fee + synthetic slippage at the size + gas, plus the 30 bps margin; buy on
   the exchange if the ask is under price x (1 - spread), buy on Jupiter if
   the bid is over price x (1 + spread); size = what crosses, <= $300;
-* on a trigger (at most one quote per 2.2 s overall, one per route per 20 s)
+* on a trigger (at most one quote per 2.2 s overall, one per route per 20 s,
+  one per route per 2 min once a route has been quoted 30 times, so routes
+  that stay open cannot take the budget from rarer openings)
   a keyless Jupiter quote for that direction and size, and the exchange
   book again when the quote returns. Written per trigger: the replay's
   modelled profit, the executable profit with the exchange leg on the
@@ -58,6 +60,8 @@ MIN_TRADE = 10.0
 GAS_USD = 0.02
 QUOTE_GAP = 2.2
 ROUTE_GAP = 20.0
+ROUTE_GAP_BUSY = 120.0  # after BUSY_AFTER quotes, a route that stays open is sampled every 2 min
+BUSY_AFTER = 30
 
 
 class Budget:
@@ -182,6 +186,15 @@ async def main_async(args):
     budget = Budget(QUOTE_GAP)
     px: dict = {}
     last_q: dict = {}
+    quoted: dict = {}
+    if Path(args.out).exists():  # a restart keeps each route's quote count
+        for raw in open(args.out, encoding="utf-8"):
+            try:
+                rid = json.loads(raw).get("route")
+            except json.JSONDecodeError:
+                continue
+            if rid:
+                quoted[rid] = quoted.get(rid, 0) + 1
     n = 0
     async with aiohttp.ClientSession(headers={"User-Agent": "audit3/1.0"}) as session:
         decs = await decimals_of(session, mints)
@@ -207,13 +220,15 @@ async def main_async(args):
                     p = px.get(s["base_address"])
                     if not book or not p or time.time() - p[1] > 15 or time.time() - book[3] > 10:
                         continue
-                    if time.time() - last_q.get(s["route_id"], 0.0) < ROUTE_GAP:
+                    gap = ROUTE_GAP if quoted.get(s["route_id"], 0) < BUSY_AFTER else ROUTE_GAP_BUSY
+                    if time.time() - last_q.get(s["route_id"], 0.0) < gap:
                         continue
                     d = decide(s, book, p)
                     if d is None:
                         continue
                     direction, notional, cyc, taker, spread = d
                     last_q[s["route_id"]] = time.time()
+                    quoted[s["route_id"]] = quoted.get(s["route_id"], 0) + 1
                     dec = decs[s["base_address"]]
                     rec = {"t": time.time(), "route": s["route_id"], "direction": direction,
                            "price": p[0], "price_age_s": round(time.time() - p[1], 2),
