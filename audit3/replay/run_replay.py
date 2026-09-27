@@ -116,6 +116,15 @@ CELLS = {
     # the engine's own landing times by chain (arbsim/sim/drift.py
     # DEFAULT_LATENCY_SECONDS; Solana 2 s): run_batch sets ``latency`` per route
     "live_ioc_inv1000_chainlat": replace(ENGINE, swap_first=True, bucket=1000.0),
+    # capital under the live design
+    "live_ioc_inv500": replace(ENGINE, swap_first=True, bucket=500.0),
+    "live_ioc_inv2000": replace(ENGINE, swap_first=True, bucket=2000.0),
+    # infrastructure under the live design, $1,000 per bucket: a lower fee
+    # tier; co-located with builder landing; both
+    "live_ioc_inv1000_fee_half": replace(ENGINE, swap_first=True, bucket=1000.0, fee_scale=0.5),
+    "tokyo_live_inv1000": replace(ENGINE, swap_first=True, bucket=1000.0, latency=1.0, hedge_delay=0.02),
+    "tokyo_live_inv1000_fee_half": replace(ENGINE, swap_first=True, bucket=1000.0, latency=1.0,
+                                           hedge_delay=0.02, fee_scale=0.5),
 }
 
 CHAIN_LATENCY = {"bsc": 2.0, "arbitrum": 2.0, "base": 4.0, "optimism": 4.0, "avalanche": 4.0,
@@ -129,7 +138,9 @@ GROUPS = {
              "arrive_inv1000", "fee_half_arrive", "fee_quarter_arrive",
              "lat_1_arrive", "tokyo", "tokyo_bundle", "tokyo_bundle_fee_half",
              "live_ioc", "live_ioc_inv1000", "live_ioc_inv1000_norot", "tokyo_live",
-             "engine_stale", "live_ioc_stale", "live_ioc_inv1000_chainlat"],
+             "engine_stale", "live_ioc_stale", "live_ioc_inv1000_chainlat",
+             "live_ioc_inv500", "live_ioc_inv2000", "live_ioc_inv1000_fee_half",
+             "tokyo_live_inv1000", "tokyo_live_inv1000_fee_half"],
     "quick": ["engine", "a2_S", "strict", "inv_1000"],
 }
 

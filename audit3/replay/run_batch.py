@@ -115,6 +115,8 @@ def work(job):
         xb, xs = (spec.get("_dex_extra") or (0.0, 0.0))
         res = {"rows": len(rows), "hours": round((rows[-1].t - rows[0].t) / 3600, 3),
                "first": rows[0].t, "last": rows[-1].t, "venue": spec["venue"], "chain": spec["chain"],
+               "symbol": spec.get("symbol"), "pool": (spec.get("pool") or "").lower(),
+               "base_address": spec.get("base_address"),
                "source": spec.get("source"), "depth_status": spec.get("depth_status"),
                "fee_source": f.get("fee_source"), **tax, "dex_extra_buy_bps": xb, "dex_extra_sell_bps": xs,
                "cells": {}}

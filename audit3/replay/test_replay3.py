@@ -261,3 +261,21 @@ def test_fresh_landing_waits_for_the_next_block():
                           max_notional=None, kcs=0.2, obs_age=float(t % 5)) for t in range(20)],
                    [float(t) for t in range(20)], 0, 2.0, True, 60.0)
     assert j == 5  # t=2,3,4 re-read the price observed at t=0; t=5 is a new one
+
+
+def test_bridge_leg_walks_the_recorded_bridge_book():
+    # triangular buy_cex: the pool pays out bridge units, sold into the bridge
+    # book (3.7 bps half spread here) instead of mid - 1 bp
+    pool = R.PoolState(1_000_000.0, 1_000.0, 0.0001)
+    args = ("buy_cex", 80.0, ((0.78, 1e6),), ((0.79, 1e6),), pool, 800.0, True, 0.0024, 0.0008, 0.006, 0.0001)
+    R.BRIDGE_BOOK.clear()
+    plain = R.price_cycle(*args)
+    R.BRIDGE_BOOK.update(bids=((800.0 * (1 - 0.00037), 1e6),), asks=((800.0 * (1 + 0.00037), 1e6),))
+    walked = R.price_cycle(*args)
+    R.BRIDGE_BOOK.clear()
+    base = 80.0 / 0.79
+    x = base * (1 - 0.0001)
+    out_bnb = 1_000.0 * x / (1_000_000.0 + x)
+    usd = out_bnb * 800.0 * (1 - 0.00037)
+    assert approx(walked.profit, usd - usd * 0.0008 - 80.0 - 80.0 * 0.0024 - 0.006)
+    assert walked.profit < plain.profit

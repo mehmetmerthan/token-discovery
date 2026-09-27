@@ -214,3 +214,43 @@ Everything else fails; routes are judged one by one, never pooled.
   Solana route passes only if its triggered executable profit is positive over >= 10 triggers.
 - The batch-1 replay of Solana routes is re-run with the measured per-mint excess (run_batch --jupiter-excess,
   median of jupiter_match at $100, charged per leg in decision and outcome, credited when negative).
+
+## Sun ~17:00 UTC: regression + the live design on the project's own recordings
+- Regression: after today's replay changes, every audit2 cross-check cell (engine, a2_S/P/T/none/strict) reproduces
+  trade for trade and to the cent on POP day 2, POP 09-25, HANA/MUBARAK/WOD 09-25 (BSC rows carry no block field,
+  no tax): audit3/replay/results/regress_*.json vs xcheck_*.json.
+- Project's live design (swap first, IOC +/- 25 bps 0.3 s after the swap lands) on its own recordings, $0.0057 gas,
+  KuCoin withdrawal fees (audit3/replay/results/live_*.json):
+  POP night 09-22 (12.0 h): engine decided $16.63 / delivered $12.81; live $5.53 unbounded (5 halts); net at
+    $500/$1,000/$2,000: $0.14 / $3.62 / $4.63; co-located $9.47, + fee half $8.76; engine-rule $1,000: $10.43.
+  POP day 09-24 (11.5 h): decided $25.35 / delivered $22.26; live $11.34 (25 halts of 128); net $3.65 / $5.74 / $8.73;
+    co-located $7.89, + fee half $15.64; engine-rule $1,000: $16.13.
+  POP 09-25 (8.5 h): decided $9.88 / delivered $9.36; live $3.36 (14 halts of 45); net $2.19 / $1.69 / $2.08;
+    co-located $0.55, + fee half $1.04; engine-rule $1,000: $8.08.
+  WOD 09-25 (8.6 h): decided $13.06 / delivered $11.39; live $6.75 (8 halts); net $3.05 / $6.75 / $6.75; co-located
+    $8.13, + fee half $15.03. HANA 09-25: live $3.87 (gate fails: 8 trades). AKE, MUBARAK negative in every cell.
+  => C4b (POP $32-39 a day on $4,000) is not reproduced under the project's own live design: $1.69-$5.74 per
+     recorded window at $1,000 per bucket, net of transfers, before token mark-to-market.
+- Project analyser (scripts/analyse_venues.py, unmodified) on this audit's 24 h scan (Sat-Sun, sizes $10-$1,000):
+  clean episodes gross $362.57, net of transfers $251.37 (every episode taken $116.81); clean with all legs priced
+  gross $206.51, net $98.36 (every episode taken -$55.04); all classes net $2,687.85 (manual-check class $1,689.15:
+  MEXC EACC, Gate Q ...). A ceiling by the analyser's own words (audit3/venues_full_projanalysis.txt).
+- Turnover share (public 1-min candles, now all 7 venues: audit3/phase3/turnover.py venue_turnover), interim window
+  12:10-16:05 UTC (3.9 h), live-design notional / venue turnover: KuCoin NATIX 34.3% ($11,782 of $34,396), MEXC NATIX
+  40.4%, MEXC ALLINU 34.4%, MEXC BGB 28.9%, Gate HUMA 23.7%, BingX STONK 19.8%, MEXC PAYAI 19.4%, Bybit HUMA 15.4%,
+  KuCoin ESE 13.3-14.5%, NEON 10.5%, RWA 10.3%, OKX HUMA 8.2%, MEXC NOCK 6.5% ($7,537 of $115,873), MET 5.9%, Gate XCX
+  5.6%, HTX PAYAI 3.5%, MARSCOIN 2.5%. KuCoin AIXBT-USDT traded $332 in the window while the AIXBT triangular route
+  would take $5,432 (1,636%): a static quote nobody trades; the replay's refills of such quotes are not credible.
+- Hedge (8 of 10 venues answered; Binance/Bybit timed out, retry at the end): no perpetual anywhere for NATIX, NOCK,
+  RWA, PAYAI, NEON, XCX, CARDS, COQ, TATSU, PAAL, GROK, POP, WOD; perps on 5-7 venues for AIXBT, HUMA, MET, MARSCOIN,
+  ARX, IN.
+- OWN ASSUMPTION REPLACED: triangular routes priced the bridge leg at mid +/- 1 bp; the recorder keeps the bridge
+  book (5 levels): VIRTUAL-USDT's half spread was 3.7 bps at the first AIXBT row. replay3 now walks the recorded
+  bridge book (decision row for the decision, landing row for landing/hedge/arrival), mid +/- the cell's half spread
+  only where no book was recorded (the project's old recordings: regression unchanged, 0 of 42 cells differ).
+  test_bridge_leg_walks_the_recorded_bridge_book; 20/20 replay tests pass.
+- QI-Avalanche (2 routes, same KuCoin book): fail the gate on persistence (still at price 6 s later 10-15%), though
+  the live design nets $16.55 / $17.69 in 3.7 h. Routes sharing a book, a pool or a Solana mint are not additive:
+  final_table.py now also prints a de-duplicated system total.
+- Book behind, from 1 s rows (book_behind_rows.py): MEXC NOCK taken levels stood a median 1 s before the decision
+  (58% under 2 s), 47% gone within 2 s after it, 68% within 6 s; KuCoin RWA stood 3 s median, 32% gone within 2 s.

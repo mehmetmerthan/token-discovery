@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import statistics
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,6 +82,22 @@ def others_agree(fx: dict | None) -> tuple:
     return (not bad), label
 
 
+def concentration(r: dict, window: float = 600.0) -> str:
+    """Share of the live design's realised profit made in the best ``window`` s."""
+    tl = sorted((t["t"], t.get("arrived") or 0.0) for t in (r.get("trade_log_live") or []))
+    total = sum(v for _, v in tl)
+    if not tl or total <= 0:
+        return "n/a"
+    best, j, run = 0.0, 0, 0.0
+    for i in range(len(tl)):
+        run += tl[i][1]
+        while tl[i][0] - tl[j][0] > window:
+            run -= tl[j][1]
+            j += 1
+        best = max(best, run)
+    return f"{min(best / total, 9.99):.0%}"
+
+
 def verdict(r: dict, fx: dict | None, tr: dict | None) -> tuple:
     c = r["cells"]
     e = c.get("engine", {})
@@ -132,14 +149,13 @@ def main(argv=None):
             by_route.setdefault(rid, {})[Path(path).stem] = (ok, reasons, r)
     turnover = {}
     if args.turnover:
-        from turnover import kucoin_turnover
+        from turnover import venue_turnover
         for rid, r, path, *_ in rows:
-            if r.get("venue") == "kucoin" and r["cells"].get("engine", {}).get("pass"):
+            if r["cells"].get("engine", {}).get("pass"):
                 sym = rid.split("|")[-1].split("+")[0] if "|" in rid else rid.split(":")[1]
-                try:
-                    turnover[(rid, path)] = kucoin_turnover(sym, r["first"], r["last"])["turnover_usd"]
-                except Exception:  # noqa: BLE001
-                    pass
+                tv = venue_turnover(r.get("venue") or "kucoin", sym, r["first"], r["last"])
+                if tv and tv["turnover_usd"] > 0:
+                    turnover[(rid, path)] = tv["turnover_usd"]
     hedge = {}
     if args.hedge:
         import hedge_check
@@ -150,11 +166,14 @@ def main(argv=None):
             t = (rid.split("|")[0] if "|" in rid else rid.split(":")[1].split("-")[0].split("_")[0].replace("USDT", "")).upper()
             hedge[t] = [n for n, lst in venues.items() if "__error__" not in lst and any(
                 k in lst for k in (t, f"1000{t}", f"k{t}", f"1000000{t}"))]
-    head = ("| route | window (UTC), h | tax | transfers | gap test | engine: trades / decided / delivered (kept), "
-            "still 6 s, gate | live IOC: realised (halts) | arrival (CEX first) | strict | live IOC, $1,000/bucket: net "
-            "(transfers) | same, no refill | engine rule $1,000: net | token MTM low..high | turnover | perps | verdict |")
-    lines = [head, "|" + "---|" * 16]
+    head = ("| route (venue, chain) | window (UTC), h | tax | transfers | gap test; other venues | engine cell: trades / "
+            "decided / delivered (kept), still 6 s, gate | live design: realised (halts), wins, share of it made in "
+            "the best 10 min | live, net at $500 / "
+            "$1,000 (transfers) / $2,000 | $1,000 no refill | $1,000: fee half / co-located / both | engine rule "
+            "$1,000 net; CEX-first arrival; strict | token MTM low..high ($1,000) | turnover | perps | verdict |")
+    lines = [head, "|" + "---|" * 15]
     order = sorted(rows, key=lambda x: (not x[5], -((x[1]["cells"].get("live_ioc_inv1000") or {}).get("net") or 0.0)))
+    totals: dict = {}
     for rid, r, path, fx, tr, ok, reasons in order:
         c = r["cells"]
         e = c.get("engine", {})
@@ -169,17 +188,52 @@ def main(argv=None):
         t = (rid.split("|")[0] if "|" in rid else rid.split(":")[1].split("-")[0].split("_")[0].replace("USDT", "")).upper()
         trs = "n/a" if not tr else (f"dep {tr.get('deposit')}, wd {tr.get('withdraw')}" if tr.get("deposit") is not None
                                     else "unknown")
+        net = lambda name: usd((c.get(name) or {}).get("net"))  # noqa: E731
         lines.append(
             f"| {rid} ({r.get('venue')}, {r.get('chain')}) | {utc(r['first'])}-{utc(r['last'])}, {r['hours']:.1f} | "
             f"{r.get('tax_buy', 0):.2%}/{r.get('tax_sell', 0):.2%} {r.get('tax_source', '')} | {trs} | "
             f"{gap_label}; {oth} | {e.get('trades', 0)} / {usd(e.get('decided'))} / {usd(e.get('delivered'))} "
             f"({(e.get('kept') or 0) * 100:.0f}%), {e.get('still_6s', 0):.0%}, {'PASS' if e.get('pass') else 'fail'} | "
-            f"{usd(li.get('arrived'))} ({li.get('halts', 0)}) | {usd(c.get('arrive', {}).get('arrived'))} | "
-            f"{usd(c.get('strict', {}).get('strict'))} | {usd(l1.get('net'))} ({l1.get('transfers', 0)}) | "
-            f"{usd(ln.get('net'))} | {usd(i1.get('net'))} | {usd(l1.get('token_mtm_lo'))}..{usd(l1.get('token_mtm_hi'))} | "
+            f"{usd(li.get('arrived'))} ({li.get('halts', 0)}), {li.get('wins_realised', 'n/a')} of {li.get('trades', 0)}, "
+            f"best 10 min {concentration(r)} | "
+            f"{net('live_ioc_inv500')} / {usd(l1.get('net'))} ({l1.get('transfers', 0)}) / {net('live_ioc_inv2000')} | "
+            f"{usd(ln.get('net'))} | {net('live_ioc_inv1000_fee_half')} / {net('tokyo_live_inv1000')} / "
+            f"{net('tokyo_live_inv1000_fee_half')} | {usd(i1.get('net'))}; {usd(c.get('arrive', {}).get('arrived'))}; "
+            f"{usd(c.get('strict', {}).get('strict'))} | {usd(l1.get('token_mtm_lo'))}..{usd(l1.get('token_mtm_hi'))} | "
             f"{share} | {', '.join(hedge.get(t, [])) if ok and args.hedge else 'n/a'} | "
             f"{'PROFITABLE' if ok else 'no: ' + '; '.join(reasons)} |")
+        if ok:
+            tt = totals.setdefault(Path(path).stem, {"routes": 0, "net": 0.0, "hours": [], "capital": 0.0,
+                                                    "dedup": [], "used": set()})
+            net_i = l1.get("net") or 0.0
+            tt["routes"] += 1
+            tt["net"] += net_i
+            tt["hours"].append(r["hours"])
+            tt["capital"] += 1000.0 * (5 if "|triangular|" in rid else 4)
+            tt["dedup"].append((net_i, rid, r))
     out = ["\n".join(lines), ""]
+    for stem, tt in totals.items():
+        h = statistics.median(tt["hours"]) if tt["hours"] else 0.0
+        out.append(f"System total, {stem}: {tt['routes']} route(s) judged PROFITABLE, live design at $1,000 per bucket "
+                   f"net {usd(tt['net'])} over a {h:.1f} h window (median), on {usd(tt['capital'])} of buckets "
+                   f"(4 per two-point route, 5 per triangular), before token mark-to-market.")
+        # routes sharing an exchange book or a pool cannot both take the same
+        # liquidity: keep the best route of each shared book / pool / token pool
+        kept, used, capital = [], set(), 0.0
+        for net_i, rid, r in sorted(tt["dedup"], key=lambda x: -x[0]):
+            keys = {("book", r.get("venue"), r.get("symbol") or rid)}
+            if r.get("pool"):
+                keys.add(("pool", r.get("chain"), r.get("pool")))
+            if r.get("chain") == "solana" and r.get("base_address"):
+                keys.add(("mint", r.get("base_address")))  # Solana legs all go through Jupiter's routing
+            if keys & used:
+                continue
+            used |= keys
+            kept.append((net_i, rid))
+            capital += 1000.0 * (5 if "|triangular|" in rid else 4)
+        out.append(f"  de-duplicated (one route per shared exchange book, pool or Solana mint): {len(kept)} route(s), "
+                   f"net {usd(sum(k[0] for k in kept))} on {usd(capital)} of buckets.")
+    out.append("")
     # the audit's answer per route: profitable in every recording given
     stems = [Path(p).stem for p in args.results]
     out.append("Per route across recordings (" + ", ".join(stems) + "):")
