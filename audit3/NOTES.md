@@ -254,3 +254,25 @@ Everything else fails; routes are judged one by one, never pooled.
   final_table.py now also prints a de-duplicated system total.
 - Book behind, from 1 s rows (book_behind_rows.py): MEXC NOCK taken levels stood a median 1 s before the decision
   (58% under 2 s), 47% gone within 2 s after it, 68% within 6 s; KuCoin RWA stood 3 s median, 32% gone within 2 s.
+
+## Batch 1 final (2026-09-27 12:10-21:10 UTC, 9.0 h, Sunday; 32,223 samples, 29.6 M rows, 54 GB)
+- Replay (all fixes, Jupiter per-mint excess at $100 from 807 quotes): 919 routes; 428 trade in the engine cell;
+  58 pass the project's gate; 47 PROFITABLE by the pre-set rule: live design $1,000/bucket net $687.60 on $193,000
+  of buckets (de-duplicated: 39 routes $591.19 on $160,000). audit3/final_table_b1.md, results/b1.json (+_forensics,
+  _transfers). Excluded: standing gaps ANTFUN, MAME, SIREN, BLUAI, WKC, CHECK; live net <= 0: ZEUS, R2, HTX MET,
+  BingX STONK, MEXC READY.
+- Of the 47: KuCoin <-> DEX 16 routes $163.64, other exchanges 31 routes $523.95 (MEXC 19 $294.68, Bybit 4 $142.09,
+  Gate 2 $43.49, BingX 3 $19.18, HTX 2 $17.82, OKX 1 $6.68). Solana 21 routes $414.14 (12 of them, $245.59, without a
+  measured Jupiter correction) -- all pending the triggered test. Transfer status unknown (MEXC/BingX/Bybit/OKX):
+  27 routes $462.64. Half or more of the profit in the best 10 minutes: 21 routes $427.41.
+- Cleanest subset (not Solana; venue publishes transfer status: KuCoin/Gate/HTX): 12 routes $88.91 in 9 h: KuCoin RWA
+  $32.74 (85% in one 10-min pump), AIXBT tri $7.75 (KuCoin AIXBT turnover far below the replay's), HTX BONE $7.20,
+  ESE $6.74, CLANKER tri $6.43, Gate XCX $5.74, DEUS tri $5.57, LINGO $4.27, WILD $3.54, MARSCOIN $3.50, POP $2.97, COQ
+  $2.46.
+- Sensitivities (47 routes): $500/bucket $316.18, $1,000 $687.60, $2,000 $954.24; no refill $517.89; engine landing
+  times $694.29; fee half $763.47; co-located $776.75; both $841.59. Unhedged token mark-to-market summed over the 47
+  routes at $1,000/bucket ranged -$5,180.54 .. +$8,677.90 within the window.
+- OWN RULE WEAKNESS (recorded, not patched after the fact): the standing-gap test needs >= 70% of the window; MEXC FET's
+  3-hour episode (MEXC 3-7% over OKX, 12:10-~15:00) is 34% of 9 h, so FET ($38.74) counts as PROFITABLE in batch 1.
+  The second-day requirement is the backstop.
+- Triggered Jupiter test restarted 21:37 UTC with 119 routes over 50 mints (all 26 Solana gate passes), to Monday 21:00.
