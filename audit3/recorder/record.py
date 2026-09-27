@@ -65,6 +65,11 @@ SEL = {
     "token1": bytes.fromhex("d21220a7"),
     "decimals": bytes.fromhex("313ce567"),
     "getBlockNumber": bytes.fromhex("42cbb15c"),
+    "v4_getSlot0": bytes.fromhex("c815641c"),  # StateView.getSlot0(bytes32)
+    "v4_getLiquidity": bytes.fromhex("fa6793d5"),  # StateView.getLiquidity(bytes32)
+}
+STATEVIEW = {  # Uniswap V4 StateView (read-only lens over the PoolManager)
+    "ethereum": "0x7fFE42C4a5DEeA5b0feC41C94C136Cf115597227",
 }
 RPCS = {
     "bsc": ["https://bsc-dataseed1.bnbchain.org", "https://bsc-rpc.publicnode.com",
@@ -140,8 +145,15 @@ class PoolReader:
         self.meta: dict[str, dict] = {}
 
     async def resolve(self) -> None:
+        # Uniswap V4 pools have no contract of their own: the spec carries the
+        # pool id and its two currencies; StateView answers slot0/liquidity
+        for s in self.specs:
+            if len(s["pool"]) == 66 and s.get("v4_currency0"):
+                self.meta[s["pool"].lower()] = {
+                    "token0": s["v4_currency0"].lower(), "token1": s["v4_currency1"].lower(),
+                    "kind": "v4", "d0": int(s["v4_decimals0"]), "d1": int(s["v4_decimals1"])}
         calls = []
-        pools = sorted({s["pool"].lower() for s in self.specs})
+        pools = sorted({s["pool"].lower() for s in self.specs if len(s["pool"]) == 42})
         for p in pools:
             calls += [(p, SEL["token0"]), (p, SEL["token1"]), (p, SEL["slot0"]),
                       (p, SEL["getReserves"])]
@@ -162,6 +174,8 @@ class PoolReader:
         dec = await self.chain.multicall([(t, SEL["decimals"]) for t in tokens])
         decimals = {t: _u(b) for t, (ok, b) in zip(tokens, dec) if ok}
         for p, m in self.meta.items():
+            if m["kind"] == "v4":
+                continue  # decimals came with the spec; only V2/V3 tokens were read here
             m["d0"] = decimals.get(m["token0"], 18)
             m["d1"] = decimals.get(m["token1"], 18)
 
@@ -171,6 +185,10 @@ class PoolReader:
         for p in pools:
             if self.meta[p]["kind"] == "v3":
                 calls += [(p, SEL["slot0"]), (p, SEL["liquidity"])]
+            elif self.meta[p]["kind"] == "v4":
+                pid = bytes.fromhex(p[2:])
+                calls += [(STATEVIEW[self.chain.name], SEL["v4_getSlot0"] + pid),
+                          (STATEVIEW[self.chain.name], SEL["v4_getLiquidity"] + pid)]
             else:
                 calls += [(p, SEL["getReserves"]), (p, SEL["getReserves"])]
         out = await self.chain.multicall(calls)
@@ -181,7 +199,7 @@ class PoolReader:
             ok, b = out[1 + 2 * k]
             if not ok or len(b) < 64:
                 continue
-            if m["kind"] == "v3":
+            if m["kind"] in ("v3", "v4"):
                 sqrtp = _u(b, 0)
                 if sqrtp == 0:
                     continue
