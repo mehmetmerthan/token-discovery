@@ -92,6 +92,13 @@ CELLS = {
     "fee_quarter_arrive": replace(ENGINE, arrival=0.2, fee_scale=0.25),
     # faster landing (next block on BSC is ~0.45 s; 1 s is the finest the rows allow)
     "lat_1_arrive": replace(ENGINE, arrival=0.2, latency=1.0),
+    # infrastructure: a server next to KuCoin (order arrives ~20 ms after the
+    # decision, from the KuCoin event log; non-KuCoin venues fall back to the
+    # next 1 s snapshot, so they are only meaningful for KuCoin routes), with
+    # the swap landing as today (2 s) or, with builder access, in 1 s
+    "tokyo": replace(ENGINE, arrival=0.02),
+    "tokyo_bundle": replace(ENGINE, arrival=0.02, latency=1.0),
+    "tokyo_bundle_fee_half": replace(ENGINE, arrival=0.02, latency=1.0, fee_scale=0.5),
 }
 
 GROUPS = {
@@ -100,7 +107,7 @@ GROUPS = {
              "inv_500", "inv_1000", "inv_2000", "inv_1000_strict", "one_second",
              "lat_1", "lat_4", "margin_10", "arrive", "rest_engine",
              "arrive_inv1000", "fee_half_arrive", "fee_quarter_arrive",
-             "lat_1_arrive"],
+             "lat_1_arrive", "tokyo", "tokyo_bundle", "tokyo_bundle_fee_half"],
     "quick": ["engine", "a2_S", "strict", "inv_1000"],
 }
 

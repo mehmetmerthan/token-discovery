@@ -66,3 +66,19 @@ N1 (medium): the depth audit prices Uniswap-V3 forks through Uniswap's quoter, w
 - MEXC transfer status and token identity (needs a read-only key: /api/v3/capital/config/getall gives per-network deposit/withdraw flags, fees and contract addresses).
 - Solana pools at 1 s (needs a Jupiter key or per-AMM account parsing); recorded here at 5 s from Jupiter's aggregate price only.
 - Weekend vs weekday: the engine run and first batch are Saturday-Sunday.
+
+## 2. Coverage (draft; recording numbers PENDING)
+
+| stage | what | count | evidence |
+|---|---|---|---|
+| exchange universe | KuCoin markets / USDT markets, 2026-09-26 | 996 / 840 | engine discovery log |
+| engine discovery (shipped filters, EVM chains) | token candidates, tokens with pools, pools accepted, routes (two-point / triangular) | 224, 94, 232, 136 (50 / 86) over 91 tokens | `audit3/engine_full/report.txt` |
+| all chains, shipped filters | routes; on chains without an RPC reader | 210; 71 (Solana 63, Sui 5, Tron 2, zkSync 1) | `audit3/discover_allchains/routes.json` |
+| floors halved (EVM) | routes; only with halved floors | 202; 65 | `audit3/discover_halved/routes.json` |
+| engine run | 26.00 h, 14,905 ticks, cap raised to 1,000 | every flagged route priced each tick; 1,024,329 flagged route-ticks on 131 routes, 690,261 priced, 334,036 dropped because the pool can never be read (32 Uniswap V4 / Curve routes), 32 unconfirmed | `audit3/engine_full_analysis.txt` |
+| engine: positive net edge at the touch | route-directions / routes | 143 / 82 | same |
+| engine: trades | routes / trades | 37 / 708 | `audit3/engine_full/trades.jsonl` |
+| venue scan | 8 exchanges x 5 chains, 24.00 h, 1,326 samples (0 lost), sizes $10-$1,000 | 2,567 route-directions screened, 1,098 ever open (354 clean) | `audit3/venues_full_analysis.txt` |
+| recorded at 1 s, batch 1 | 2026-09-27 12:10-21:10 UTC (Sunday) | 920 routes: 103 engine universe, 54 halved floors, 63 KuCoin Solana, 700 scan candidates (all venues by public websocket; KuCoin book changes and trade prints logged) | `audit3/recordings/b1` |
+| recorded at 1 s, batch 2 | 2026-09-28 (Monday) PENDING | batch 1 + 29 Uniswap V4 routes (StateView) + halved-scan candidates | `audit3/recordings/b2` |
+| not recorded | why | ROBO x6 (one-sided pool), IMX/HTX, RLC/KuCoin, DEP/MEXC (router short at $10), 2 MEXC tokens with non-ASCII ids, SKY/WBTC V4 (no pool record), Curve pools (6 engine routes), Sui/Tron/zkSync (8 KuCoin routes) | `audit3/candidates/` |
