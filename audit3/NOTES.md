@@ -304,3 +304,23 @@ Everything else fails; routes are judged one by one, never pooled.
 - Continuation audit3/recordings/b2b started 17:22:44 UTC (PID 13020) to 21:00 UTC, same specs: batch 2 = b2 + b2b
   (5.4 min gap). run_batch.py and forensics.py accept several directories (comma list) and join each route's rows in
   time order (tested: 09:00 -> 17:24 on 3 routes).
+
+## FINAL (2026-09-29 ~22:00 UTC)
+- Batch 2 = b2 (09:00-17:17) + b2b (17:22-21:00 UTC), 877 routes, no Solana: replay 874 routes, 459 trade, 59 pass the
+  gate, 35 PROFITABLE $194.89 in 12.0 h on $146,000 (de-dup 29 routes $185.80). KuCoin 10 $80.16; others 25 $114.73.
+- Of Sunday's 26 non-Solana PROFITABLE routes, 8 PROFITABLE again on Monday; 18 not (NOCK $77.66 -> -$12.22, FET
+  $38.74 -> -$0.57, RWA $32.74 -> $2.19 gate fails, HTX BONE $7.20 -> -$54.85, POP $2.97 -> -$2.57 ...). 27 routes
+  PROFITABLE on Monday only ($114.33).
+- Trigger test (23.8 h, 10,283 executable quotes, 116 routes): largest Solana paper routes fail (MEXC NATIX -$452.05 /
+  413, KuCoin NATIX -$404.93 / 334, MEXC PAYAI -$257.52 / 289, HOODX -$77.83 / 68 with 0% positive, TOAD, COINX x2,
+  KuCoin MET, ALLINU, VINE MEXC/OKX, FARTBOY); pass: Bybit CLOUD, Gate CLOUD, HTX PAYAI, MEXC EYE, CARDS x2 (KuCoin),
+  MEXC FWOG, BingX VINE (marginal).
+- 16 routes pass both days by the pre-set rule (audit3/final_table.md). Not credible: AIXBT, CLANKER, DEUS (KuCoin
+  triangular via VIRTUAL/ETH): replay volume 219%/1,307%, 229%/243%, 55%/78% of KuCoin's entire turnover in the coin.
+  Transfers unverifiable (MEXC/Bybit/BingX): Bybit CLOUD, MEXC FWOG, OLAS, TATSU (5% tax), EYE, BingX VINE. Survive every
+  check (KuCoin/Gate/HTX, turnover 0.5-9%): KuCoin CARDS x2, COQ, LINGO; Gate XCX, CLOUD; HTX PAYAI: Sunday $76.65 in
+  9 h (263 trades) on ~$30,000 of buckets; Monday (the 3 non-Solana) $24.33 in 12 h; none has a perpetual; token MTM
+  -$266.63..+$1,897.32 (Sun), -$467.50..+$320.12 (Mon). Capital $500/$1,000/$2,000: $39.45/$76.65/$99.70 (Sun);
+  fee half $90.80, co-located $94.68, both $109.50 (Sun); Monday both $29.28.
+- Report: docs/independent-audit-2026-09-26.md. Answer: arithmetic correct; not a valid simulation of live trading
+  (A1, A8 overstate; A2 understates; A9 overstates); not a business.

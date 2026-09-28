@@ -57,7 +57,7 @@ If the system is profitable, say so plainly. If it is not, say so plainly. Do no
 - **Raw recordings you may use after checking them yourself.** Check continuity, sampling rate, stale feeds and clock offsets, and whether each price is executable or only indicative.
   - The project's recordings in `out/` (`taker_reality_*.jsonl`, `blocks_final.jsonl`).
   - `audit2/recordings/`.
-  - `audit3/recordings/b1` and `b2`: 1-second rows per route with the exchange book, the pool state or (for Solana) Jupiter's aggregate price, plus KuCoin book and trade event logs. The schema is in `audit3/recorder/record.py`.
+  - `audit3/recordings/b1`, `b2` and `b2b` (`b2b` continues `b2` after a recorder restart): 1-second rows per route with the exchange book, the pool state or (for Solana) Jupiter's aggregate price, plus KuCoin book and trade event logs. The schema is in `audit3/recorder/record.py`.
 - **Record at least one fresh window yourself.** It should cover at least 6 daytime hours including 09-12 or 18-21 UTC, so that part of your evidence is untouched by the earlier auditors.
 
 ## Method
