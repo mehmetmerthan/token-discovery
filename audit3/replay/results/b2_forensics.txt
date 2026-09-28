@@ -1,0 +1,76 @@
+AIXBT|triangular|base:uniswap:0x7464850C|AIXBT 12.0 h gap dex     -78 cex     +56 be    58 open 0.04/0.49 longest 13/49 min | AIXBT|two_point|base this-vs-it +0 it-vs-pool -66
+CLANKER|triangular|base:uniswap:0xC1a6FBeD|CLA 12.0 h gap dex     -12 cex     -32 be    58 open 0.13/0.04 longest 35/8 min | mexc this-vs-it +3 it-vs-pool +15; htx this-vs-it +21 it-vs-pool -7; bingx this-vs-it +3 it-vs-pool +14
+COQ|triangular|avalanche:traderjoe:0x41aB86EE| 12.0 h gap dex     -56 cex      +2 be   123 open 0.00/0.07 longest 0/3 min | 
+DEUS|triangular|base:aerodrome:0x3E97c5EC|DEUS 12.0 h gap dex     +13 cex     -26 be   100 open 0.14/0.10 longest 28/14 min | kucoin this-vs-it +0 it-vs-pool +20
+MARSCOIN|two_point|bsc:uniswap:0xEEE6C8b8|MARS 12.0 h gap dex     -12 cex      +2 be    62 open 0.12/0.17 longest 7/8 min | MARSCOIN|two_point|bsc this-vs-it +0 it-vs-pool -7; htx this-vs-it +13 it-vs-pool -26; mexc this-vs-it -4 it-vs-pool -3
+NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC 12.0 h gap dex     +19 cex     -33 be   107 open 0.04/0.02 longest 2/4 min | mexc this-vs-it -7 it-vs-pool +33; gate this-vs-it -25 it-vs-pool +50
+PAAL|triangular|ethereum:uniswap:0x2a6c340b|PA 12.0 h gap dex     -64 cex     -33 be   108 open 0.11/0.06 longest 15/8 min | mexc this-vs-it -18 it-vs-pool +7; gate this-vs-it -38 it-vs-pool +53
+POND|two_point|ethereum:uniswap:0xd18748B9|PON 12.0 h gap dex     -39 cex     -24 be    93 open 0.07/0.11 longest 18/12 min | gate this-vs-it +3 it-vs-pool -17; mexc this-vs-it +16 it-vs-pool -23
+POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-U 12.0 h gap dex     -54 cex      -4 be    35 open 0.01/0.21 longest 2/15 min | 
+WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-U 12.0 h gap dex     -27 cex      +2 be    40 open 0.07/0.04 longest 2/4 min | mexc this-vs-it +0 it-vs-pool -10; gate this-vs-it -7 it-vs-pool -7
+bingx:ACN-USDT:ethereum                        12.0 h gap dex     -94 cex     +70 be    40 open 0.01/0.69 longest 3/111 min | ACN|two_point|ethereum this-vs-it -61 it-vs-pool -13; mexc this-vs-it -37 it-vs-pool -28; gate this-vs-it -102 it-vs-pool +31; htx this-vs-it -32 it-vs-pool -60
+bingx:BASECAT-USDT:base                        12.0 h gap dex     -52 cex    -185 be   493 open 0.00/0.00 longest 0/0 min | 
+bingx:BLUAI-USDT:bsc                           12.0 h gap dex    +160 cex    -205 be    20 open 1.00/0.00 longest 268/0 min | BLUAI|two_point|bsc this-vs-it +163 it-vs-pool +21
+bingx:Q-USDT:bsc                               12.0 h gap dex     -20 cex     -40 be    16 open 0.01/0.02 longest 3/6 min | Q|two_point|bsc this-vs-it -3 it-vs-pool +13; mexc this-vs-it -4 it-vs-pool +14; gate this-vs-it +0 it-vs-pool +11
+bingx:TOWER-USDT:base                          12.0 h gap dex    +555 cex    -638 be    61 open 1.00/0.00 longest 194/0 min | 
+bybit:AGIUSDT:bsc                              12.0 h gap dex     -80 cex     +38 be    77 open 0.00/0.19 longest 0/16 min | gate this-vs-it -40 it-vs-pool -18
+bybit:AVAILUSDT:ethereum                       12.0 h gap dex     -47 cex     +27 be   108 open 0.00/0.18 longest 0/67 min | gate this-vs-it +4 it-vs-pool -49
+bybit:BOBAUSDT:ethereum                        12.0 h gap dex    -810 cex    +834 be   222 open 0.00/1.00 longest 0/268 min | gate this-vs-it +2 it-vs-pool -798; htx this-vs-it +51 it-vs-pool -846; mexc this-vs-it -7 it-vs-pool -792
+gate:APU_USDT:ethereum                         12.0 h gap dex     -61 cex     -35 be   122 open 0.01/0.00 longest 4/0 min | 
+gate:BOBA_USDT:ethereum                        12.0 h gap dex    -817 cex    +847 be   235 open 0.00/1.00 longest 0/268 min | bybit this-vs-it -2 it-vs-pool -791; htx this-vs-it +46 it-vs-pool -847; mexc this-vs-it -7 it-vs-pool -792
+gate:BRISE_USDT:bsc                            12.0 h gap dex     -59 cex     +49 be   162 open 0.00/0.06 longest 0/13 min | kucoin this-vs-it -50 it-vs-pool -2
+gate:FLIP_USDT:ethereum                        12.0 h gap dex     -31 cex     +12 be    94 open 0.17/0.01 longest 56/2 min | 
+gate:GOATED_USDT:bsc                           12.0 h gap dex     -43 cex      +6 be    38 open 0.03/0.23 longest 2/7 min | mexc this-vs-it -6 it-vs-pool -18
+gate:HEART_USDT:ethereum                       12.0 h gap dex    -173 cex    +138 be   418 open 0.00/0.01 longest 0/2 min | 
+gate:HIGH_USDT:ethereum                        12.0 h gap dex     -66 cex      -6 be   189 open 0.00/0.03 longest 0/4 min | kucoin this-vs-it +11 it-vs-pool -46; bingx this-vs-it -34 it-vs-pool +5
+gate:PAAL_USDT:ethereum                        12.0 h gap dex     -17 cex    -129 be   125 open 0.09/0.01 longest 11/2 min | PAAL|triangular|ethereum this-vs-it +38 it-vs-pool -13; mexc this-vs-it +31 it-vs-pool +6
+gate:PEIPEI_USDT:ethereum                      12.0 h gap dex      -6 cex    -130 be   148 open 0.04/0.00 longest 6/0 min | mexc this-vs-it +306 it-vs-pool -208
+gate:R2_USDT:bsc                               12.0 h gap dex    -209 cex    -119 be    57 open 0.02/0.09 longest 4/10 min | 
+gate:RACA_USDT:bsc                             12.0 h gap dex    -146 cex     +20 be    28 open 0.00/0.41 longest 0/30 min | 
+gate:VAI_USDT:ethereum                         12.0 h gap dex     -25 cex     -74 be   217 open 0.12/0.00 longest 51/0 min | kucoin this-vs-it +74 it-vs-pool +5
+gate:XCX_USDT:bsc                              12.0 h gap dex     -55 cex     -21 be   108 open 0.00/0.06 longest 1/19 min | mexc this-vs-it +7 it-vs-pool -18
+htx:acnusdt:ethereum                           12.0 h gap dex     -68 cex     +55 be    45 open 0.23/0.46 longest 88/117 min | ACN|two_point|ethereum this-vs-it -25 it-vs-pool -13; bingx this-vs-it +32 it-vs-pool -82; mexc this-vs-it -4 it-vs-pool -28; gate this-vs-it -69 it-vs-pool +31
+htx:audiousdt:ethereum                         12.0 h gap dex    -168 cex     -44 be   428 open 0.00/0.01 longest 0/3 min | bingx this-vs-it -18 it-vs-pool -46; gate this-vs-it -15 it-vs-pool -51
+htx:boneusdt:ethereum                          12.0 h gap dex    -198 cex    -132 be   293 open 0.01/0.01 longest 0/0 min | mexc this-vs-it +71 it-vs-pool -128
+htx:fttusdt:ethereum                           12.0 h gap dex     +71 cex    -512 be   525 open 0.01/0.00 longest 1/0 min | FTT|triangular|ethereum this-vs-it +341 it-vs-pool -36; mexc this-vs-it +334 it-vs-pool -24; bybit this-vs-it +321 it-vs-pool -7; bingx this-vs-it +344 it-vs-pool -35; gate this-vs-it +343 it-vs-pool -26
+htx:gtaiusdt:bsc                               12.0 h gap dex    -114 cex     +94 be   217 open 0.00/0.03 longest 0/6 min | bingx this-vs-it -67 it-vs-pool -19; mexc this-vs-it -62 it-vs-pool -37
+htx:magicusdt:arbitrum                         12.0 h gap dex    -198 cex     -27 be   100 open 0.00/0.07 longest 0/7 min | bybit this-vs-it -104 it-vs-pool +4; gate this-vs-it -104 it-vs-pool +6; kucoin this-vs-it -102 it-vs-pool +0; okx this-vs-it -107 it-vs-pool +6
+htx:peopleusdt:ethereum                        12.0 h gap dex     -33 cex     -77 be   190 open 0.01/0.00 longest 5/0 min | kucoin this-vs-it +5 it-vs-pool +27; okx this-vs-it -2 it-vs-pool +37; mexc this-vs-it -2 it-vs-pool +34; bybit this-vs-it +3 it-vs-pool +33; gate this-vs-it -2 it-vs-pool +34; bingx this-vs-it -1 it-vs-pool +34
+htx:propyusdt:ethereum                         12.0 h gap dex    -826 cex    -182 be   166 open 0.00/0.06 longest 0/1 min | mexc this-vs-it -224 it-vs-pool -78; gate this-vs-it -221 it-vs-pool -78; kucoin this-vs-it -221 it-vs-pool -76
+htx:xterusdt:bsc                               12.0 h gap dex     +67 cex    -101 be    48 open 0.59/0.00 longest 161/0 min | 
+kucoin:ESE-USDT:bsc                            12.0 h gap dex     -28 cex      +7 be   156 open 0.00/0.00 longest 0/0 min | bybit this-vs-it -3 it-vs-pool -14; gate this-vs-it +0 it-vs-pool -14; mexc this-vs-it -7 it-vs-pool -11; bingx this-vs-it -11 it-vs-pool -2
+kucoin:LINGO-USDT:base                         12.0 h gap dex     +26 cex     -55 be   255 open 0.00/0.00 longest 0/0 min | mexc this-vs-it -42 it-vs-pool +90
+kucoin:RWA-USDT:base                           12.0 h gap dex     -61 cex     -26 be   112 open 0.01/0.05 longest 6/9 min | gate this-vs-it +4 it-vs-pool -30; mexc this-vs-it -23 it-vs-pool -18
+kucoin:VAI-USDT:ethereum                       12.0 h gap dex     -25 cex     -33 be   334 open 0.01/0.01 longest 2/2 min | gate this-vs-it -73 it-vs-pool +23
+kucoin:WILD-USDT:ethereum                      12.0 h gap dex     +24 cex     -53 be   204 open 0.00/0.00 longest 0/0 min | mexc this-vs-it +38 it-vs-pool +1; gate this-vs-it +73 it-vs-pool -21
+mexc:ACNUSDT:ethereum                          12.0 h gap dex     -35 cex     +23 be    34 open 0.02/0.39 longest 5/74 min | ACN|two_point|ethereum this-vs-it -12 it-vs-pool -13; bingx this-vs-it +37 it-vs-pool -82; gate this-vs-it -51 it-vs-pool +31; htx this-vs-it +4 it-vs-pool -60
+mexc:AGRSUSDT:ethereum                         12.0 h gap dex     +90 cex    -121 be   168 open 0.33/0.31 longest 49/80 min | 
+mexc:BGBUSDT:ethereum                          12.0 h gap dex     -15 cex     -10 be    73 open 0.02/0.03 longest 8/7 min | 
+mexc:BIDUSDT:base                              12.0 h gap dex     -66 cex     +53 be   101 open 0.00/0.28 longest 0/71 min | 
+mexc:BOBAUSDT:ethereum                         12.0 h gap dex    -829 cex    +820 be   218 open 0.00/1.00 longest 0/268 min | bybit this-vs-it +7 it-vs-pool -790; gate this-vs-it +7 it-vs-pool -797; htx this-vs-it +56 it-vs-pool -846
+mexc:BTCMTUSDT:bsc                             12.0 h gap dex     -20 cex      -8 be     9 open 0.03/0.21 longest 4/19 min | 
+mexc:ELFUSDT:ethereum                          12.0 h gap dex    +996 cex   -1103 be   142 open 1.00/0.00 longest 268/0 min | okx this-vs-it +665 it-vs-pool +415
+mexc:FETUSDT:ethereum                          12.0 h gap dex     +27 cex     -44 be   136 open 0.01/0.00 longest 1/0 min | okx this-vs-it +7 it-vs-pool +27
+mexc:GROKUSDT:ethereum                         12.0 h gap dex     -76 cex     +26 be    86 open 0.00/0.16 longest 0/24 min | 
+mexc:HELLOUSDT:bsc                             12.0 h gap dex    +138 cex    -143 be   206 open 0.08/0.00 longest 14/0 min | gate this-vs-it +66 it-vs-pool +77
+mexc:INUSDT:bsc                                12.0 h gap dex     -18 cex      -6 be    10 open 0.01/0.11 longest 2/6 min | 
+mexc:KISHUUSDT:ethereum                        12.0 h gap dex    +328 cex    -383 be   173 open 0.68/0.00 longest 232/0 min | 
+mexc:METISUSDT:ethereum                        12.0 h gap dex     -73 cex     +34 be    70 open 0.00/0.17 longest 0/13 min | gate this-vs-it -11 it-vs-pool -40; okx this-vs-it -1 it-vs-pool -52
+mexc:NEXOUSDT:ethereum                         12.0 h gap dex     -22 cex      +6 be    65 open 0.04/0.07 longest 5/6 min | bybit this-vs-it +1 it-vs-pool -17; htx this-vs-it +82 it-vs-pool -79
+mexc:NOCKUSDT:base                             12.0 h gap dex     -50 cex     -46 be    40 open 0.06/0.12 longest 4/9 min | 
+mexc:NPCUSDT:ethereum                          12.0 h gap dex     +22 cex     -44 be    75 open 0.12/0.03 longest 15/7 min | NPC|triangular|ethereum this-vs-it +7 it-vs-pool +26; gate this-vs-it -17 it-vs-pool +50
+mexc:OLASUSDT:ethereum                         12.0 h gap dex     +40 cex    -120 be   114 open 0.18/0.05 longest 13/10 min | 
+mexc:OVPPUSDT:base                             12.0 h gap dex     -80 cex     +46 be    60 open 0.00/0.39 longest 1/11 min | 
+mexc:PAALUSDT:ethereum                         12.0 h gap dex     -37 cex     -55 be    88 open 0.05/0.04 longest 6/2 min | PAAL|triangular|ethereum this-vs-it +18 it-vs-pool -12; gate this-vs-it -30 it-vs-pool +53
+mexc:PEIPEIUSDT:ethereum                       12.0 h gap dex    -223 cex    +198 be   322 open 0.00/0.25 longest 0/38 min | gate this-vs-it -297 it-vs-pool +68
+mexc:QUIDUSDT:base                             12.0 h gap dex    -108 cex     -14 be    13 open 0.00/0.25 longest 1/16 min | 
+mexc:RAILUSDT:ethereum                         12.0 h gap dex    -134 cex     -22 be   122 open 0.04/0.12 longest 6/19 min | 
+mexc:SIRENUSDT:bsc                             12.0 h gap dex    +733 cex    -734 be   137 open 1.00/0.00 longest 268/0 min | 
+mexc:SUEUSDT:bsc                               12.0 h gap dex    -140 cex     -50 be   143 open 0.00/0.07 longest 1/4 min | 
+mexc:TATSUUSDT:ethereum                        12.0 h gap dex    -236 cex    +142 be   384 open 0.10/0.27 longest 50/92 min | 
+mexc:TETUSDT:ethereum                          12.0 h gap dex    -112 cex      -1 be   146 open 0.02/0.02 longest 4/4 min | gate this-vs-it -20 it-vs-pool -9
+mexc:TORNUSDT:ethereum                         12.0 h gap dex    -189 cex     +14 be   154 open 0.00/0.20 longest 0/54 min | htx this-vs-it -465 it-vs-pool +346
+mexc:VISTAUSDT:ethereum                        12.0 h gap dex    +566 cex    -655 be   280 open 1.00/0.00 longest 268/0 min | 
+mexc:WKCUSDT:bsc                               12.0 h gap dex    +227 cex    -312 be    79 open 0.89/0.00 longest 165/0 min | 
+mexc:XCXUSDT:bsc                               12.0 h gap dex     -80 cex     -36 be    92 open 0.00/0.00 longest 1/0 min | gate this-vs-it -7 it-vs-pool -5
+okx:METIS-USDT:ethereum                        12.0 h gap dex     -61 cex     +44 be    79 open 0.00/0.20 longest 0/15 min | mexc this-vs-it +1 it-vs-pool -54; gate this-vs-it -10 it-vs-pool -40

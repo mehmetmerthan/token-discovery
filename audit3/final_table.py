@@ -130,8 +130,11 @@ def main(argv=None):
     ap.add_argument("results", nargs="+")
     ap.add_argument("--turnover", action="store_true")
     ap.add_argument("--hedge", action="store_true")
+    ap.add_argument("--triggered", default=None,
+                    help="analyse_triggered.py summary: the second-day evidence for Solana routes")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
+    trig = json.loads(Path(args.triggered).read_text())["routes"] if args.triggered else {}
     rows, quiet = [], []
     by_route: dict = {}
     for path in args.results:
@@ -189,8 +192,9 @@ def main(argv=None):
         trs = "n/a" if not tr else (f"dep {tr.get('deposit')}, wd {tr.get('withdraw')}" if tr.get("deposit") is not None
                                     else "unknown")
         net = lambda name: usd((c.get(name) or {}).get("net"))  # noqa: E731
+        rid_md = rid.replace("|", "\|")  # a | in a route id would split the Markdown row
         lines.append(
-            f"| {rid} ({r.get('venue')}, {r.get('chain')}) | {utc(r['first'])}-{utc(r['last'])}, {r['hours']:.1f} | "
+            f"| {rid_md} ({r.get('venue')}, {r.get('chain')}) | {utc(r['first'])}-{utc(r['last'])}, {r['hours']:.1f} | "
             f"{r.get('tax_buy', 0):.2%}/{r.get('tax_sell', 0):.2%} {r.get('tax_source', '')} | {trs} | "
             f"{gap_label}; {oth} | {e.get('trades', 0)} / {usd(e.get('decided'))} / {usd(e.get('delivered'))} "
             f"({(e.get('kept') or 0) * 100:.0f}%), {e.get('still_6s', 0):.0%}, {'PASS' if e.get('pass') else 'fail'} | "
@@ -251,6 +255,20 @@ def main(argv=None):
             else:
                 marks.append(f"{s}: not recorded")
         full = all(s in per and per[s][0] for s in stems)
+        # Solana routes were not recorded on the second day: their second-day
+        # evidence is the triggered executable-quote test (audit3/NOTES.md,
+        # 2026-09-27 ~16:45 UTC): executable profit > 0 over >= 10 triggers
+        r0 = per[stems[0]][2] if stems[0] in per else None
+        if trig and r0 is not None and r0.get("chain") == "solana":
+            t = trig.get(rid)
+            if t is None:
+                marks.append("triggered test: no trigger")
+                full = False
+            else:
+                marks.append(f"triggered test: {t['triggers']} triggers, model {usd(t['model_sum'])}, executable "
+                             f"{usd(t['exe_sum'])} (after the swap: {usd(t.get('after_sum'))}), "
+                             f"{t['exe_positive_share']:.0%} positive: {'PASS' if t['passes_rule'] else 'fail'}")
+                full = bool(per[stems[0]][0]) and bool(t["passes_rule"])
         if full:
             passed.append(rid)
         out.append(f"- {rid}: " + " | ".join(marks) + (" => PASS" if full else " => not confirmed"))

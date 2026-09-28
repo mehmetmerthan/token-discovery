@@ -1,0 +1,127 @@
+{
+ "AIXBT|triangular|base:uniswap:0x7464850C|AIXBT-USDT+VIRTUAL-USDT": {
+  "turnover": [
+   "b1 218.7% of $4,048",
+   "b2 1306.7% of $1,621"
+  ],
+  "perps": [
+   "binance",
+   "bybit",
+   "okx",
+   "gate",
+   "bitget",
+   "mexc",
+   "kucoin_futures",
+   "bingx",
+   "hyperliquid"
+  ]
+ },
+ "CARDS|triangular|solana:meteora:JCWhn7o8Lr|CARDS-USDT+SOL-USDT": {
+  "turnover": [
+   "b1 0.5% of $201,267"
+  ],
+  "perps": []
+ },
+ "CARDS|two_point|solana:raydium:HnhpJPJgBG|CARDS-USDT": {
+  "turnover": [
+   "b1 3.9% of $201,267"
+  ],
+  "perps": []
+ },
+ "CLANKER|triangular|base:uniswap:0xC1a6FBeD|CLANKER-USDT+ETH-USDT": {
+  "turnover": [
+   "b1 228.6% of $3,412",
+   "b2 242.8% of $3,205"
+  ],
+  "perps": [
+   "binance",
+   "bybit",
+   "gate",
+   "bitget",
+   "mexc",
+   "kucoin_futures",
+   "bingx"
+  ]
+ },
+ "COQ|triangular|avalanche:traderjoe:0x41aB86EE|COQ-USDT+AVAX-USDT": {
+  "turnover": [
+   "b1 4.8% of $8,447",
+   "b2 7.2% of $12,238"
+  ],
+  "perps": []
+ },
+ "DEUS|triangular|base:aerodrome:0x3E97c5EC|DEUS-USDT+VIRTUAL-USDT": {
+  "turnover": [
+   "b1 55.5% of $4,792",
+   "b2 78.4% of $7,693"
+  ],
+  "perps": []
+ },
+ "bingx:VINE-USDT:solana": {
+  "turnover": [
+   "b1 21.2% of $11,210"
+  ],
+  "perps": []
+ },
+ "bybit:CLOUDUSDT:solana": {
+  "turnover": [
+   "b1 2.5% of $208,938"
+  ],
+  "perps": []
+ },
+ "gate:CLOUD_USDT:solana": {
+  "turnover": [
+   "b1 5.3% of $57,166"
+  ],
+  "perps": []
+ },
+ "gate:XCX_USDT:bsc": {
+  "turnover": [
+   "b1 6.2% of $25,686",
+   "b2 8.7% of $9,661"
+  ],
+  "perps": []
+ },
+ "htx:payaiusdt:solana": {
+  "turnover": [
+   "b1 5.2% of $56,778"
+  ],
+  "perps": []
+ },
+ "kucoin:LINGO-USDT:base": {
+  "turnover": [
+   "b1 4.9% of $6,269",
+   "b2 6.0% of $6,393"
+  ],
+  "perps": []
+ },
+ "mexc:EYEUSDT:solana": {
+  "turnover": [
+   "b1 2.7% of $30,730"
+  ],
+  "perps": [
+   "mexc",
+   "bingx"
+  ]
+ },
+ "mexc:FWOGUSDT:solana": {
+  "turnover": [
+   "b1 4.3% of $38,076"
+  ],
+  "perps": []
+ },
+ "mexc:OLASUSDT:ethereum": {
+  "turnover": [
+   "b1 4.6% of $28,285",
+   "b2 15.6% of $51,275"
+  ],
+  "perps": []
+ },
+ "mexc:TATSUUSDT:ethereum": {
+  "turnover": [
+   "b1 35.9% of $3,511",
+   "b2 6.0% of $10,856"
+  ],
+  "perps": []
+ }
+}
