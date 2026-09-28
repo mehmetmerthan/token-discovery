@@ -69,8 +69,19 @@ def runs(flags, times):
     return best
 
 
-def study(rec: Path, rid: str, spec: dict, by_contract: dict) -> dict:
-    rows = read(rec / "rows" / f"{safe_name(rid)}.jsonl")
+def read_all(recs, rid: str):
+    """Rows of one route from every directory of a (restarted) recording, in time order."""
+    out = []
+    for r in recs:
+        f = r / "rows" / f"{safe_name(rid)}.jsonl"
+        if f.exists():
+            out.extend(read(f))
+    out.sort()
+    return out
+
+
+def study(recs, rid: str, spec: dict, by_contract: dict) -> dict:
+    rows = read_all(recs, rid)
     if len(rows) < 60:
         return {"route": rid, "rows": len(rows)}
     t = [r[0] for r in rows]
@@ -97,7 +108,7 @@ def study(rec: Path, rid: str, spec: dict, by_contract: dict) -> dict:
     for orid in by_contract.get(key, []):
         if orid == rid:
             continue
-        o = read(rec / "rows" / f"{safe_name(orid)}.jsonl")
+        o = read_all(recs, orid)
         if len(o) < 60:
             continue
         ot = [r[0] for r in o]
@@ -131,8 +142,8 @@ def main(argv=None) -> int:
     ap.add_argument("--routes", default=None)
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
-    rec = Path(args.recording)
-    specs = {s["route_id"]: s for s in json.loads((rec / "specs.json").read_text())}
+    recs = [Path(p) for p in args.recording.split(",")]  # several directories: one recording split by a restart
+    specs = {s["route_id"]: s for s in json.loads((recs[0] / "specs.json").read_text())}
     by_contract: dict = {}
     for rid, s in specs.items():
         key = (s["chain"], (s.get("base_address") or "").lower())
@@ -147,7 +158,7 @@ def main(argv=None) -> int:
     for rid in wanted:
         if rid not in specs:
             continue
-        s = study(rec, rid, specs[rid], by_contract)
+        s = study(recs, rid, specs[rid], by_contract)
         out.append(s)
         if "others" not in s:
             print(f"{rid[:50]:50} too few rows")

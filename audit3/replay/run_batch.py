@@ -92,13 +92,30 @@ def tax_for(spec: dict, taxes: dict) -> dict:
 def work(job):
     path, spec, events_path, screen, full = job
     t0 = time.time()
+    # a recording split over several directories (a restart) is one recording:
+    # ``path`` and ``events_path`` may be lists, joined per route in time order
+    paths = path if isinstance(path, list) else [path]
     try:
-        data = R.load(Path(path))
+        data: dict = {}
+        for p in paths:
+            for rid, rows in R.load(Path(p)).items():
+                data.setdefault(rid, []).extend(rows)
+        for rid in data:
+            data[rid].sort(key=lambda row: row.t)
     except Exception as exc:  # noqa: BLE001
-        return {"file": path, "error": repr(exc)[:200]}
+        return {"file": str(path), "error": repr(exc)[:200]}
     events = {}
-    if events_path and Path(events_path).exists():
-        events = R.load_events(Path(events_path))
+    ev_paths = events_path if isinstance(events_path, list) else ([events_path] if events_path else [])
+    for p in ev_paths:
+        if p and Path(p).exists():
+            for sym, (ts, bs, as_) in R.load_events(Path(p)).items():
+                t, b, a = events.setdefault(sym, ([], [], []))
+                t.extend(ts)
+                b.extend(bs)
+                a.extend(as_)
+    for sym, (t, b, a) in list(events.items()):
+        order = sorted(range(len(t)), key=t.__getitem__)
+        events[sym] = ([t[i] for i in order], [b[i] for i in order], [a[i] for i in order])
     out = {}
     for rid, rows in data.items():
         if len(rows) < 60:
@@ -169,13 +186,14 @@ def main(argv=None):
                     help="jupiter_match.py summary: per-mint executable-vs-model excess for Solana pool legs")
     ap.add_argument("--jupiter-size", type=float, default=100.0)
     args = ap.parse_args(argv)
+    recs = [Path(p) for p in args.recording.split(",")]  # several directories: one recording split by a restart
     taxes = load_taxes(args.taxes.split(","))
     jx = {}
     if args.jupiter_excess:
         for v in json.loads(Path(args.jupiter_excess).read_text())["summary"].values():
             if abs(v["usd"] - args.jupiter_size) < 1e-6:
                 jx[v["mint"]] = (v["excess_buy"], v["excess_sell"])
-    rec = Path(args.recording)
+    rec = recs[0]
     specs = {s["route_id"]: s for s in json.loads((rec / "specs.json").read_text())}
     cur = kucoin_fees()
     scan_fee = {}
@@ -194,20 +212,23 @@ def main(argv=None):
     full = GROUPS.get(args.full, args.full.split(","))
     jobs = []
     for rid, spec in specs.items():
-        path = rec / "rows" / f"{safe_name(rid)}.jsonl"
-        if not path.exists():
+        rpaths = [str(r / "rows" / f"{safe_name(rid)}.jsonl") for r in recs
+                  if (r / "rows" / f"{safe_name(rid)}.jsonl").exists()]
+        if not rpaths:
             continue
         spec = dict(spec)
         spec["_fees"] = fee_for(spec, cur)
         spec["_tax"] = tax_for(spec, taxes)
         if spec["chain"] == "solana" and jx:
             spec["_dex_extra"] = jx.get(spec.get("base_address"))
-        ev = rec / "events" / f"{safe_name(spec['symbol'])}.jsonl"
-        jobs.append((str(path), spec, str(ev) if ev.exists() else None, screen, full))
+        evs = [str(r / "events" / f"{safe_name(spec['symbol'])}.jsonl") for r in recs
+               if (r / "events" / f"{safe_name(spec['symbol'])}.jsonl").exists()]
+        jobs.append((rpaths if len(rpaths) > 1 else rpaths[0], spec, evs if len(evs) > 1 else (evs[0] if evs else None),
+                     screen, full))
     if args.limit:
         jobs = jobs[: args.limit]
     t0 = time.time()
-    merged = {"recording": str(rec), "cells": {n: asdict(CELLS[n]) for n in set(screen) | set(full)}, "routes": {}}
+    merged = {"recording": ",".join(str(r) for r in recs), "cells": {n: asdict(CELLS[n]) for n in set(screen) | set(full)}, "routes": {}}
     done = 0
     with mp.Pool(args.workers) as pool:
         for res in pool.imap_unordered(work, jobs, chunksize=1):

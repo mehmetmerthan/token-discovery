@@ -291,3 +291,16 @@ Everything else fails; routes are judged one by one, never pooled.
   websocket, 86 samples, 877 route files; V4 pool vs exchange mid median +31 bps (-55..+826).
 - Launcher audit3/start_batch2.ps1 started (PID 2864): waits to 2026-09-28 09:00 UTC, refuses to start while a recorder,
   engine or scan runs (waits up to 60 min), records 12 h to audit3/recordings/b2 (log b2.log, status b2.start).
+
+## Mon 2026-09-28: batch 2 crash and continuation
+- Batch 2 (audit3/recordings/b2) ran 09:00:11 -> 17:17:20 UTC (8.3 h, 29,413+ samples, 49 GB), then died: every
+  websocket of the recorder closed in the same millisecond, then a traceback whose final (exception) line is missing.
+  The separate triggered Jupiter test kept its connections and ran on (no network outage). Windows System log 35 s
+  earlier: Volsnap 25 (shadow copies deleted, storage could not grow in time) -- disk pressure. 3 row files end in a
+  partial line (all Arbitrum routes, the last written); the loader skips them. Disk 201 GB free. Most likely an
+  unguarded exception in the per-route row loop (a bad input) or a failed write; not proven.
+- Fix (own tool): the per-route row building/writing is guarded (a failure costs that route one sample, logged with
+  its traceback at the 1st/10th/100th/1000th occurrence; the status line counts route errors).
+- Continuation audit3/recordings/b2b started 17:22:44 UTC (PID 13020) to 21:00 UTC, same specs: batch 2 = b2 + b2b
+  (5.4 min gap). run_batch.py and forensics.py accept several directories (comma list) and join each route's rows in
+  time order (tested: 09:00 -> 17:24 on 3 routes).

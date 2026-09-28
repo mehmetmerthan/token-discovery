@@ -611,6 +611,7 @@ async def run(args) -> None:
         gas_at = 0.0
         deadline = time.time() + args.duration
         written = skipped = samples = 0
+        route_errors: dict = {}
         last_log = time.time()
         await asyncio.sleep(3.0)  # let the websocket fill
         if True:
@@ -641,34 +642,44 @@ async def run(args) -> None:
                     pool_states[c], blocks[c] = res
                 samples += 1
                 for s in specs:
-                    c = s["chain"]
-                    if c == "solana":
+                    # one route's bad input (a drained pool, a malformed book level) must cost that
+                    # route one sample, not the recording: batch 2 died on an unguarded exception
+                    # here at 2026-09-28 17:17:20 UTC with its traceback cut off
+                    try:
+                        c = s["chain"]
+                        if c == "solana":
+                            books = latest if s["venue"] == "kucoin" else (
+                                rest[s["venue"]].latest if s["venue"] in rest else {})
+                            px = sol.latest.get(s["base_address"]) if sol else None
+                            book = books.get(s["symbol"])
+                            row = build_solana_row(s, px, book, now) if px and book else None
+                            if row is None:
+                                skipped += 1
+                                continue
+                            handles[s["route_id"]].write(json.dumps(row) + "\n")
+                            written += 1
+                            continue
+                        st = pool_states.get(c, {}).get(s["pool"].lower())
+                        meta = readers[c].meta.get(s["pool"].lower()) if c in readers else None
                         books = latest if s["venue"] == "kucoin" else (
                             rest[s["venue"]].latest if s["venue"] in rest else {})
-                        px = sol.latest.get(s["base_address"]) if sol else None
                         book = books.get(s["symbol"])
-                        row = build_solana_row(s, px, book, now) if px and book else None
+                        bridge = books.get(s["bridge_symbol"]) if s.get("bridge_symbol") else None
+                        if st is None or meta is None or book is None:
+                            skipped += 1
+                            continue
+                        row = build_row(s, meta, st, book, bridge, gas.get(c, 0.0), blocks.get(c), now)
                         if row is None:
                             skipped += 1
                             continue
                         handles[s["route_id"]].write(json.dumps(row) + "\n")
                         written += 1
-                        continue
-                    st = pool_states.get(c, {}).get(s["pool"].lower())
-                    meta = readers[c].meta.get(s["pool"].lower()) if c in readers else None
-                    books = latest if s["venue"] == "kucoin" else (
-                        rest[s["venue"]].latest if s["venue"] in rest else {})
-                    book = books.get(s["symbol"])
-                    bridge = books.get(s["bridge_symbol"]) if s.get("bridge_symbol") else None
-                    if st is None or meta is None or book is None:
+                    except Exception:  # noqa: BLE001
                         skipped += 1
-                        continue
-                    row = build_row(s, meta, st, book, bridge, gas.get(c, 0.0), blocks.get(c), now)
-                    if row is None:
-                        skipped += 1
-                        continue
-                    handles[s["route_id"]].write(json.dumps(row) + "\n")
-                    written += 1
+                        route_errors[s["route_id"]] = route_errors.get(s["route_id"], 0) + 1
+                        if route_errors[s["route_id"]] in (1, 10, 100, 1000):
+                            log.exception("row for %s failed (%d so far); skipped",
+                                          s["route_id"], route_errors[s["route_id"]])
                 for h in handles.values():
                     h.flush()
                 if events is not None:
@@ -677,11 +688,11 @@ async def run(args) -> None:
                 if time.time() - last_log > 300:
                     last_log = time.time()
                     log.info("samples %d, rows %d, skipped %d, ws msgs %s, reconnects %s, seeded %s, "
-                             "rest errors %s, rpc failures %s",
+                             "rest errors %s, rpc failures %s, route errors %d",
                              samples, written, skipped, sum(k.messages for k in kus),
                              sum(k.reconnects for k in kus), sum(k.seeded for k in kus),
                              {v: r.errors for v, r in rest.items()},
-                             {c: ch.failures for c, ch in chains.items()})
+                             {c: ch.failures for c, ch in chains.items()}, sum(route_errors.values()))
         stop.set()
         for task in ws_tasks:
             task.cancel()
