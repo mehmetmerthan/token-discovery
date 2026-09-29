@@ -59,6 +59,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from .evm_trade import EvmTrader, SwapPlan, SwapResult, UnsafePlan
+from . import journal
 from .kucoin_trade import (
     FOUND,
     UNKNOWN,
@@ -364,12 +365,22 @@ class CycleRunner:
             outcome.reason = f"hedge cannot be placed: {problem}"
             return outcome
 
+        journal.event("cycle_begin", direction=direction, cex_symbol=cex_symbol, cex_side=cex_side,
+                      cex_price=cex_price, hedge_limit=limit, hedge_ceiling=ceiling, chain=plan.chain,
+                      dex=plan.dex, kind=plan.kind, token_in=plan.token_in, token_out=plan.token_out,
+                      amount_in_raw=plan.amount_in_raw, quoted_out_raw=plan.quoted_out_raw,
+                      min_out_raw=plan.min_out_raw, deadline=plan.deadline, notional_usd=notional_usd)
         # -- leg one: the swap, which may revert for free -------------------
         try:
             outcome.dex = await self.trader.execute(plan, notional_usd)
         except (UnsafePlan, LimitBreached, TradingHalted) as exc:
             outcome.reason = f"swap refused: {exc}"
+            journal.event("cycle_swap", refused=str(exc))
             return outcome
+        dex = outcome.dex
+        journal.event("cycle_swap", sent=dex.sent, succeeded=dex.succeeded, unknown=dex.unknown,
+                      mined=dex.mined, tx_hash=dex.tx_hash, block=dex.block_number, gas_used=dex.gas_used,
+                      simulated_out_raw=dex.simulated_out_raw, reason=dex.reason)
 
         if outcome.dex.unknown:
             return self._unknown_swap(outcome, plan)
@@ -443,6 +454,9 @@ class CycleRunner:
         await self._measure(plan, outcome.dex)
         delivered_raw = self._delivery(outcome, plan)
         measured = outcome.dex.delivered_out_raw is not None
+        journal.event("swap_delivered", tx_hash=outcome.dex.tx_hash, delivered_out_raw=outcome.dex.delivered_out_raw,
+                      source=outcome.dex.delivery_source, simulated_out_raw=outcome.dex.simulated_out_raw,
+                      quoted_out_raw=plan.quoted_out_raw, min_out_raw=plan.min_out_raw, used_raw=delivered_raw)
         if buys_on_dex:
             if delivered_raw <= 0:
                 # Paid and received nothing measurable. Selling tokens that
@@ -468,9 +482,15 @@ class CycleRunner:
             )
             hedge = ceiling
 
+        journal.event("cycle_hedge", cex_symbol=cex_symbol, side=cex_side, size=hedge, limit=limit,
+                      decided_price=cex_price, base_moved=base_moved, ceiling=ceiling)
         order_id, unknown, placed = await self._place_hedge(
             outcome, cex_symbol, cex_side, hedge, limit
         )
+        journal.event("cycle_hedge_placed", order_id=order_id, unknown=unknown,
+                      status=getattr(placed, "status", None), deal_size=getattr(placed, "deal_size", None),
+                      cancelled_size=getattr(placed, "cancelled_size", None),
+                      client_oid=outcome.cex_client_oid)
 
         fill: Fill | None = None
         if order_id:
@@ -485,9 +505,13 @@ class CycleRunner:
                 )
             except Exception as exc:  # noqa: BLE001 - placed, fill unknown
                 unknown = True
+                journal.event("cycle_fill", order_id=order_id, unknown=True, error=str(exc))
                 outcome.reason = f"hedge {order_id} was placed but its fill is unknown: {exc}"
 
         if fill is not None:
+            journal.event("cycle_fill", order_id=order_id, size=fill.size, funds=fill.funds, fee=fill.fee,
+                          fee_currency=fill.fee_currency, active=fill.active, cancelled=fill.cancelled,
+                          hedge_size=hedge, limit=limit, decided_price=cex_price, raw=fill.raw)
             outcome.fill = fill.raw
             outcome.cex_filled = fill.size > 0
             outcome.residual_base = base_moved - fill.size
@@ -742,10 +766,17 @@ class CycleRunner:
             # open and the bot stops, because the loss limit cannot see what
             # this cycle cost.
             outcome.reason = f"cycle complete but its P&L cannot be booked: {exc}"
+            journal.event("cycle_pnl", booked=False, error=str(exc))
             if self.rails is not None:
                 self.rails.record("unbooked", outcome.as_dict())
                 self.rails.halt(outcome.reason)
             return outcome
+        # the same arithmetic as the booking, so the parts add up to it exactly
+        journal.event("cycle_pnl", booked=True, pnl_usd=outcome.pnl_usd, cex_side=cex_side, cex_base=cex_base,
+                      cex_quote=cex_quote, cex_price=cex_price, prices_usd=prices_usd,
+                      residual_base=outcome.residual_base, **self._pnl_parts(
+                          fill, outcome.residual_base, cex_side, cex_base, cex_quote,
+                          cex_price, dex_quote_usd, gas_usd, prices_usd))
         if self.rails is not None:
             self.rails.note_settled(outcome.pnl_usd)
             self.rails.record("cycle", outcome.as_dict())
@@ -888,6 +919,27 @@ class CycleRunner:
         that cannot be priced raises rather than being booked as free,
         since a loss limit fed a missing cost stops too late.
         """
+        parts = CycleRunner._pnl_parts(
+            fill, residual_base, cex_side, cex_base, cex_quote, cex_price, dex_quote_usd, gas_usd, prices_usd
+        )
+        return (parts["dex_usd"] + parts["cex_usd"] - parts["fee_usd"] - parts["gas_usd"]
+                + parts["residual_usd"])
+
+    @staticmethod
+    def _pnl_parts(
+        fill: Fill,
+        residual_base: Decimal,
+        cex_side: str,
+        cex_base: str,
+        cex_quote: str,
+        cex_price: float,
+        dex_quote_usd: float,
+        gas_usd: float,
+        prices_usd: dict[str, float],
+    ) -> dict[str, float]:
+        """The realised P&L's parts in dollars, signed as money in: the swap's
+        quote flow, the hedge's quote flow, the fee and the gas (both costs,
+        subtracted), and the remainder marked at the decided price."""
         quote_usd = prices_usd[cex_quote]
         funds = float(fill.funds) * quote_usd
         cex_quote_flow = funds if cex_side == "sell" else -funds
@@ -903,4 +955,5 @@ class CycleRunner:
             raise UnsafePlan(f"the exchange charged its fee in {fee_currency}, which has no price")
         residual = float(residual_base) * cex_price * quote_usd
         residual_flow = residual if cex_side == "sell" else -residual
-        return dex_quote_usd + cex_quote_flow - fee_usd - gas_usd + residual_flow
+        return {"dex_usd": dex_quote_usd, "cex_usd": cex_quote_flow, "fee_usd": fee_usd, "gas_usd": gas_usd,
+                "residual_usd": residual_flow}

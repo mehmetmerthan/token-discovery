@@ -26,6 +26,7 @@ and a tenth of a cent of KCS. It does not test a source of profit.
 | `python -m scripts.rehearse_live` | runs `EvmTrader.execute()` against the real pool under state overrides: both directions, V3 and V2, approval then swap | `eth_call` and `eth_estimateGas` only |
 | `python -m scripts.live_once` | runs one full cycle: fresh market, the engine's decision, sizing, preflight, typed confirmation, `CycleRunner`, reconciliation, one log line | nothing (unarmed) |
 | `python -m scripts.live_status` | reads the books, the audit log, both venues' balances, the wallet's nonces and open orders, looks up a hedge whose fate is unknown, then prints an unwind plan. With `--resolve`, first appends one `resolved` record to the local audit log | GETs and reads only |
+| `python -m scripts.live_report` | reads one run's journal and prints its timeline, the P&L split by cause, the latencies, the market after the hedge and the swaps around ours (see "The journal") | nothing: it reads a file |
 
 ## Preconditions, all of them, before any authorised session
 
@@ -191,12 +192,80 @@ full output of each one.
    ```
    python -m scripts.live_status --live-dir runs/live
    ```
+7. **The run's journal**, after every cycle, whatever its result:
+   ```
+   python -m scripts.live_report
+   ```
+   Send back its whole output, and keep the file it names
+   (`runs/live/journal/…_TOKEN.jsonl`): a loss is explained from it.
 
 Without `ARBSIM_EVM_PRIVATE_KEY`, `live_once` builds the swap for the
 public Hardhat account #0 and writes its balances in by state override. The
 log line records this as `"funds": "simulated by state override"`. Without
 KuCoin keys it skips the exchange preflight. It builds the hedge with a
 placeholder key, and that request is never transmitted.
+
+## The journal: every step of a run, and how to explain a loss
+
+Every `live_once` run writes `runs/live/journal/<UTC time>_<TOKEN>.jsonl`.
+The path is printed at the start; `--journal-dir` puts it elsewhere. It is
+one JSON line per event. `t` is the wall clock in UTC seconds; `mono` is
+seconds on a monotonic clock, so latencies between steps are exact. Every
+log message of the live code, down to DEBUG, goes into the same file in
+order. The console shows errors only. The audit log (`audit.jsonl`: intents,
+outcomes, exposures, halts) and the one summary line per run in
+`live_once.jsonl`, which now names its journal, are unchanged.
+
+| event | what it records |
+|---|---|
+| `run_start` | the command's options and the code's commit (`+dirty` if files differ from it) |
+| `route` | chain, DEX, pool, symbol, tokens, the wallet's address, the private send route |
+| `market` (`decision`) | the KuCoin book, 20 levels a side, with its source and age; the pool's price and reserves; the fee class and fee; gas; the native token's price |
+| `decision` | both directions priced (swap quote, hedge walked to its limit, fee, gas, P&L), the decision and its reason, the tokens' decimals |
+| `preflight` | wallet and KuCoin balances, allowance, gas budget, problems found |
+| `confirm_asked`, `confirm_answered` | the phrase, and how long it took to type |
+| `approval` | the approval transaction, when one was needed |
+| `market` (`send`) | the book and the pool again after the confirmation, the fresh quote, the cycle priced again, the hedge's limit |
+| `cycle_begin` | the swap as sent (amount, quote, minimum, deadline); the hedge's decided price and limit |
+| `swap_simulated`, `tx_built`, `relay_send`, `tx_sent`, `tx_outcome` | the simulation before signing; the transaction as signed (nonce, gas, fees, hash); each relay's answer and time; the receipt (block, position in the block, gas used, price paid) |
+| `swap_delivered` | what reached the wallet, against the quote and the simulation |
+| `cycle_hedge`, `kucoin_call`, `cycle_hedge_placed`, `cycle_fill` | the hedge as decided; every KuCoin request (body, status, answer, time; headers are never written); the placement's answer; the fill's size, funds and fee |
+| `cycle_pnl` | the booked P&L in its parts: the swap's flow, the hedge's flow, fee, gas, remainder |
+| `cycle_outcome`, `reconcile` | the outcome as booked; both venues' balances before and after, and any difference |
+| `tape_book`, `tape_pool` | the KuCoin book (10 levels) on every change and the pool twice a second, from the swap until 60 s after the cycle (`--observe-seconds`) |
+| `pool_logs` | every swap on the pool from two blocks before ours to two after: position in the block, amounts, sender, gas price |
+| `run_end` | the exit status and why the run stopped |
+
+Nothing secret is written. A field named like a key, secret, passphrase,
+signature or private key is replaced by `[redacted]` at any depth, and the
+signed request headers are never passed in (`tests/test_live_journal.py`).
+A failure to write never reaches the cycle: the journal cannot stop a hedge.
+
+`python -m scripts.live_report` reads the latest journal (or the file
+named). Under WHERE THE MONEY WENT it prints the P&L as decided, as priced
+again at send time, and as realised. It then splits realised minus send-time
+into parts that add up exactly; the `unexplained` line should read $0.0000.
+
+| part | a loss here means |
+|---|---|
+| decided → send (above the split) | the market moved while the phrase was typed |
+| swap | a sale on chain returned less than its quote: the pool moved before the swap landed |
+| hedge size | a buy on chain delivered fewer tokens than priced, or the hedge filled only in part |
+| hedge price | the hedge filled below (a sale) or above (a buy) the book at send time: the book moved before the order reached it |
+| fee | the account paid more than the fee priced: compare `kucoin_preflight`'s fee column |
+| gas | the transaction paid more gas than priced |
+| residual | base left over after the hedge, valued at the decided price |
+
+Two sections help find the cause.
+
+- **WHO ELSE TRADED THE POOL AROUND OUR SWAP** lists every swap in our block
+  and the two either side. A swap in our direction at a lower index in our
+  block means someone else took the gap first. The speed study found this
+  at index 1 of the first block on AKE, MUBARAK, UB and HANA.
+- **THE MARKET AFTER THE HEDGE** shows the KuCoin mid and the pool 5, 30 and
+  60 s after the hedge answered. If they keep moving against the trade,
+  the gap was the start of a move, not a mispricing. The replays called this
+  reversal.
 
 ## Caps
 
@@ -467,8 +536,17 @@ Before a first armed run, these items are still open:
 
 ## Changes of 2026-09-29
 
-Two sets of changes, both unarmed; `tests/test_live_scripts.py` passes
+Three sets of changes, all unarmed; `tests/test_live_scripts.py` passes
 unchanged.
+
+**The journal** (the section "The journal" above): `arbsim/live/journal.py`
+writes one JSON line per step, as described there. The swap, the relays,
+the receipts, every KuCoin request, the cycle's legs and its booked P&L's
+parts each write events. `live_once` records the market at the decision
+and at send time, the book and the pool from the swap until 60 s after,
+and the pool's swaps around ours. `scripts/live_report.py` explains a run
+from its file. The reading side gained `logs()` and `transaction()` on the
+RPC client (`eth_getLogs`, `eth_getTransactionByHash`).
 
 **Committed as `579afd0`** (the live path's speed and privacy):
 

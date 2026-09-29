@@ -56,9 +56,21 @@ from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 
 from .credentials import KuCoinCredentials
 from .safety import HEDGE, LimitBreached, TradingHalted
+from . import journal
 from .secret import Secret
 
 logger = logging.getLogger(__name__)
+
+
+def _body_fields(body: str | None) -> object:
+    """A request body as the journal keeps it: the parsed JSON (an order's
+    fields; KuCoin bodies carry no credential), or nothing."""
+    if not body:
+        return None
+    try:
+        return json.loads(body)
+    except ValueError:
+        return str(body)[:500]
 
 BASE_URL = "https://api.kucoin.com"
 """KuCoin's global site.  KuCoin Turkiye is a separate site with its own
@@ -818,10 +830,13 @@ class KuCoinTrader:
             logger.info(
                 "DRY %s %s body=%s", request.method, request.endpoint, request.body
             )
+            journal.event("kucoin_call", method=request.method, endpoint=request.endpoint,
+                          body=_body_fields(request.body), dry=True)
             return {"dry": True, "request": request, **dry_result}
 
         self.requests_sent += 1
         where = f"{request.method} {request.endpoint}"
+        started = time.time()
         try:
             async with self.session.request(
                 request.method,
@@ -837,7 +852,14 @@ class KuCoinTrader:
         except Exception as exc:  # noqa: BLE001 - every transport failure is the same state
             # The request may have reached the exchange: a timeout on the
             # read says nothing about whether the order was created.
+            journal.event("kucoin_call", method=request.method, endpoint=request.endpoint,
+                          body=_body_fields(request.body), seconds=round(time.time() - started, 4),
+                          error=f"{type(exc).__name__}: {exc}")
             raise OrderUncertain(f"{where}: no answer ({type(exc).__name__}: {exc})") from exc
+        # the request's headers carry the key and the signature: never journalled
+        journal.event("kucoin_call", method=request.method, endpoint=request.endpoint,
+                      body=_body_fields(request.body), status=status, seconds=round(time.time() - started, 4),
+                      answer=payload)
         return read_answer(request.method, where, status, payload)
 
     async def _get_public(self, endpoint: str) -> dict:

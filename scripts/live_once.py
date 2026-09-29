@@ -105,6 +105,8 @@ from arbsim.live.once import (
     taker_condition,
     units_from_raw,
 )
+from arbsim.live import journal
+from arbsim.live.journal import Tape, book_fields
 from arbsim.live.ws_book import KuCoinBookStream
 from arbsim.live.override import (
     OverrideRpc,
@@ -208,8 +210,15 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
                         help="send this chain's transactions to URL (a private relay, or 'public'); repeatable")
     parser.add_argument("--rehearse-direction", choices=(Direction.BUY_DEX_SELL_CEX, Direction.BUY_CEX_SELL_DEX),
                         default="", help="dry run only: carry a refused cycle through in this direction")
+    parser.add_argument("--observe-seconds", type=float, default=60.0,
+                        help="keep recording the book and the pool this long after a sent cycle (the journal)")
+    parser.add_argument("--journal-dir", type=str, default="",
+                        help="where the run's journal goes (default <live-dir>/journal)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.ERROR, format="%(asctime)s %(message)s")
+    # The journal takes every message down to DEBUG; the console shows errors only.
+    for handler in logging.getLogger().handlers:
+        handler.setLevel(logging.ERROR)
     ask = ask or ask_at_terminal
 
     live_dir = Path(args.live_dir)
@@ -222,23 +231,34 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     except LiveDirectoryBusy as exc:
         print(f"  refused: {exc}")
         return 1
+    journal_path = journal.open_journal(Path(args.journal_dir) if args.journal_dir else live_dir / "journal",
+                                        args.token.upper())
+    print(f"  journal   {journal_path}")
     try:
-        return await _one_cycle(args, ask, live_dir)
+        return await _one_cycle(args, ask, live_dir, journal_path)
     finally:
+        journal.close_journal()
         lock.release()
 
 
-async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None], live_dir: Path) -> int:
+async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None], live_dir: Path,
+                     journal_path: Path | None = None) -> int:
     """Everything after the lock: the whole cycle described at the top."""
     rails = SafetyRails(live_dir, armed=False)
     record: dict = {"t": round(time.time(), 3), "token": args.token.upper(), "notional_usd": args.notional,
-                    "armed": False}
+                    "armed": False, "journal": str(journal_path) if journal_path else None}
     log_path = live_dir / LOG_NAME
+    journal.event("run_start", token=args.token.upper(), pool=args.pool, notional_usd=args.notional,
+                  slippage_bps=args.slippage_bps, margin_bps=args.margin_bps, live_dir=str(live_dir),
+                  rehearse_direction=args.rehearse_direction, send_rpc=args.send_rpc,
+                  kcs_discount=args.kcs_discount, observe_seconds=args.observe_seconds,
+                  rails_armed=rails.armed, code=journal.code_version())
 
     def finish(status: int, **fields) -> int:
         record.update(fields)
         record["status"] = status
         append_record(log_path, record)
+        journal.event("run_end", status=status, **fields)
         print(f"\n  one line appended to {log_path}")
         return status
 
@@ -334,6 +354,9 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
             print(f"  {exc}")
             return finish(1, stopped="no send route", problem=str(exc))
         record["send_route"] = list(send_route)
+        journal.event("route", route_id=route.route_id, chain=chain, dex=dex, pool=pool.pair_address,
+                      symbol=symbol, base=base, quote=quote, wallet=wallet.address, funds=record["funds"],
+                      kucoin_key=credentials is not None, send_route=list(send_route))
         print(f"  send      {'public, as the chain has no public mempool' if send_route == (PrivateSendRpc.PUBLIC_SEND,) else 'privately via ' + ', '.join(send_route)}")
         print("  armed     NO -- every trader is built unarmed; nothing below can be sent\n")
 
@@ -373,6 +396,12 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         print(f"  fee       taker {condition.taker_fee * 1e4:.1f} bps (class coefficient {coefficient}, KCS "
               f"discount {'on' if config.fees.holds_kcs else 'off'})")
         print(f"  gas       ${route.gas_usd:.4f} a swap (the simulator's table); {native} ${native_usd:,.2f}")
+        journal.event("market", phase="decision", book_source=book_source, book_age_s=round(book_age, 3),
+                      **book_fields(book), pool_price_native=reading.price_native,
+                      pool_reserve_base=reading.reserve_base, pool_reserve_quote=reading.reserve_quote,
+                      pool_observed_at=reading.observed_at, pool_kind=identity.kind, pool_fee_bps=identity.fee_bps,
+                      taker_coefficient=coefficient, taker_fee=condition.taker_fee, native_usd=native_usd,
+                      gas_usd=route.gas_usd, condition=asdict(condition))
 
         cex = KuCoinTrader(session, credentials or PLACEHOLDER_CREDENTIALS, armed=False, rails=rails)
         try:
@@ -419,6 +448,13 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
             )
         decision = decide(condition, executables, config.capital.min_profit_usd)
         decided_at = time.time()
+        journal.event("decision", trade=decision.trade, direction=decision.direction, reason=decision.reason,
+                      quotes={d: (None if q is None else {"amount_out_raw": q.amount_out_raw}) for d, q in quotes.items()},
+                      amounts_in={Direction.BUY_DEX_SELL_CEX: buy_in_raw, Direction.BUY_CEX_SELL_DEX: sell_in_raw},
+                      executables={d: e.as_dict() for d, e in executables.items()},
+                      sell_limit=sell_limit, buy_limit=buy_limit, tokens={
+                          base.lower(): {"symbol": base_symbol, "decimals": base_decimals},
+                          quote.lower(): {"symbol": quote_symbol, "decimals": quote_decimals}})
         print("\n  both directions at the pool's quote and the book inside the hedge limit:")
         for direction, priced_leg in executables.items():
             print(f"    {direction:<17} swap {_units(priced_leg.dex_quote)} {quote_symbol} <-> "
@@ -530,6 +566,9 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         record["preflight"] = {"problems": problems, "needs": {c: str(v) for c, v in needs.items()},
                                "allowance_raw": str(allowance), "held_in_raw": str(held_in),
                                "held_native_wei": str(held_native)}
+        journal.event("preflight", problems=problems, allowance_raw=allowance, held_in_raw=held_in,
+                      held_native_wei=held_native, needed_native_wei=needed_native, needs=needs,
+                      kucoin_before=kucoin_before, simulated=simulated)
         if problems:
             print("  PREFLIGHT FAILED:")
             for problem in problems:
@@ -552,7 +591,11 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
               f"{rails.max_open_positions} open, ${rails.max_daily_loss_usd:,.2f} daily loss")
         print(f"    decided P&L {_dollars(priced_leg.pnl_usd)}")
         phrase = confirmation_phrase(route.token_symbol, args.notional)
-        if not confirmed(phrase, ask(phrase)):
+        asked_at = time.time()
+        journal.event("confirm_asked", phrase=phrase, seconds_after_decision=round(asked_at - decided_at, 3))
+        confirmed_now = confirmed(phrase, ask(phrase))
+        journal.event("confirm_answered", confirmed=confirmed_now, seconds=round(time.time() - asked_at, 3))
+        if not confirmed_now:
             print("  not confirmed; nothing was run")
             return finish(1, stopped="not confirmed")
         record["confirmed"] = True
@@ -567,6 +610,9 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         # inside the cycle below and shown, as before.
         if trader.armed and allowance < amount_in_raw:
             approval = await trader.ensure_approval(plan, router)
+            journal.event("approval", sent=getattr(approval, "sent", None),
+                          succeeded=getattr(approval, "succeeded", None),
+                          tx_hash=getattr(approval, "tx_hash", None), reason=getattr(approval, "reason", None))
             if approval is not None and not approval.succeeded:
                 print(f"  the approval did not succeed: {approval.reason}; nothing else was run")
                 return finish(1, stopped="approval failed", problem=approval.reason)
@@ -622,6 +668,12 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
             "quoted_out_raw": str(swap_quote_now.amount_out_raw), "executable": priced_now.as_dict(),
             "decision": asdict(decision_now), "seconds_after_decision": round(time.time() - decided_at, 3),
         }
+        journal.event("market", phase="send", book_source=source_now, book_age_s=round(age_now, 3),
+                      **book_fields(book_now), pool_price_native=reading_now.price_native,
+                      pool_reserve_base=reading_now.reserve_base, pool_reserve_quote=reading_now.reserve_quote,
+                      pool_observed_at=reading_now.observed_at, quoted_out_raw=swap_quote_now.amount_out_raw,
+                      amount_in_raw=amount_in_raw, executable=priced_now.as_dict(), decision=asdict(decision_now),
+                      hedge_limit=limit_now, seconds_after_decision=round(time.time() - decided_at, 3))
         refusal = repriced_problem(direction, decision_now, forced)
         if refusal:
             print(f"  {refusal}; nothing was run")
@@ -656,10 +708,28 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
             print("  the audit log could not record the cycle's start; nothing was run")
             return finish(1, stopped="audit log unwritable")
         runner = CycleRunner(trader=trader, cex=cex, rails=rails, cex_margin_bps=args.margin_bps)
-        outcome = await runner.run(
-            plan, symbol, direction, cex_price=cex_price,
-            prices_usd=prices, notional_usd=args.notional,
-        )
+        # the book on every change and the pool twice a second, from now until
+        # --observe-seconds after the cycle: what the market did around each step
+        tape = Tape(stream, symbol, rpc, chain, pool.pair_address, base, quote)
+        tape.start()
+        try:
+            outcome = await runner.run(
+                plan, symbol, direction, cex_price=cex_price,
+                prices_usd=prices, notional_usd=args.notional,
+            )
+            journal.event("cycle_outcome", **outcome.as_dict())
+            observe = args.observe_seconds if (outcome.dex is not None and outcome.dex.sent) else min(
+                5.0, args.observe_seconds)
+            if observe > 0:
+                print(f"\n  recording the market for {observe:.0f} s after the cycle (the journal)")
+                await asyncio.sleep(observe)
+            if outcome.dex is not None and outcome.dex.mined and outcome.dex.block_number:
+                # who else traded the pool in the swap's block and the two either side, in order
+                await journal.record_neighbours(rpc, chain, pool.pair_address, outcome.dex.block_number,
+                                                outcome.dex.tx_hash)
+        finally:
+            await tape.stop()
+            journal.event("tape_done", books=tape.books, pools=tape.pools)
         rehearsed = list(outcome.dex.rehearsed) if outcome.dex is not None else []
         if not trader.armed and rehearsed and rehearsed[-1]["label"] == "approve":
             # The swap waits behind an approval that was not sent. Build it
@@ -737,6 +807,9 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         differences, matched = ([unknown], "") if unknown else reconcile_cycle(
             expected, after, tolerances, alternatives
         )
+        journal.event("reconcile", before=before, after=after, expected=expected, differences=differences,
+                      matched=matched, pnl_usd=outcome.pnl_usd, complete=outcome.complete,
+                      exposed=outcome.exposed, exposure_note=outcome.exposure_note)
         sent = bool(outcome.dex and outcome.dex.sent)
         if differences and sent:
             rails.halt("reconciliation after the cycle: " + "; ".join(differences))

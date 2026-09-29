@@ -65,6 +65,7 @@ from ..exchanges.evm_rpc import (
     decode_address,
     decode_uint,
 )
+from . import journal
 from .dex_quote import ROUTERS, SOLIDLY_ROUTERS, decode_amounts_out
 from .safety import APPROVAL, CANCEL, SWAP, LimitBreached, TradingHalted
 from .wallet import Wallet
@@ -242,11 +243,16 @@ class PrivateSendRpc(LiveRpc):
         payload = {"jsonrpc": "2.0", "id": 1, "method": "eth_sendRawTransaction", "params": [raw_hex]}
         refusals: list[str] = []
         for url in urls:
+            started = time.time()
             try:
                 body = await self._post_to(url, payload)
             except Exception as exc:  # noqa: BLE001 - try the next private endpoint
                 refusals.append(f"{url}: {type(exc).__name__}: {exc}")
+                journal.event("relay_send", chain=chain, url=url, ok=False, seconds=round(time.time() - started, 4),
+                              error=f"{type(exc).__name__}: {exc}")
                 continue
+            journal.event("relay_send", chain=chain, url=url, ok=isinstance(body, dict) and "result" in body,
+                          seconds=round(time.time() - started, 4), answer=body)
             if isinstance(body, dict) and "result" in body:
                 self.sent_via.append((chain, url))
                 return str(body["result"])
@@ -1321,6 +1327,10 @@ class EvmTrader:
                 reason=f"swap could not be simulated: {exc}",
                 extra_gas_wei=approval_gas,
             )
+        journal.event("swap_simulated", chain=plan.chain, token_in=plan.token_in, token_out=plan.token_out,
+                      amount_in_raw=plan.amount_in_raw, quoted_out_raw=plan.quoted_out_raw,
+                      simulated_out_raw=simulated, min_out_raw=plan.min_out_raw, deadline=plan.deadline,
+                      below_minimum=simulated < plan.min_out_raw)
         if simulated < plan.min_out_raw:
             return SwapResult(
                 reason=(
@@ -1415,6 +1425,10 @@ class EvmTrader:
         await self._price_gas(chain, transaction)
 
         raw = self.wallet.sign_transaction(transaction)
+        journal.event("tx_built", label=label, chain=chain, to=to, nonce=nonce, gas=transaction.get("gas"),
+                      gas_estimate=gas, fees={k: transaction[k] for k in FEE_FIELDS if k in transaction},
+                      tx_hash=transaction_hash(raw), notional_usd=round(notional_usd, 6), armed=armed,
+                      data_bytes=max(0, len(str(data)) // 2 - 1))
 
         if not armed:
             logger.warning(
@@ -1544,6 +1558,7 @@ class EvmTrader:
         all the same, and only its absence leaves the outcome unknown.
         """
         doubt = ""
+        sent_at = time.time()
         try:
             answered = await self.rpc.send_raw(chain, raw)
         except Exception as exc:  # noqa: BLE001 - the chain, not the send, decides
@@ -1558,9 +1573,20 @@ class EvmTrader:
         interval = self.receipt_interval
         if interval is None:
             interval = receipt_interval_for(chain)
+        journal.event("tx_sent", label=label, chain=chain, tx_hash=tx_hash, doubt=doubt,
+                      seconds=round(time.time() - sent_at, 4))
         result = await self.wait_for(chain, tx_hash, timeout=timeout, interval=interval)
         if result.unknown and doubt:
             result.reason = f"{doubt}; {result.reason}"
+        receipt = result.receipt if isinstance(result.receipt, dict) else {}
+        try:
+            tx_index = int(str(receipt.get("transactionIndex")), 16) if receipt.get("transactionIndex") else None
+        except ValueError:
+            tx_index = None
+        journal.event("tx_outcome", label=label, chain=chain, tx_hash=tx_hash, mined=result.mined,
+                      succeeded=result.succeeded, unknown=result.unknown, block=result.block_number,
+                      tx_index=tx_index, gas_used=result.gas_used, effective_gas_price=result.effective_gas_price,
+                      seconds_since_send=round(time.time() - sent_at, 4), reason=result.reason)
         return result
 
     def _unknown(self, chain: str, label: str, tx_hash: str, nonce: int, detail: str) -> None:
