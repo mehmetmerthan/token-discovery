@@ -22,7 +22,7 @@ and a tenth of a cent of KCS. It does not test a source of profit.
 
 | command | what it does | sends |
 |---|---|---|
-| `python -m scripts.kucoin_preflight` | reads the key's permissions, the account type, balances, symbol rules and the clock | GETs only |
+| `python -m scripts.kucoin_preflight` | reads the key's record (permissions, version, site, region), the account's mode (Classic or Unified) and type, the balances, each symbol's rules, the account's own taker fee beside the one `live_once` decides with, and the clock | GETs only |
 | `python -m scripts.rehearse_live` | runs `EvmTrader.execute()` against the real pool under state overrides: both directions, V3 and V2, approval then swap | `eth_call` and `eth_estimateGas` only |
 | `python -m scripts.live_once` | runs one full cycle: fresh market, the engine's decision, sizing, preflight, typed confirmation, `CycleRunner`, reconciliation, one log line | nothing (unarmed) |
 | `python -m scripts.live_status` | reads the books, the audit log, both venues' balances, the wallet's nonces and open orders, looks up a hedge whose fate is unknown, then prints an unwind plan. With `--resolve`, first appends one `resolved` record to the local audit log | GETs and reads only |
@@ -31,18 +31,49 @@ and a tenth of a cent of KCS. It does not test a source of profit.
 
 1. **The operator's own keys, in the environment, and nowhere else.**
    `ARBSIM_EVM_PRIVATE_KEY`, `KUCOIN_API_KEY`, `KUCOIN_API_SECRET`,
-   `KUCOIN_API_PASSPHRASE` and, if the key is not version 2,
-   `KUCOIN_API_KEY_VERSION`. Keys are never read from `config.yaml`, never
-   passed as arguments, never pasted into a chat and never written to a file
-   in the repository. Set them in the shell that runs the command, and close
-   that shell afterwards.
-2. **The KuCoin key has spot trading and nothing else.**
-   - No withdrawal permission. `kucoin_preflight` refuses a key that can
-     withdraw.
+   `KUCOIN_API_PASSPHRASE` and `KUCOIN_API_KEY_VERSION`. Keys are never read
+   from `config.yaml`, never passed as arguments, never pasted into a chat
+   and never written to a file in the repository. Set them in the shell that
+   runs the command, and close that shell afterwards.
+   - **The key version.** Set `KUCOIN_API_KEY_VERSION` to the version KuCoin's
+     API Management page shows for the key. Keys created now are version 3;
+     unset, requests declare version 2, and KuCoin refuses a request that
+     declares the wrong version, so the very first read can fail before
+     anything else is checked (the preflight's refusal then says to set 3).
+     When the key's record can be read, the preflight prints its own version
+     (`apiVersion`) and refuses a mismatch with the exact value to set.
+2. **The KuCoin key has the General and Spot permissions and nothing else.**
+   - KuCoin's API names the withdrawal permission `Transfer` ("Transfer
+     (Withdrawal)" in its change log); `InnerTransfer`, `Margin`, `Futures`,
+     `Unified` and `Earn` are the others. `kucoin_preflight` accepts only
+     `General` and `Spot` and refuses a key with any other permission,
+     including one KuCoin adds later. (Until 2026-09-29 it looked for the
+     word "withdraw" and would have passed a key with `Transfer`.)
    - An IP whitelist containing only this machine's address. The preflight
-     prints `IP restricted yes`.
-   - A classic trading account. A high-frequency account is refused, because
-     the trader speaks only `/api/v1/orders`.
+     prints `IP restricted yes`. KuCoin requires one for a key with
+     `Transfer`; a General and Spot key should still have it.
+   - **A Classic account on KuCoin's global site.** The trader places and
+     reads orders through KuCoin's current spot order API,
+     `/api/v1/hf/orders*` (ported on 2026-09-29; the `/api/v1/orders` family
+     it used before is listed by KuCoin as abandoned). The preflight refuses:
+     - an account in the **Unified Trading Account** mode
+       (`GET /api/ua/v2/account/mode` answers `UNIFIED`): it trades through
+       a different API (`/api/ua/v2/...`) that this trader does not speak.
+       KuCoin 5.0 makes Unified the default "from October 2026", with a
+       guided migration for existing accounts, so this can change between
+       one day and the next;
+     - a key of any **site** but the global one (`siteType` in the key's
+       record must be `global`). KuCoin Türkiye is a separate site whose API
+       is `https://api.kucoin.tr`; this trader sends everything to
+       `https://api.kucoin.com` and does not support it. The preflight prints
+       the site and the KYC region.
+   - The account **type** is no longer a reason to refuse. KuCoin merged its
+     classic and high-frequency spot systems in 2024; every classic account
+     orders through `/api/v1/hf/orders`, and `GET /api/v1/hf/accounts/opened`
+     only says where the spot balances are kept: `true` under `trade_hf`
+     (accounts that opened high-frequency trading before 2024), `false` under
+     `trade`. The preflight, `live_once`'s reconciliation and `live_status`
+     all read the balances from the account type it names.
 3. **A fresh wallet funded with the test amount only.** Create a new address
    for this and never reuse it. Every bug is bounded by what the address
    holds, so keep that small:
@@ -57,16 +88,30 @@ and a tenth of a cent of KCS. It does not test a source of profit.
      price.
    - Nothing else. No NFTs, no LP positions, no approvals the operator did
      not make through this tool.
-4. **The fee assumption matches the account.** The decision applies the
-   KCS discount (`config.fees.holds_kcs`). If the account holds no KCS,
-   POP's class-3 fee is 30 bps, not 24. Set `holds_kcs: false`, or the
-   decision is 6 bps optimistic. KuCoin's help page says a KCS-paid fee is
-   recorded as the original fee in USDT, a KCS deduction of 80% of it, and
-   a USDT rebate of the original. The reconciliation accepts either that
-   reading or the fill's fee taken as reported, and prints which one
-   matched. The P&L books the fee the fill reports. If that is the
-   undiscounted USDT fee, the books overstate the cost by 20% of the fee,
-   about $0.02 on a $50 cycle. None of this has been seen on a real fill.
+4. **The fee: turn "Pay Fees with KCS" off for the $10–50 test, and set
+   `holds_kcs: false`.**
+   - With KCS pay off, the fill's own fee in USDT is the whole cost of the
+     hedge and no KCS balance moves, so the P&L and the reconciliation read
+     one figure. With it on, KuCoin's help page says a fee is recorded as the
+     original fee in USDT, a KCS deduction of 80% of it, and a USDT rebate of
+     the original; it also says the KCS may be taken from the Funding
+     account, which the reconciliation does not read. The reconciliation
+     accepts either reading of the fill and prints which one matched, but
+     none of this has been seen on a real fill, so the test should not
+     depend on it.
+   - `holds_kcs: false` makes the decision price POP's class-3 fee at 30
+     bps instead of 24. **It does not reach `live_once` today**: `live_once`
+     builds its configuration from the code's defaults (`Config()`), not
+     from `config.yaml`, and the default applies the discount. Until that is
+     changed (one line in `live_once`, left to the lead engineer), the
+     decision is 6 bps optimistic with KCS pay off, about 3 cents on $50.
+     For a plumbing test that is acceptable; write it down.
+   - The preflight reads the account's actual taker fee on the symbol
+     (`GET /api/v1/trade-fees`) and prints it beside the class fee the
+     engine reads from the ticker and the fee `live_once` decides with,
+     with a WARNING where they differ. A difference between the first two
+     means the VIP level or the market's class is not what the engine
+     assumes: find out why before any test.
 5. **Clean books.** `python -m scripts.live_status --live-dir runs/live`
    exits 0: not halted, no open position, no unresolved transaction, no
    settled swap without a cycle record, no pending nonce, no open KuCoin
@@ -95,7 +140,14 @@ full output of each one.
    ```
    python -m scripts.kucoin_preflight --symbols POP-USDT --need USDT=55 --need POP=27000
    ```
-   It must end `RESULT: PASS`.
+   It must end `RESULT: PASS`. Send back the whole output; the lines that
+   matter are `site` (must be `global`), `account mode` (must be
+   `CLASSIC`), `account type` (the `hf/accounts/opened` flag and where the
+   balances are), `permissions` (General and Spot only), `key version`, and
+   the `taker fee` line with any WARNING under it. **Run it again on the day
+   of the test, immediately before step 5**: KuCoin moves accounts to the
+   Unified mode from October 2026, and a migrated account is refused (the
+   trader would need a port to the UTA API first).
 4. **Status before the cycle**, a few seconds:
    ```
    python -m scripts.live_status --live-dir runs/live --token POP=0xa3cfb853339b77f385b994799b015cb04b208fe6 --token USDT=0x55d398326f99059fF775485246999027B3197955
@@ -113,8 +165,13 @@ full output of each one.
      at the terminal. Piped input is refused. The phrase must be typed
      within 30 s of the decision. After that the book it was priced on is
      stale, the cycle is refused, and the command has to be run again.
+   - After the confirmation it prices the cycle again, on the websocket
+     book and a fresh quote from the pool, and goes on only if the same
+     decision still trades in the same direction; the swap's minimum, its
+     deadline and the hedge's limit are then set from those prices.
    - Unarmed, it builds, estimates and signs the approval and the swap, and
-     builds the hedge order. It prints all three and sends none of them.
+     builds the hedge order (`POST /api/v1/hf/orders/sync`, an
+     immediate-or-cancel limit). It prints all three and sends none of them.
    - Before the cycle runs it writes a `cycle_start` record to the audit log
      with both venues' balances, the market and the swap's deadline.
      `live_status` prints them, so they are on disk even if the process
@@ -157,7 +214,7 @@ changing one means editing the code.
 | gas price ceiling | 5 gwei on BSC (1 on Base, Arbitrum and Optimism, 20 on Ethereum); cannot be switched off |
 | swap slippage | 50 bps in `live_once`; the trader refuses more than 100 |
 | hedge price margin | 25 bps past the decided price; at most 100 |
-| swap deadline | 120 s, carried in the calldata (`multicall(deadline, [swap])` on the SmartRouter) |
+| swap deadline | 20 s on BSC (30 s on the L2s and Avalanche, 120 s on Ethereum), carried in the calldata (`multicall(deadline, [swap])` on the SmartRouter) |
 | approval | exactly the trade's amount, never unlimited |
 | dust | an unhedged remainder under $0.50 is inventory, not a position |
 
@@ -187,8 +244,8 @@ as unresolved, together with its nonce state.
      `live_status` (no `--token` and no cycle record), it prints only the
      receipt step. Take the amount from the receipt on BscScan.
    - **Mined and reverted**: only gas was spent. Nothing needs flattening.
-   - **Not mined, nonce held in the mempool**: the swap carries a 120 s
-     deadline. Mined after that, it reverts and costs only gas. To free the
+   - **Not mined, nonce held in the mempool**: the swap carries a deadline
+     (20 s on BSC). Mined after that, it reverts and costs only gas. To free the
      nonce sooner, send the cancel that `live_status` prints (step 2 of its
      plan): a zero-value transfer to the wallet itself at the same nonce,
      with both prices raised 12.5% (`EvmTrader.cancel`). There is no CLI for
@@ -206,28 +263,44 @@ as unresolved, together with its nonce state.
      - with no deadline recorded (an approval, or a record from before this
        field existed), it concludes nothing. Take the nonce with a cancel
        before treating the transaction as never sent.
-3. A hedge that **may or may not exist** (`hedge_unknown`): find it by its
-   clientOid among the market's done orders
-   (`GET /api/v1/orders?status=done&symbol=POP-USDT`, printed by
-   `live_status`, which reads it itself when the KuCoin key is set). Do not
-   rely on `GET /api/v1/order/client-order/<clientOid>`. It sees only active
-   orders, and KuCoin answers "order not exist" there for a settled order
-   too. An IOC hedge settles at once, so that answer proves nothing. Never
-   place the hedge again because a lookup did not find it. The cycle itself
-   never resends one: a second placement is how one hedge becomes two, or
-   three. KuCoin answers other than a clear refusal (`500000` in an HTTP
-   200, `230005` "system busy", `102426` "duplicate clientOid", any code
-   not on the trader's refusal list, or an accepted order without an id)
-   also end in this state, never in "not placed".
-4. **The hedge is in neither list.** Settle it from the balances. The
-   `cycle_start` record holds KuCoin's base and quote balances from before
-   the cycle, and `live_status` prints them under "balances before the
-   latest cycle". Read the account now (`live_status` with the key set).
+3. A hedge that **may or may not exist** (`hedge_unknown`): **resolve it
+   within 48 hours.** Find it by its clientOid, on its market:
+   - `GET /api/v1/hf/orders/client-order/<clientOid>?symbol=POP-USDT`
+     returns the order active or done;
+   - `GET /api/v1/hf/orders/done?symbol=POP-USDT&limit=100` lists the
+     market's done orders, newest first (`lastId` pages further back).
+
+   `live_status` prints both and reads them itself when the KuCoin key is
+   set. KuCoin keeps a cancelled order (an IOC that filled nothing) for 2
+   days and a filled one for 7; after that neither read can find it.
+   Whether a partly filled IOC counts as cancelled or filled is not
+   documented, so 48 hours is the limit for every hedge. "Not found" proves
+   nothing: placement is asynchronous and both reads can lag the order. So
+   never place the hedge again because a lookup did not find it. The cycle itself never resends one: a second placement
+   is how one hedge becomes two, or three. KuCoin answers other than a clear
+   refusal (`500000` in an HTTP 200, `230005` "system busy", `102426`
+   "duplicate clientOid", an HTTP 5xx, any code not on the trader's refusal
+   list, an accepted order without an id, or an answer naming another
+   clientOid) also end in this state, never in "not placed". (The abandoned
+   `GET /api/v1/order/client-order/<clientOid>` saw only active orders; the
+   trader no longer uses it.)
+4. **The hedge is in neither list**, or 48 hours have passed. Settle it
+   from the balances and the ledger. The `cycle_start` record holds
+   KuCoin's base and quote balances from before the cycle, and
+   `live_status` prints them under "balances before the latest cycle".
+   Read the account now (`live_status` with the key set; it reads the
+   account type the balances are under).
    - A sale hedge that filled lowered the base by its size and raised the
      quote by its funds less the fee.
    - A buy hedge moved them the other way.
    - Unmoved balances mean it did not fill.
    - A partial move is a partial fill. Flatten the rest as below.
+   - The ledger shows each trade: `GET /api/v1/hf/accounts/ledgers?currency=POP&bizType=TRADE_EXCHANGE`
+     (the last 7 days) for balances under `trade_hf`, or
+     `GET /api/v1/accounts/ledgers?currency=POP&bizType=TRADE_EXCHANGE`
+     (24 hours a request, a year back) for balances under `trade`. Which of
+     the two holds a `trade` account's HF orders has not been checked on a
+     real account: read both.
 
 ### A settled swap no cycle accounts for
 
@@ -274,8 +347,8 @@ allowance, or the balance. Two reverts in a row mean stop.
 `live_status` shows `N transaction(s) waiting in the mempool`, usually
 because the gas price was undercut.
 
-- **A stuck swap** is bounded by its deadline. Past 120 s it can only
-  revert.
+- **A stuck swap** is bounded by its deadline. Past it (20 s on BSC) it
+  can only revert.
 - **A stuck approval** is harmless, but it holds the nonce, and every later
   transaction queues behind it.
 - **To free the nonce**, send the cancel above. The gas ceiling is raised by
@@ -368,19 +441,94 @@ confined to `scripts/live_once.py`:
   and write the result down before any second cycle. Loops, larger sizes
   and other routes each need their own authorisation.
 
-Before a first armed run, three items from the 2026-09-24 reviews are
-still open:
+Before a first armed run, these items are still open:
 
-- **KuCoin's endpoints and account type, unverified.** KuCoin lists every
-  endpoint this trader uses (`POST /api/v1/orders`,
-  `GET /api/v1/orders/{orderId}`, the clientOid lookup) under "abandoned
-  endpoints", and merged its classic and high-frequency spot systems in
-  2024. The preflight refuses a high-frequency account, and it is not known
-  whether any account still passes. Run `kucoin_preflight` with the
-  operator's key before anything else. If it reports `hf`, the trader has
-  to be ported to `/api/v1/hf/orders` before any live test.
-- **Latency.** Every cycle sends an exact-amount approval, and receipts are
-  polled every 2 s.
+- **KuCoin's current endpoints, seen only in their documentation.** The
+  trader was ported to `/api/v1/hf/orders*` on 2026-09-29, and every fake
+  in the tests answers as KuCoin's documentation shows. Not yet seen on a
+  real account: what the clientOid lookup answers for an order it cannot
+  show, which code a short balance draws (102421, 200004 or 400100 are all
+  read as refusals), what an unfilled IOC's record says, and what the
+  fill's `fee` and `feeCurrency` say with KCS pay on. Run
+  `kucoin_preflight` with the operator's key before anything else, and
+  again on the day. If the authorising session wants the signed order path
+  proven without trading, KuCoin's `POST /api/v1/hf/orders/test` accepts
+  the same body and "the order will not enter the matching system"; it is
+  still a POST, so it needs that session.
+- **Latency.** Every cycle sends an exact-amount approval (mined before the
+  cycle is priced again at send time, so it cannot run the swap's 20 s
+  deadline out); receipts are polled every 0.25 s on BSC.
 - **Fee-on-transfer tokens.** A token that takes a cut is caught after the
   swap (the delivery falls below the minimum and the bot halts), not avoided
   before it.
+- **`live_once` ignores `holds_kcs: false`** (precondition 4): it builds
+  `Config()` from the code's defaults. One line to change before the test,
+  or accept a decision 6 bps optimistic.
+
+## Changes of 2026-09-29
+
+Two sets of changes, both unarmed; `tests/test_live_scripts.py` passes
+unchanged.
+
+**Committed as `579afd0`** (the live path's speed and privacy):
+
+- **Websocket book.** `arbsim/live/ws_book.py` keeps KuCoin's public
+  `/spotMarket/level2Depth50` book current in memory (no key; nothing sent
+  but the subscription and pings). A market that stays quiet is seeded once
+  from REST (`level2_100`) after 3 s, since this channel sends nothing until
+  a book changes; a book is served only while its connection is alive (a
+  frame, even a pong, within 30 s) and is forgotten on a drop.
+- **Priced again at send time.** `live_once` decides on the websocket book.
+  After the typed confirmation it reads the book and a fresh pool quote
+  again and sends only if the same decision still trades in the same
+  direction; the swap's minimum output, its deadline and the hedge's limit
+  are set from those prices, and an approval an armed run needs is mined
+  before this second pricing.
+- **Private send route per chain.** Signed transactions go only to a
+  private relay: BlockRazor's full-privacy endpoint on BSC, Flashbots
+  Protect on Ethereum, the sequencers' own endpoints on Base, Arbitrum and
+  Optimism (no public mempool there). There is no public fallback; a chain
+  with no route is refused before anything is signed or recorded, and a
+  relay that reports another chain id is refused. `--send-rpc chain=url`
+  replaces a chain's route. Every read stays on the public nodes.
+- **20 s swap deadline on BSC** (30 s on the L2s and Avalanche, 120 s on
+  Ethereum), with the receipt wait following it.
+- **Receipts polled every 0.25 s** on BSC and Arbitrum (0.5 s on Base,
+  Optimism and Avalanche, 1 s on Ethereum), so the hedge is not left a
+  second behind the swap.
+- **Legacy gas price on BSC**, never below 0.05 gwei, the floor BSC's
+  private relays accept.
+
+**This port** (KuCoin's current API, `docs/research/kucoin-port-2026-09-29.md`):
+
+- **Key permissions are an allowlist**: General and Spot only. KuCoin calls
+  withdrawal `Transfer`, which the old check (the word "withdraw") passed.
+- **Orders on `/api/v1/hf/orders*`.** The hedge is placed with
+  `POST /api/v1/hf/orders/sync` (same body), whose answer says `done` and
+  how much matched; the order is read back with
+  `GET /api/v1/hf/orders/{orderId}?symbol=` for its funds and fee, and a
+  record that disagrees with the answer leaves the fill unknown. An order
+  whose answer was lost is looked up with
+  `GET /api/v1/hf/orders/client-order/{clientOid}?symbol=` (which now finds
+  done orders too) and in `GET /api/v1/hf/orders/done?symbol=&limit=100`;
+  open orders with `GET /api/v1/hf/orders/active/page`, and without a
+  symbol through `GET /api/v1/hf/orders/active/symbols` first. Every
+  idempotency rule stands: an ambiguous answer is looked up, never resent.
+  `102421` (insufficient balance) and `600203` (symbol not tradable) are
+  read as plain refusals.
+- **The account type selects the balances** (`trade_hf` or `trade`)
+  instead of refusing `trade_hf`; the preflight, `live_once`'s
+  reconciliation and `live_status` read the same one.
+- **The preflight also refuses** a Unified (UTA) account and any site but
+  `global`, prints `apiVersion` with the value to set, reads the account's
+  actual taker fee beside the class fee and the fee `live_once` decides
+  with, prints `priceLimitRate`, and the cycle refuses before the swap a
+  hedge limit at or beyond a market's price protection.
+- **Recovery** prints the HF endpoints and the 48-hour limit, and the
+  ledger to read afterwards.
+- **The fee `live_once` decides with is the class fee in full** unless it
+  is run with `--kcs-discount` (and `kucoin_preflight` shows the same
+  column). `live_once` builds its configuration from the code's defaults,
+  not `config.yaml`, and those used to assume the KCS discount; with "Pay
+  fees with KCS" switched off for the first test, as above, the account pays
+  the full fee.

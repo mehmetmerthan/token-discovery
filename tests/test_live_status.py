@@ -132,12 +132,19 @@ class TestTheUnwindPlanActsInTheSafeOrder:
         record = _exposed(hedge_unknown=True, cex_client_oid="abc123", hedge_size=Decimal(26000))
         (step,) = unwind_plan(record, rules=RULES, best_bid=0.0019, best_ask=0.0019)
         assert step.venue == "kucoin"
-        # The done orders, where a settled IOC hedge is; the clientOid lookup
-        # answers "order not exist" for it, so it is named as active-only.
-        assert step.order["endpoint"] == "/api/v1/orders?status=done&symbol=POP-USDT&currentPage=1&pageSize=50"
+        # KuCoin's current lookups, with the market they need: by clientOid
+        # (active or done), then the market's done orders.
+        assert step.order["endpoint"] == "/api/v1/hf/orders/client-order/abc123?symbol=POP-USDT"
+        assert step.order["then"] == "/api/v1/hf/orders/done?symbol=POP-USDT&limit=100"
         assert step.order["match"] == "clientOid == abc123"
-        assert step.order["active only"] == "/api/v1/order/client-order/abc123"
+        assert not any("/api/v1/orders" in str(value) or "/api/v1/order/" in str(value)
+                       for value in step.order.values())
         assert "proves nothing" in step.action
+        # An unfilled IOC is kept two days: the plan says when to act by,
+        # and what to read once the order is gone.
+        assert "48 hours" in step.action
+        assert "/api/v1/hf/accounts/ledgers" in step.order["ledger"]
+        assert "side" not in step.order
 
     def test_a_partial_sale_leaves_tokens_held_which_are_sold_at_the_bid_less_the_margin(self):
         record = _exposed(
@@ -194,15 +201,49 @@ class TestTheUnwindPlanActsInTheSafeOrder:
         assert "filled in full" in step.action
 
 
-class Session:
-    """KuCoin's open-order list as a signed GET sees it."""
+def _open_order(order_id: str, symbol: str) -> dict:
+    """One item of ``GET /api/v1/hf/orders/active/page``, as documented."""
+    return {
+        "id": order_id, "symbol": symbol, "opType": "DEAL", "type": "limit", "side": "buy",
+        "price": "0.0019", "size": "1000", "funds": "1.9", "dealSize": "0", "dealFunds": "0",
+        "fee": "0", "feeCurrency": "USDT", "stp": None, "timeInForce": "GTC", "postOnly": False,
+        "hidden": False, "iceberg": False, "visibleSize": "0", "cancelAfter": 0, "channel": "API",
+        "clientOid": f"c-{order_id}", "remark": None, "tags": None, "cancelExist": False,
+        "createdAt": 1759132800000, "lastUpdatedAt": 1759132800000, "tradeType": "TRADE",
+        "inOrderBook": True, "cancelledSize": "0", "cancelledFunds": "0", "remainSize": "1000",
+        "remainFunds": "1.9", "tax": "0", "active": True,
+    }
 
-    def __init__(self):
+
+class Session:
+    """KuCoin's open-order reads as a signed GET sees them.
+
+    ``pages`` is how many pages the market's list has (``totalPage``);
+    ``markets`` what ``/api/v1/hf/orders/active/symbols`` names.
+    """
+
+    def __init__(self, pages: int = 1, markets=("POP-USDT",)):
         self.requests: list[tuple[str, str, bool]] = []
+        self.pages = pages
+        self.markets = list(markets)
+
+    def _body(self, endpoint: str) -> dict:
+        path, _, query = endpoint.partition("?")
+        params = dict(part.split("=", 1) for part in query.split("&") if "=" in part)
+        if path == "/api/v1/hf/orders/active/symbols":
+            return {"code": "200000", "data": {"symbols": self.markets}}
+        assert path == "/api/v1/hf/orders/active/page", endpoint
+        page = int(params["pageNum"])
+        symbol = params["symbol"]
+        return {"code": "200000", "data": {
+            "currentPage": page, "pageSize": 50, "totalNum": self.pages, "totalPage": self.pages,
+            "items": [_open_order(f"o{page}-{symbol}", symbol), "junk"],
+        }}
 
     def request(self, method, url, data=None, headers=None):
-        self.requests.append((method, url.split("api.kucoin.com", 1)[1], bool(headers)))
-        body = {"code": "200000", "data": {"items": [{"id": "o9", "side": "buy", "symbol": "POP-USDT"}, "junk"]}}
+        endpoint = url.split("api.kucoin.com", 1)[1]
+        self.requests.append((method, endpoint, bool(headers)))
+        body = self._body(endpoint)
 
         class _Response:
             status = 200
@@ -220,27 +261,62 @@ class Session:
         return _Context()
 
 
+def _unarmed(session) -> KuCoinTrader:
+    from arbsim.live.credentials import KuCoinCredentials
+
+    return KuCoinTrader(session, KuCoinCredentials(key="k", secret="s", passphrase="p"), armed=False)
+
+
 class TestOpenOrders:
     @pytest.mark.asyncio
     async def test_open_orders_are_a_signed_get_sent_unarmed(self):
-        from arbsim.live.credentials import KuCoinCredentials
-
         session = Session()
-        trader = KuCoinTrader(session, KuCoinCredentials(key="k", secret="s", passphrase="p"), armed=False)
-        orders = await trader.open_orders("pop-usdt")
-        assert orders == [{"id": "o9", "side": "buy", "symbol": "POP-USDT"}]
-        assert session.requests == [("GET", "/api/v1/orders?status=active&symbol=POP-USDT", True)]
+        orders = await _unarmed(session).open_orders("pop-usdt")
+        assert [order["id"] for order in orders] == ["o1-POP-USDT"]
+        assert session.requests == [
+            ("GET", "/api/v1/hf/orders/active/page?symbol=POP-USDT&pageNum=1&pageSize=50", True)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_every_page_is_read(self):
+        session = Session(pages=3)
+        orders = await _unarmed(session).open_orders("POP-USDT")
+        assert [order["id"] for order in orders] == ["o1-POP-USDT", "o2-POP-USDT", "o3-POP-USDT"]
+        assert len(session.requests) == 3
+
+    @pytest.mark.asyncio
+    async def test_without_a_symbol_the_markets_with_open_orders_are_read_first(self):
+        """KuCoin's open-order list needs a market; the markets that have
+        any open order come from their own endpoint."""
+        session = Session(markets=["POP-USDT", "AKE-USDT"])
+        orders = await _unarmed(session).open_orders()
+        assert [order["symbol"] for order in orders] == ["POP-USDT", "AKE-USDT"]
+        assert [endpoint for _, endpoint, _ in session.requests] == [
+            "/api/v1/hf/orders/active/symbols",
+            "/api/v1/hf/orders/active/page?symbol=POP-USDT&pageNum=1&pageSize=50",
+            "/api/v1/hf/orders/active/page?symbol=AKE-USDT&pageNum=1&pageSize=50",
+        ]
+        assert all(signed and method == "GET" for method, _, signed in session.requests)
+
+    @pytest.mark.asyncio
+    async def test_no_market_with_open_orders_is_an_empty_list(self):
+        session = Session(markets=[])
+        assert await _unarmed(session).open_orders() == []
+        assert len(session.requests) == 1
 
     @pytest.mark.asyncio
     async def test_a_malformed_symbol_never_reaches_the_url(self):
-        from arbsim.live.credentials import KuCoinCredentials
         from arbsim.live.kucoin_trade import OrderRejected
 
         session = Session()
-        trader = KuCoinTrader(session, KuCoinCredentials(key="k", secret="s", passphrase="p"), armed=False)
         with pytest.raises(OrderRejected):
-            await trader.open_orders("POP-USDT&status=done")
+            await _unarmed(session).open_orders("POP-USDT&status=done")
         assert session.requests == []
+        # Nor one the exchange names: it is checked before it is used.
+        session = Session(markets=["POP-USDT&status=done"])
+        with pytest.raises(OrderRejected):
+            await _unarmed(session).open_orders()
+        assert [endpoint for _, endpoint, _ in session.requests] == ["/api/v1/hf/orders/active/symbols"]
 
 
 class TestAResolvedExposureStaysResolved:

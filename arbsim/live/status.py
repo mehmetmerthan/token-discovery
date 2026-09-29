@@ -447,23 +447,33 @@ def unwind_plan(
 
     if record.get("hedge_unknown"):
         client_oid = record.get("cex_client_oid") or ""
+        base = symbol.split("-")[0] if symbol else "base"
         steps.append(
             UnwindStep(
                 "kucoin",
-                f"find the hedge by its clientOid {client_oid} among {symbol or 'the market'}'s "
-                "done orders before anything else: it may have filled. The clientOid lookup sees "
-                "only active orders, and 'order not exist' there is also what a settled IOC "
-                "order answers, so it proves nothing. Never place the hedge again on that "
-                "answer. With a key set, this tool reads both. Found in neither: compare "
-                "the KuCoin base and quote balances with those recorded before the cycle "
-                "(this tool prints both). A hedge that filled moved them by its size and "
-                f"its funds ({record.get('hedge_size') or '?'} {symbol.split('-')[0] if symbol else 'base'} "
-                f"at up to {record.get('hedge_limit') or '?'}); unmoved, it did not fill.",
+                f"find the hedge by its clientOid {client_oid} on {symbol or 'the market'} before "
+                "anything else: it may have filled. KuCoin's clientOid lookup returns it active "
+                "or done, and the market's done orders are the second place to look; with a key "
+                "set, this tool reads both. Not found proves nothing -- placement is "
+                "asynchronous and both can lag the order -- so never place the hedge again on "
+                "that answer. Do it within 48 hours: KuCoin keeps a cancelled order (an IOC that "
+                "filled nothing) for 2 days and a filled one for 7, and after that neither read "
+                "finds it. Found in neither: compare the KuCoin base and quote balances with "
+                "those recorded before the cycle (this tool prints both), and read the account's "
+                "trade ledger. A hedge that filled moved them by its size and its funds "
+                f"({record.get('hedge_size') or '?'} {base} at up to "
+                f"{record.get('hedge_limit') or '?'}); unmoved, it did not fill.",
                 {
                     "method": "GET",
-                    "endpoint": f"/api/v1/orders?status=done&symbol={symbol}&currentPage=1&pageSize=50",
+                    "endpoint": f"/api/v1/hf/orders/client-order/{client_oid}?symbol={symbol}",
+                    "then": f"/api/v1/hf/orders/done?symbol={symbol}&limit=100",
                     "match": f"clientOid == {client_oid}",
-                    "active only": f"/api/v1/order/client-order/{client_oid}",
+                    "kept": "a cancelled order 2 days, a filled one 7 days",
+                    "ledger": (
+                        f"/api/v1/hf/accounts/ledgers?currency={base}&bizType=TRADE_EXCHANGE "
+                        f"(balances under trade_hf; the last 7 days), or /api/v1/accounts/ledgers?"
+                        f"currency={base}&bizType=TRADE_EXCHANGE (under trade; 24 h a request)"
+                    ),
                 },
             )
         )

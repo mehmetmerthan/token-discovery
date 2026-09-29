@@ -468,14 +468,18 @@ class TestAMalformedReceiptAnswer:
 
 
 class TestKuCoinCodesOnAnOrder:
-    WHERE = "POST /api/v1/orders"
+    WHERE = "POST /api/v1/hf/orders/sync"
 
-    @pytest.mark.parametrize("code", ["500000", "230005", "102426", "123456"])
+    @pytest.mark.parametrize("code", ["500000", "230005", "102426", "123456", "400413"])
     def test_an_ambiguous_code_on_a_write_is_uncertain(self, code):
         with pytest.raises(OrderUncertain):
             read_answer("POST", self.WHERE, 200, {"code": code, "msg": "?"})
 
-    @pytest.mark.parametrize("code", ["200004", "230003", "400100", "900001", "200001", "400005"])
+    @pytest.mark.parametrize("code", [
+        "200004", "230003", "400100", "900001", "200001", "400005",
+        "102421",  # insufficient account balance, the HF order endpoints' code
+        "600203",  # the symbol is not enabled for trading
+    ])
     def test_a_code_that_proves_refusal_is_a_refusal(self, code):
         with pytest.raises(OrderRejected) as caught:
             read_answer("POST", self.WHERE, 200, {"code": code, "msg": "no"})
@@ -513,7 +517,7 @@ class TestKuCoinCodesOnAnOrder:
             symbol_rules = staticmethod(serve_loose_rules)
 
             async def place_limit_ioc(self, *args, **kwargs):
-                read_answer("POST", "POST /api/v1/orders", 200, {"code": "500000", "msg": "Internal"})
+                read_answer("POST", "POST /api/v1/hf/orders/sync", 200, {"code": "500000", "msg": "Internal"})
 
             async def find_order(self, client_oid, symbol=None):
                 return OrderLookup(UNKNOWN, detail="not among the latest 0")
@@ -606,7 +610,7 @@ class FillingCex:
 
         return _Order()
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         order = self.orders[-1]
         size = order["size"].quantize(Decimal("0.0001"), rounding="ROUND_FLOOR")
         return Fill(order_id=order_id, size=size, funds=size * order["price"], fee=Decimal(0),

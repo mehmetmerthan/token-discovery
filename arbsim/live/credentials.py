@@ -6,10 +6,13 @@ history and in the process list where any other user on the machine can read
 it. The environment is not perfect either, but it is the least bad of the
 three and it is what every exchange SDK expects.
 
-The API key must be created with **trade permission only**. KuCoin issues
-keys with withdrawal rights as a separate checkbox; leaving it off means a
-compromised key, or a bug in this code, cannot move funds off the exchange.
-That single setting is worth more than everything in ``safety.py``.
+The API key must carry KuCoin's **General and Spot permissions and nothing
+else**. Withdrawal is a separate permission, which KuCoin's API calls
+``Transfer``; ``InnerTransfer``, ``Margin``, ``Futures``, ``Unified`` and
+``Earn`` are others. Leaving them off means a compromised key, or a bug in
+this code, cannot move funds off the exchange. That single setting is worth
+more than everything in ``safety.py``, and ``kucoin_preflight`` refuses a
+key with any permission but those two.
 """
 
 from __future__ import annotations
@@ -31,7 +34,9 @@ KEY_VERSIONS = ("2", "3")
 
 Version 1 sent the passphrase in clear, and KuCoin no longer issues it; a
 request declaring the wrong version is refused as a bad signature, so the
-version is stated rather than guessed, and "2" stays the default."""
+version is stated rather than guessed, and "2" stays the default.  Keys
+created now are version 3 (the key's record states it as ``apiVersion``, and
+``kucoin_preflight`` prints it): set ``KUCOIN_API_KEY_VERSION=3`` for one."""
 
 DEFAULT_KEY_VERSION = "2"
 
@@ -108,5 +113,6 @@ def require_kucoin(environ: dict | None = None) -> KuCoinCredentials:
     raise MissingCredentials(
         "live trading needs KuCoin credentials in the environment; missing: "
         + ", ".join(missing)
-        + ".\nCreate a key with TRADE permission only -- no withdrawal rights."
+        + ".\nCreate a key with the General and Spot permissions only -- no Transfer "
+        "(withdrawal) and nothing else."
     )

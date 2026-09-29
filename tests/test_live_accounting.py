@@ -107,7 +107,7 @@ class FakeFillCex:
 
         return _Order()
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         return Fill.from_status({
             "id": order_id,
             "isActive": False,

@@ -78,9 +78,13 @@ for a $10–50 plumbing test after the operator's own steps.**
   open item: MEXC ANTFUN (Solana) if MEXC's deposits for it are open
   (needs a MEXC read-only key or a manual look).
 - Before any live test: operator runs `scripts/kucoin_preflight.py` with a
-  trade-only key (stop if HF account: the order path would need a port to
-  `/api/v1/hf/orders` and a review); decide the KCS fee setup; explicit
-  authorisation. `docs/live-runbook.md` has the rest.
+  key that has General and Spot only (it refuses anything else, a non-global
+  KuCoin site such as Turkiye's api.kucoin.tr, and a Unified-mode account);
+  "Pay fees with KCS" off; explicit authorisation. `docs/live-runbook.md` has
+  the rest. Since 2026-09-29 (branch `live-ready`, unarmed) the trader uses
+  KuCoin's current `/api/v1/hf/orders*` endpoints, the cycle is priced again
+  on a websocket book at send time, and swaps go to a private relay per chain
+  (runbook, "Changes of 2026-09-29").
 
 ## Where things stood (2026-09-21, after the independent audit)
 

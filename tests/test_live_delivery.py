@@ -198,7 +198,7 @@ class FillingCex:
 
         return _Order()
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         order = self.orders[-1]
         size = order["size"].quantize(Decimal("0.0001"), rounding="ROUND_FLOOR")
         return Fill(order_id=order_id, size=size, funds=size * order["price"], fee=Decimal(0),

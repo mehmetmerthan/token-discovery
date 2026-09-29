@@ -201,6 +201,9 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
                         help="how far past the decided price the hedge may fill")
     parser.add_argument("--live-dir", type=str, default="runs/live",
                         help="the rails' books, audit log and KILL file, and the live log")
+    parser.add_argument("--kcs-discount", action="store_true",
+                        help="price KuCoin's fee with the 20%% KCS discount (only if 'Pay fees with KCS' is on "
+                             "and KCS is held); by default the full class fee is charged")
     parser.add_argument("--send-rpc", action="append", default=[], metavar="CHAIN=URL",
                         help="send this chain's transactions to URL (a private relay, or 'public'); repeatable")
     parser.add_argument("--rehearse-direction", choices=(Direction.BUY_DEX_SELL_CEX, Direction.BUY_CEX_SELL_DEX),
@@ -285,6 +288,10 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
 
     config = Config()
     config.filters.allowed_chains = tuple(PUBLIC_ENDPOINTS)
+    # Config() is the code's defaults, not config.yaml, and those assume the
+    # KCS discount. For a first live cycle the runbook has 'Pay fees with KCS'
+    # switched off, so the fee is the class fee in full unless told otherwise.
+    config.fees.holds_kcs = bool(args.kcs_discount)
     cache = DiskCache(config.runtime.cache_dir, config.runtime.cache_ttl_seconds)
 
     async with HttpClient(
@@ -698,7 +705,9 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         after = await _wallet_balances(trader, view, chain, tokens, native, decimals)
         if credentials is not None:
             try:
-                balances = await cex.balances()
+                # The same account the preflight read (trade or trade_hf),
+                # so both sides of the reconciliation are one account.
+                balances = await cex.balances(report.balance_account)
                 after.update({f"kucoin {c}": balances.get(c, Decimal(0))
                               for c in kucoin_currencies(base_symbol, quote_symbol)})
             except (OrderRejected, OrderUncertain) as exc:

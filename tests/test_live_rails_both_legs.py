@@ -74,8 +74,9 @@ class Exchange:
                         priceIncrement="0.0000000001", minFunds="0.0000001",
                         quoteMinSize="0.0000001",
                     )})
-                if method == "POST" and endpoint == "/api/v1/orders":
-                    exchange.posts.append(json.loads(data))
+                if method == "POST" and endpoint == "/api/v1/hf/orders/sync":
+                    body = json.loads(data)
+                    exchange.posts.append(body)
                     if exchange.audit_path is not None and exchange.audit_path.exists():
                         exchange.audit_at_post.append(
                             exchange.audit_path.read_text(encoding="utf-8")
@@ -85,7 +86,11 @@ class Exchange:
                         response = _Response({"code": "429000", "msg": "Too Many Requests"})
                         response.status = 429
                         return response
-                    return _Response({"code": "200000", "data": {"orderId": "ord-1"}})
+                    return _Response({"code": "200000", "data": {
+                        "orderId": "ord-1", "clientOid": body["clientOid"], "orderTime": 1759132800000,
+                        "originSize": body["size"], "dealSize": body["size"], "remainSize": "0",
+                        "canceledSize": "0", "status": "done", "matchTime": 1759132800002,
+                    }})
                 raise AssertionError(f"unexpected {method} {endpoint}")
 
             async def __aexit__(self_inner, *exc):

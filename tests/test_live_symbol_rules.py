@@ -253,3 +253,44 @@ class TestTheCycleChecksTheHedgeBeforeTheSwap:
         )
         assert NeverTrader.calls == 0
         assert "hedge cannot be placed" in outcome.reason
+
+
+class TestPriceProtection:
+    """KuCoin cancels a limit order priced past the market's ``priceLimitRate``
+    ("Threshold for price protection"): such a hedge would fill nothing after
+    the swap had settled.  POP-USDT states 0.05; the hedge's margin is at most
+    100 bps, so it cannot bite there, but a market with a tighter threshold
+    is refused before the swap."""
+
+    def test_the_threshold_is_read_when_stated_and_none_when_not(self):
+        assert _rules().price_limit_rate == Decimal("0.1")
+        assert _rules(priceLimitRate="0.05").price_limit_rate == Decimal("0.05")
+        for missing in ("", None, "0", "junk"):
+            assert _rules(priceLimitRate=missing).price_limit_rate is None
+        data = dict(POP_USDT)
+        del data["priceLimitRate"]
+        assert SymbolRules.from_api(data).price_limit_rate is None
+
+    @pytest.mark.asyncio
+    async def test_a_limit_at_or_past_the_threshold_stops_the_cycle_before_the_swap(self):
+        NeverTrader.calls = 0
+        session = PublicOnlySession(dict(POP_USDT, priceLimitRate="0.005"))
+        runner = CycleRunner(trader=NeverTrader(), cex=KuCoinTrader(session, CREDS), cex_margin_bps=50.0)
+        outcome = await runner.run(
+            _plan(50 * 10**18, 1000 * 10**18), "POP-USDT", Direction.BUY_DEX_SELL_CEX,
+            cex_price=0.05, prices_usd={"BNB": 600.0, "USDT": 1.0},
+        )
+        assert NeverTrader.calls == 0
+        assert "price protection of 50 bps" in outcome.reason
+
+    @pytest.mark.asyncio
+    async def test_a_limit_inside_the_threshold_lets_the_swap_go(self):
+        NeverTrader.calls = 0
+        session = PublicOnlySession(dict(POP_USDT, priceLimitRate="0.05"))
+        runner = CycleRunner(trader=NeverTrader(), cex=KuCoinTrader(session, CREDS), cex_margin_bps=100.0)
+        outcome = await runner.run(
+            _plan(50 * 10**18, 1000 * 10**18), "POP-USDT", Direction.BUY_DEX_SELL_CEX,
+            cex_price=0.05, prices_usd={"BNB": 600.0, "USDT": 1.0},
+        )
+        assert NeverTrader.calls == 1
+        assert outcome.reason == "not armed"

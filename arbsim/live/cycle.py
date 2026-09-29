@@ -25,8 +25,10 @@ several levels.  It carries one clientOid for its whole life.  It is sent
 again only after a rate-limit refusal, which creates nothing.  After any
 send whose answer is lost it is looked up -- active or settled -- and never
 sent again: a lookup that cannot find it leaves its fate unknown, and that
-halts.  KuCoin's clientOid lookup says "order not exist" for a settled
-order too, so a resend on that answer was a second real order.
+halts.  KuCoin's old clientOid lookup said "order not exist" for a settled
+order too, so a resend on that answer was a second real order; the current
+one finds settled orders, but placement is asynchronous and its answer can
+lag, so not finding the hedge still proves nothing.
 
 *A half-done cycle halts the bot.*  When the swap succeeds and the CEX leg
 does not -- refused, unknown, or filled only in part -- we are holding
@@ -64,6 +66,7 @@ from .kucoin_trade import (
     Fill,
     OrderLookup,
     OrderRejected,
+    format_decimal,
     new_client_oid,
     to_decimal,
 )
@@ -154,6 +157,19 @@ def _symbol_parts(symbol: str) -> tuple[str, str]:
     if not base or not quote:
         raise UnsafePlan(f"not a KuCoin symbol: {symbol!r}")
     return base, quote
+
+
+def _matched_size(placed: object | None) -> Decimal | None:
+    """What the placement's own answer said matched, once matching was done.
+
+    KuCoin's synchronous order answer states ``status`` and ``dealSize``;
+    only a "done" order's size is final.  ``None`` when there is no such
+    answer (the hedge was found by a lookup) or it did not say.
+    """
+    if placed is None or str(getattr(placed, "status", "") or "").lower() != "done":
+        return None
+    size = getattr(placed, "deal_size", None)
+    return size if isinstance(size, Decimal) else None
 
 
 @dataclass
@@ -452,7 +468,7 @@ class CycleRunner:
             )
             hedge = ceiling
 
-        order_id, unknown = await self._place_hedge(
+        order_id, unknown, placed = await self._place_hedge(
             outcome, cex_symbol, cex_side, hedge, limit
         )
 
@@ -460,8 +476,12 @@ class CycleRunner:
         if order_id:
             outcome.cex_order_id = order_id
             try:
+                # KuCoin reads an order only with its market. The placement's
+                # own answer says what matched; the order's record adds the
+                # funds and the fee, and the two must agree.
                 fill = await self.cex.confirm_fill(
-                    order_id, checks=FILL_CHECKS, delay=FILL_CHECK_DELAY
+                    order_id, cex_symbol, checks=FILL_CHECKS, delay=FILL_CHECK_DELAY,
+                    matched_size=_matched_size(placed),
                 )
             except Exception as exc:  # noqa: BLE001 - placed, fill unknown
                 unknown = True
@@ -533,6 +553,15 @@ class CycleRunner:
             problem = rules.refusal(
                 size=rules.round_size(_to_units(least, base_decimals)), price=price
             )
+            protection = getattr(rules, "price_limit_rate", None)
+            if not problem and protection and to_decimal(self.cex_margin_bps) / 10_000 >= protection:
+                # KuCoin cancels a limit order priced past the market's
+                # protection threshold: the hedge would fill nothing.
+                problem = (
+                    f"the hedge's limit is {self.cex_margin_bps:g} bps past the decided price, at or "
+                    f"beyond {cex_symbol}'s price protection of {format_decimal(protection * 10_000)} bps: KuCoin "
+                    "would cancel it unfilled"
+                )
             if problem or self.rails is None:
                 return problem, None
             if rules.quote_currency not in USD_QUOTES:
@@ -559,15 +588,17 @@ class CycleRunner:
         cex_side: str,
         size: Decimal,
         limit: Decimal,
-    ) -> tuple[str, bool]:
-        """Place the hedge exactly once; return (order id, unknown).
+    ) -> tuple[str, bool, object | None]:
+        """Place the hedge exactly once; return (order id, unknown, placement).
 
-        One clientOid for the hedge's whole life.  A refusal is final unless
-        it was for rate.  A send with no clear answer is looked up, active
-        and settled, and never sent again: not finding it proves nothing,
-        because a settled order is invisible to the clientOid lookup and
-        can lag the done list, so the hedge is left unknown and the cycle
-        halts for a human.
+        ``placement`` is the trader's answer to the order itself (its
+        ``status`` and ``dealSize``), or ``None`` when the hedge was found by
+        a lookup or not placed.  One clientOid for the hedge's whole life.
+        A refusal is final unless it was for rate.  A send with no clear
+        answer is looked up, active and settled, and never sent again: not
+        finding it proves nothing -- placement is asynchronous, and an
+        order can lag both KuCoin's clientOid lookup and its done list --
+        so the hedge is left unknown and the cycle halts for a human.
         """
         client_oid = new_client_oid()
         outcome.cex_client_oid = client_oid
@@ -584,33 +615,33 @@ class CycleRunner:
                 if exc.rate_limited and attempt < CEX_RETRIES:
                     await asyncio.sleep(CEX_RETRY_DELAY)
                     continue
-                return "", False
+                return "", False, None
             except Exception as exc:  # noqa: BLE001 - may have been sent: fate unknown
                 logger.warning("CEX leg attempt %d has no answer: %s", attempt + 1, exc)
                 lookup = await self._locate(client_oid, cex_symbol)
                 if lookup.state == FOUND:
                     outcome.reason = ""
-                    return str(lookup.order.get("id") or ""), False
+                    return str(lookup.order.get("id") or ""), False, None
                 outcome.reason = (
                     f"the hedge {client_oid} was sent with no answer ({exc}) and could not "
                     f"be found: {lookup.detail}. It may have filled; it was not sent again"
                 )
-                return "", True
+                return "", True, None
             if getattr(order, "dry", False):
                 # A settled swap hedged by a rehearsal: nothing was sent, so
                 # the position the swap opened is open. The arming check in
                 # run() keeps a configured runner from getting here.
                 outcome.reason = "the hedge was only rehearsed after a real swap"
-                return "", False
-            return order.order_id, False
-        return "", False
+                return "", False, None
+            return order.order_id, False, order
+        return "", False, None
 
     async def _locate(self, client_oid: str, cex_symbol: str) -> OrderLookup:
         """Look for an order whose answer was lost, a few times, a moment apart.
 
-        ``FOUND`` as soon as either the active lookup or the market's done
-        orders show it; otherwise ``UNKNOWN``.  Only the finding is used:
-        the order's fill is then read by its id like any other.
+        ``FOUND`` as soon as either the clientOid lookup or the market's
+        done orders show it; otherwise ``UNKNOWN``.  Only the finding is
+        used: the order's fill is then read by its id like any other.
         """
         last = OrderLookup(UNKNOWN, detail="not looked up")
         for attempt in range(CEX_LOOKUPS):
