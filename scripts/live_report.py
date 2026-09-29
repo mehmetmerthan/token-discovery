@@ -409,11 +409,65 @@ def neighbours(rows) -> list[str]:
     return out
 
 
+def cycles(rows) -> list[list[dict]]:
+    """The journal cut into one slice per cycle: from the decision that
+    started it (the last ``decision`` before its ``cycle_begin``) to the row
+    before the next cycle's decision.  ``live_once`` writes one; ``live_run``
+    one per cycle of the session."""
+    begins = [i for i, row in enumerate(rows) if row.get("event") == "cycle_begin"]
+    starts, floor = [], 0
+    for begin in begins:
+        start = begin
+        for j in range(begin - 1, floor - 1, -1):
+            if rows[j].get("event") == "decision":
+                start = j
+                break
+        starts.append(start)
+        floor = begin + 1
+    return [rows[s:(starts[k + 1] if k + 1 < len(starts) else len(rows))] for k, s in enumerate(starts)]
+
+
+def session(rows, slices) -> list[str]:
+    """What a ``live_run`` session did as a whole: one line per cycle, the
+    total, and why it traded no more than it did."""
+    out = []
+    loop_start, loop_end = first(rows, "loop_start"), first(rows, "loop_end")
+    arming = first(rows, "arming")
+    if arming is not None:
+        out.append(f"  {'ARMED' if arming.get('is_armed') else 'dry run (nothing sent)'}"
+                   + (f"; refused: {'; '.join(arming.get('problems') or [])}" if arming.get("problems") else ""))
+    if loop_end is not None:
+        out.append(f"  {loop_end.get('cycles')} cycles, {loop_end.get('sent')} sent, {loop_end.get('complete')} "
+                   f"complete, {loop_end.get('exposed')} exposed, {loop_end.get('refused')} refused before sending, "
+                   f"{loop_end.get('skipped_unfunded')} signals skipped for lack of funds")
+        out.append(f"  realised P&L {money(loop_end.get('pnl_usd'))}; stopped: {loop_end.get('stopped')}")
+    elif loop_start is not None:
+        out.append("  the session has no end record: it was killed, or is still running")
+    t0 = rows[0].get("t", 0.0)
+    for k, piece in enumerate(slices, start=1):
+        begin, outcome = first(piece, "cycle_begin") or {}, first(piece, "cycle_outcome") or {}
+        why = explain(piece)
+        out.append(f"  cycle {k:>3}  +{begin.get('t', t0) - t0:9.1f} s  {str(begin.get('direction')):<17} decided "
+                   f"{money(why['decided'])}  realised {money(outcome.get('pnl_usd'))}"
+                   f"{'  EXPOSED' if outcome.get('exposed') else ''}"
+                   f"{'' if outcome.get('dex_succeeded') or outcome.get('pnl_usd') is not None else '  not sent: ' + str(outcome.get('reason'))[:70]}")
+    watches = [row for row in rows if row.get("event") == "watch" and row.get("edge_bps") is not None]
+    if watches:
+        widest = max(watches, key=lambda row: float(row.get("edge_bps") or 0.0))
+        out.append(f"  widest gap seen in {len(watches)} looks: {float(widest.get('edge_bps')):+.1f} bps "
+                   f"(a cycle needed {float(widest.get('needs_bps') or 0.0):.1f})")
+    unfunded = every(rows, "unfunded")
+    if unfunded:
+        out.append(f"  {len(unfunded)} trade signals not funded; the last: {unfunded[-1].get('problem')}")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="live_report", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("journal", nargs="?", default="", help="a journal file (default: the latest one)")
     ap.add_argument("--dir", default=str(DEFAULT_DIR))
+    ap.add_argument("--cycle", type=int, default=0, help="show only this cycle's detail (1 = the first)")
     a = ap.parse_args(argv)
     path = Path(a.journal) if a.journal else None
     if path is None:
@@ -433,16 +487,30 @@ def main(argv=None) -> int:
     print(f"  token {start.get('token')}  notional ${start.get('notional_usd')}  code {start.get('code')}  "
           f"status {end.get('status')} {end.get('stopped') or ''}")
     print("=" * 100)
-    print("\nTIMELINE")
-    print("\n".join(timeline(rows)))
-    print("\nWHERE THE MONEY WENT")
-    print("\n".join(attribution(rows)))
-    print("\nLATENCIES")
-    print("\n".join(latencies(rows) or ["  nothing was sent"]))
-    print("\nTHE MARKET AFTER THE HEDGE")
-    print("\n".join(after_the_hedge(rows)))
-    print("\nWHO ELSE TRADED THE POOL AROUND OUR SWAP")
-    print("\n".join(neighbours(rows)))
+    slices = cycles(rows)
+    if first(rows, "loop_start") is not None:
+        print("\nSESSION")
+        print("\n".join(session(rows, slices)))
+    if not slices:
+        print("\nTIMELINE")
+        print("\n".join(timeline(rows)))
+        print("\nWHERE THE MONEY WENT")
+        print("\n".join(attribution(rows)))
+        return 0
+    chosen = [(k, piece) for k, piece in enumerate(slices, start=1) if not a.cycle or k == a.cycle]
+    for k, piece in chosen:
+        if len(slices) > 1:
+            print("\n" + "-" * 100 + f"\nCYCLE {k} of {len(slices)}")
+        print("\nTIMELINE")
+        print("\n".join(timeline(piece)))
+        print("\nWHERE THE MONEY WENT")
+        print("\n".join(attribution(piece)))
+        print("\nLATENCIES")
+        print("\n".join(latencies(piece) or ["  nothing was sent"]))
+        print("\nTHE MARKET AFTER THE HEDGE")
+        print("\n".join(after_the_hedge(piece)))
+        print("\nWHO ELSE TRADED THE POOL AROUND OUR SWAP")
+        print("\n".join(neighbours(piece)))
     return 0
 
 

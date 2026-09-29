@@ -8,20 +8,52 @@ replicates the paper's worked example (8 check groups; must stay green).
 
 ## Hard constraints — read before anything else
 
-- **Simulation only.** The user's standing instruction: no real swaps, no
-  real money. Live execution code exists (`arbsim/live/`) but is **unarmed**
-  and must stay that way until the user explicitly authorises a live test
-  and supplies keys themselves. Never set `armed=True`, never add an
-  `--arm` path, never fund anything. `armed` is fixed at construction
-  on both traders and the rails (slots, sealed attributes), and
-  `tests/test_live_scripts.py` fails if any call passes `armed=` anything
-  but the literal `False` or assigns it afterwards. `live_once`,
-  `live_status` and `kucoin_preflight` are unarmed by construction.
-- Keys come from the environment only (`ARBSIM_EVM_PRIVATE_KEY`,
-  `KUCOIN_API_*`). Never read them from config, never log them, never ask
-  the user to paste one into the chat.
+- **Live trading is authorised, and the operator runs it (2026-09-29).**
+  The user wrote "Do everything necessary to get it running live ... I
+  should be able to hold USDT on KuCoin and run the system directly".
+  - The one armed path is `python -m scripts.live_run ... --arm` (branch
+    `live-ready`): `arbsim.live.runner.arming_gate` must pass, and the
+    operator types the session's phrase at a terminal
+    (`docs/live-runbook.md`, "Running live").
+  - A session never runs it with `--arm`, never places an order, and
+    never funds anything. It runs dry runs only, and only by calling a
+    script's `main()` directly, so no key file is loaded.
+  - `tests/test_live_scripts.py` holds every other script to the literal
+    `armed=False`. It holds `live_run` to the single binding
+    `armed, problems = arming_gate(...)`. Change it only on the user's
+    word, in the commit that changes arming.
+- **Keys:** the environment, or the user's key file
+  `%USERPROFILE%\arbsim-keys\.env`, which only the operator scripts'
+  `__main__` blocks load (`arbsim/live/envfile.py`: whitelisted names, and
+  the environment wins).
+  - **Never open, read, list or search `%USERPROFILE%\arbsim-keys\`**.
+  - Never log a key, never put one in config or the repository, and never
+    ask the user to paste one into the chat.
+  - The KuCoin key must have General and Spot permissions only; the
+    preflight refuses anything else, so the system can never withdraw.
 - `scripts/rehearse_live.py` runs the whole live path against the real
   chain and stops before broadcasting; it has no arming flag by design.
+
+## Live (2026-09-29): the runner, and what the operator sends back
+
+- **What exists.** `scripts/live_run.py` watches WOD (KuCoin WOD-USDT
+  against the PancakeSwap V3 pool `0xCF39e58e...`, 1 bp) every second and
+  trades when `live_once`'s decision says so, within the rails. `docs/live-runbook.md`
+  has the procedure, and every run writes a journal that
+  `scripts/live_report.py` reads.
+- **Checked unarmed.** Both directions were rehearsed unarmed on the real
+  market (swap built and signed, hedge built, nothing sent).
+- **What to expect.** The decision refuses a cycle whose hedge the book
+  cannot fill in full inside 25 bps. On 2026-09-29 the WOD bids inside
+  25 bps held about $15, so `--notional 10` fits more often than 20.
+- **Latency.** From the decision to a signed swap takes about 0.6–1.2 s of
+  chain reads (more on the first cycle; the runner warms its caches at
+  setup). The replay assumed the swap lands about 1 s after the decision.
+- **What the operator sends back.** The output of `python -m scripts.live_report`
+  and of `live_status`; judge each loss from its parts, not the total.
+- **Verdict unchanged.** The business verdict below stands: the live test
+  measures execution. The replay's WOD figure was +$0.70 to +$6.08 a day at
+  about $46 a trade.
 
 ## What next (2026-09-25): stop; no option beats a T-bill at any capital
 

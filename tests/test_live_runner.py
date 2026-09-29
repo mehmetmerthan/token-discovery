@@ -1,0 +1,445 @@
+"""The live loop (arbsim/live/runner.py): its arithmetic, its gate and its stops.
+
+Nothing here reaches a chain or an exchange.  The pricing runs the real
+``executable``/``decide`` on a fake book; the loop runs on fake venues and a
+fake cycle runner, so each stop -- cycles, time, halt, Ctrl+C, refusals, read
+errors, a failed reconciliation -- and the one path that must never place an
+order (a preview while armed) can be driven directly.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+import pytest
+
+from arbsim.live import runner
+from arbsim.live.cycle import CycleOutcome, Direction
+from arbsim.live.evm_trade import SwapResult, UnsafePlan
+from arbsim.live.once import Decision, Executable, TakerCondition
+from arbsim.live.runner import (
+    LiveLoop,
+    Opportunity,
+    RouteSetup,
+    Settings,
+    arming_gate,
+    funding_problem,
+    inventory_plan,
+    price_opportunity,
+)
+
+from .live_fakes import OpenRails, loose_rules
+from .test_evm_trade import FACTORY, TEST_ADDRESS, TOKEN_IN, TOKEN_OUT
+
+
+# -- fakes ---------------------------------------------------------------------------
+
+
+class _Level:
+    def __init__(self, price, size):
+        self.price, self.size = price, size
+
+
+class _Book:
+    def __init__(self, bid=0.00545, ask=0.00547, depth=1_000_000.0):
+        self.bids = [_Level(bid, depth)]
+        self.asks = [_Level(ask, depth)]
+        self.best_bid, self.best_ask = bid, ask
+        self.is_valid = True
+
+
+class _Snapshot:
+    price_usd = 0.0054
+
+    def to_pool(self):
+        return None
+
+
+class _Pool:
+    def repriced(self, **kwargs):
+        return _Snapshot()
+
+
+@dataclass
+class _Route:
+    pool: object
+    gas_usd: float = 0.01
+
+
+class _Reading:
+    price_native = 0.0054
+    reserve_base = 1_000_000.0
+    reserve_quote = 5_400.0
+    observed_at = 0.0
+    block = 7
+
+
+def _setup() -> RouteSetup:
+    return RouteSetup(
+        route=_Route(pool=_Pool()), symbol="WOD-USDT", chain="bsc", dex="pancakeswap", pool="0xpool",
+        base=TOKEN_OUT, quote=TOKEN_IN, base_symbol="WOD", quote_symbol="USDT", native="BNB", kind="v3",
+        fee_bps=1.0, stable=None, factory=FACTORY, pool_factory=FACTORY, base_decimals=18, quote_decimals=18,
+        rules=loose_rules("WOD-USDT"),
+    )
+
+
+def _condition(direction=Direction.BUY_DEX_SELL_CEX, taker_fee=0.003):
+    return TakerCondition(direction=direction, reference=0.0054, breakeven_bps=34.6, spread_bps=64.6,
+                          our_bid=0.0, our_ask=0.0, best_bid=0.00545, best_ask=0.00547, edge_bps=90.0,
+                          taker_fee=taker_fee)
+
+
+# -- pricing ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_market_costs_no_quote(monkeypatch):
+    monkeypatch.setattr(runner, "taker_condition", lambda *a, **k: _condition(direction=""))
+
+    async def quote(direction, amount):
+        pytest.fail("the quoter must not be asked when the condition is not met")
+
+    condition, opp = await price_opportunity(_setup(), None, Settings(notional=20.0), _Book(), _Reading(), quote,
+                                             now=1.0)
+    assert opp is None and condition.direction == ""
+
+
+@pytest.mark.asyncio
+async def test_a_buy_on_chain_is_priced_from_the_quote_and_the_bids(monkeypatch):
+    monkeypatch.setattr(runner, "taker_condition", lambda *a, **k: _condition())
+    asked = []
+
+    async def quote(direction, amount):
+        asked.append((direction, amount))
+        return 3_700 * 10**18
+
+    _, opp = await price_opportunity(_setup(), None, Settings(notional=20.0), _Book(), _Reading(), quote, now=1.0)
+    assert asked == [(Direction.BUY_DEX_SELL_CEX, 20 * 10**18)]
+    rules = loose_rules("WOD-USDT")
+    assert opp.limit == rules.round_price(Decimal("0.00545") * (1 - Decimal("0.0025")), "sell")  # 25 bps under
+    # 3,700 WOD sold at 0.00545 = 20.165; fee 0.3%; 20 spent; 0.01 gas
+    assert opp.priced.pnl_usd == pytest.approx(20.165 - 20.165 * 0.003 - 20 - 0.01)
+    assert opp.decision.trade and opp.direction == Direction.BUY_DEX_SELL_CEX
+
+
+@pytest.mark.asyncio
+async def test_a_sale_on_chain_is_sized_on_the_exchange_step_and_priced_on_the_asks(monkeypatch):
+    monkeypatch.setattr(runner, "taker_condition", lambda *a, **k: _condition(Direction.BUY_CEX_SELL_DEX))
+
+    async def quote(direction, amount):
+        return 21 * 10**18
+
+    _, opp = await price_opportunity(_setup(), None, Settings(notional=20.0), _Book(), _Reading(), quote, now=1.0)
+    size = Decimal(20) / Decimal("0.0054")
+    assert opp.amount_in_raw == int(size.quantize(Decimal("0.0001"), rounding="ROUND_FLOOR") * 10**18)
+    assert opp.limit == loose_rules("WOD-USDT").round_price(Decimal("0.00547") * (1 + Decimal("0.0025")), "buy")
+    assert opp.cex_price == 0.00547
+
+
+@pytest.mark.asyncio
+async def test_a_rehearsal_forces_a_direction_and_says_so(monkeypatch):
+    monkeypatch.setattr(runner, "taker_condition", lambda *a, **k: _condition(direction=""))
+
+    async def quote(direction, amount):
+        return 3_600 * 10**18
+
+    _, opp = await price_opportunity(_setup(), None, Settings(notional=20.0), _Book(), _Reading(), quote, now=1.0,
+                                     force_direction=Direction.BUY_DEX_SELL_CEX)
+    assert opp.forced and opp.decision.trade and "REHEARSAL" in opp.decision.reason
+
+
+# -- funding and the sale inventory ------------------------------------------------------
+
+
+def _opportunity(direction=Direction.BUY_DEX_SELL_CEX, pnl=0.095) -> Opportunity:
+    priced = Executable(direction=direction, dex_quote=Decimal(20), dex_base=Decimal(3700), size=Decimal(3700),
+                        limit=Decimal("0.00543"), cex_filled=Decimal(3700), cex_quote=Decimal("20.165"),
+                        cex_fee=Decimal("0.06"), gas_usd=0.01, pnl_usd=pnl)
+    return Opportunity(direction=direction, condition=_condition(direction), decision=Decision(True, direction, "ok"),
+                       priced=priced, amount_in_raw=20 * 10**18, quoted_out_raw=3_700 * 10**18,
+                       limit=Decimal("0.00543"), cex_price=0.00545, book=_Book(), book_age=0.1,
+                       book_source="websocket", reading=_Reading(), decided_at=1.0)
+
+
+FUNDED = {"wallet USDT": Decimal(25), "wallet WOD": Decimal(0), "wallet BNB": Decimal("0.003"),
+          "kucoin WOD": Decimal(4000), "kucoin USDT": Decimal(25), "kucoin KCS": Decimal(0)}
+
+
+def test_a_funded_direction_has_no_problem():
+    assert funding_problem(_setup(), _opportunity(), FUNDED, Decimal("0.0001")) == ""
+
+
+@pytest.mark.parametrize("key, value, words", [
+    ("wallet USDT", Decimal(5), "the wallet holds 5 USDT"),
+    ("wallet BNB", Decimal(0), "for gas"),
+    ("kucoin WOD", Decimal(100), "KuCoin: WOD"),
+])
+def test_each_missing_balance_is_named(key, value, words):
+    balances = {**FUNDED, key: value}
+    assert words in funding_problem(_setup(), _opportunity(), balances, Decimal("0.0001"))
+
+
+def test_a_sale_on_chain_needs_the_wallets_token_and_kucoins_dollars():
+    problem = funding_problem(_setup(), _opportunity(Direction.BUY_CEX_SELL_DEX), FUNDED, Decimal("0.0001"))
+    assert "the wallet holds 0 WOD" in problem
+
+
+def test_the_sale_inventory_is_bought_only_when_short_and_affordable():
+    setup, settings = _setup(), Settings(notional=20.0, margin_bps=25.0)
+    enough = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(5000)}, 0.0054, 0.00547, 0.003)
+    assert enough.buy_size == 0
+    short = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(0), "kucoin USDT": Decimal(40)},
+                           0.0054, 0.00547, 0.003)
+    # 20 / 0.0054 = 3,703.7037 WOD, x1.03 room, x1.01 delivery headroom, on the 0.0001 step
+    assert short.needed >= Decimal("3852.5") and short.buy_size == short.needed
+    assert short.limit == setup.rules.round_price(Decimal("0.00547") * Decimal("1.0025"), "buy")
+    assert not short.problem
+    assert short.cost == short.buy_size * short.limit * Decimal("1.003")
+    poor = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(0), "kucoin USDT": Decimal(5)},
+                          0.0054, 0.00547, 0.003)
+    assert "KuCoin holds 5 USDT" in poor.problem
+
+
+# -- the gate ------------------------------------------------------------------------
+
+
+ALL_GOOD = dict(wanted=True, wallet_can_sign=True, simulated_funds=False, kucoin_key=True, preflight_problems=[],
+                force_direction="", private_send_route=True, blockers=[], halted="", confirmed=True)
+
+
+def test_everything_in_order_arms():
+    assert arming_gate(**ALL_GOOD) == (True, [])
+
+
+def test_not_asked_is_never_armed():
+    assert arming_gate(**{**ALL_GOOD, "wanted": False}) == (False, [])
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"wallet_can_sign": False}, "wallet key"),
+    ({"simulated_funds": True}, "wallet key"),
+    ({"kucoin_key": False}, "KuCoin key"),
+    ({"preflight_problems": ["the key has the Transfer permission"]}, "Transfer"),
+    ({"force_direction": Direction.BUY_DEX_SELL_CEX}, "dry run"),
+    ({"private_send_route": False}, "private send route"),
+    ({"blockers": ["exposed cycle 0xabc is not resolved"]}, "0xabc"),
+    ({"halted": "daily loss limit"}, "halted"),
+    ({"confirmed": False}, "confirmed"),
+])
+def test_each_missing_condition_refuses_on_its_own(change, words):
+    armed, problems = arming_gate(**{**ALL_GOOD, **change})
+    assert not armed and any(words in problem for problem in problems)
+
+
+# -- the loop ------------------------------------------------------------------------
+
+
+class _Clock:
+    def __init__(self):
+        self.now = 1_000.0
+
+    def __call__(self):
+        return self.now
+
+    async def sleep(self, seconds):
+        self.now += max(seconds, 0.001)
+
+
+class _Tape:
+    books = pools = 0
+
+    def start(self):
+        pass
+
+    async def stop(self):
+        pass
+
+
+class _Venues:
+    def __init__(self, balances=None, pool_error=None):
+        self._balances = dict(balances or FUNDED)
+        self.balance_reads = 0
+        self.previews = 0
+        self.pool_error = pool_error
+
+    def book(self):
+        return _Book(), 0.1, "websocket"
+
+    async def pool(self):
+        if self.pool_error:
+            raise self.pool_error
+        return _Reading()
+
+    async def quote(self, direction, amount):
+        return 3_700 * 10**18
+
+    async def balances(self):
+        self.balance_reads += 1
+        return dict(self._balances)
+
+    def prices(self):
+        return {"USDT": 1.0, "BNB": 600.0}
+
+    async def gas_price(self):
+        return 50_000_000
+
+    def tape(self):
+        return _Tape()
+
+    async def neighbours(self, block, tx_hash):
+        pass
+
+    async def hedge_preview(self, opp):
+        self.previews += 1
+        return {"body": "dry"}
+
+
+def _sent(pnl=0.05):
+    return CycleOutcome(direction=Direction.BUY_DEX_SELL_CEX, complete=True, pnl_usd=pnl,
+                        dex=SwapResult(tx_hash="0xabc", sent=True, mined=True, succeeded=True, block_number=9))
+
+
+class _Runner:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = 0
+
+    async def run(self, plan, symbol, direction, *, cex_price, prices_usd, notional_usd=None):
+        self.calls += 1
+        outcome = self.outcomes.pop(0) if self.outcomes else _sent()
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+def _loop(tmp_path, monkeypatch, *, outcomes=(), opportunities=None, armed=True, rails=None, venues=None,
+          differences=(), **settings):
+    clock = _Clock()
+    scripted = list(opportunities) if opportunities is not None else None
+
+    async def fake_price(*args, **kwargs):
+        if scripted is None:
+            return _condition(), _opportunity()
+        return (_condition(), scripted.pop(0)) if scripted else (_condition(direction=""), None)
+
+    monkeypatch.setattr(runner, "price_opportunity", fake_price)
+    monkeypatch.setattr(runner, "reconcile", lambda *a, **k: (list(differences), "as reported"))
+    defaults = dict(notional=20.0, max_cycles=3, interval_s=1.0, cooldown_s=5.0, observe_s=0.0,
+                    heartbeat_s=1e9, refresh_s=1e9)
+    defaults.update(settings)
+    loop = LiveLoop(setup=_setup(), settings=Settings(**defaults), config=None, venues=venues or _Venues(),
+                    cycle_runner=_Runner(outcomes), rails=rails or OpenRails(), armed=armed,
+                    wallet_address=TEST_ADDRESS, live_dir=tmp_path, clock=clock, sleep=clock.sleep,
+                    out=lambda line: None)
+    return loop
+
+
+@pytest.mark.asyncio
+async def test_it_stops_after_the_cycles_it_was_given_and_adds_up_the_pnl(tmp_path, monkeypatch):
+    loop = _loop(tmp_path, monkeypatch, outcomes=[_sent(0.05), _sent(-0.02), _sent(0.01)])
+    summary = await loop.run()
+    assert summary.cycles == summary.sent == summary.complete == 3
+    assert summary.pnl_usd == pytest.approx(0.04)
+    assert "--max-cycles 3" in summary.stopped
+    lines = (tmp_path / runner.LOG_NAME).read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 3
+    assert loop.venues.balance_reads == 1 + 3  # at the start, then after each sent cycle
+
+
+@pytest.mark.asyncio
+async def test_a_halt_stops_it_before_anything_runs(tmp_path, monkeypatch):
+    rails = OpenRails()
+    rails.halted = "KILL file present"
+    loop = _loop(tmp_path, monkeypatch, rails=rails)
+    summary = await loop.run()
+    assert summary.cycles == 0 and "KILL" in summary.stopped and loop.cycle_runner.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_ctrl_c_stops_it_before_the_next_step(tmp_path, monkeypatch):
+    loop = _loop(tmp_path, monkeypatch, outcomes=[_sent()])
+    loop.stop_requested = True
+    summary = await loop.run()
+    assert summary.cycles == 0 and "Ctrl+C" in summary.stopped
+
+
+@pytest.mark.asyncio
+async def test_the_time_limit_stops_it(tmp_path, monkeypatch):
+    loop = _loop(tmp_path, monkeypatch, opportunities=[], until=1_010.0)
+    summary = await loop.run()
+    assert summary.cycles == 0 and "time is up" in summary.stopped
+
+
+@pytest.mark.asyncio
+async def test_an_unfunded_direction_is_skipped_not_traded(tmp_path, monkeypatch):
+    venues = _Venues(balances={**FUNDED, "wallet USDT": Decimal(0)})
+    loop = _loop(tmp_path, monkeypatch, venues=venues, until=1_005.0)
+    summary = await loop.run()
+    assert loop.cycle_runner.calls == 0 and summary.skipped_unfunded > 0
+
+
+@pytest.mark.asyncio
+async def test_a_failed_reconciliation_halts_the_loop(tmp_path, monkeypatch):
+    rails = OpenRails()
+    loop = _loop(tmp_path, monkeypatch, outcomes=[_sent()], rails=rails,
+                 differences=["kucoin USDT: expected 25, venue reports 20"])
+    summary = await loop.run()
+    assert summary.sent == 1 and "reconciliation" in rails.halted and "halted" in summary.stopped
+
+
+@pytest.mark.asyncio
+async def test_refusals_before_sending_stop_it_after_too_many(tmp_path, monkeypatch):
+    refused = CycleOutcome(direction=Direction.BUY_DEX_SELL_CEX, reason="swap refused: simulation below minimum")
+    loop = _loop(tmp_path, monkeypatch, outcomes=[refused] * runner.MAX_REFUSALS_IN_A_ROW, max_cycles=100)
+    summary = await loop.run()
+    assert summary.cycles == 0 and summary.refused == runner.MAX_REFUSALS_IN_A_ROW
+    assert "refused before sending" in summary.stopped
+
+
+@pytest.mark.asyncio
+async def test_an_armed_swap_that_was_not_sent_never_previews_a_hedge(tmp_path, monkeypatch):
+    """Unsent while armed, a 'preview' would be a real order hedging nothing."""
+    unsent = CycleOutcome(direction=Direction.BUY_DEX_SELL_CEX, reason="simulated output below the minimum",
+                          dex=SwapResult(sent=False, reason="simulated output below the minimum"))
+    venues = _Venues()
+    loop = _loop(tmp_path, monkeypatch, outcomes=[unsent], venues=venues, max_cycles=1)
+    await loop.run()
+    assert venues.previews == 0
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_previews_the_hedge(tmp_path, monkeypatch):
+    unsent = CycleOutcome(direction=Direction.BUY_DEX_SELL_CEX, reason="not armed",
+                          dex=SwapResult(sent=False, reason="not armed"))
+    venues = _Venues()
+    loop = _loop(tmp_path, monkeypatch, outcomes=[unsent], venues=venues, max_cycles=1, armed=False)
+    summary = await loop.run()
+    assert venues.previews == 1 and summary.cycles == 1 and summary.sent == 0
+
+
+@pytest.mark.asyncio
+async def test_read_errors_are_retried_then_stop_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "MAX_READ_ERRORS_IN_A_ROW", 5)
+    venues = _Venues(pool_error=ConnectionError("node down"))
+
+    async def real_price(*args, **kwargs):
+        pytest.fail("no pricing without a pool reading")
+
+    loop = _loop(tmp_path, monkeypatch, venues=venues)
+    monkeypatch.setattr(runner, "price_opportunity", real_price)
+    summary = await loop.run()
+    assert "5 market reads in a row failed" in summary.stopped
+
+
+@pytest.mark.asyncio
+async def test_an_error_inside_a_cycle_halts(tmp_path, monkeypatch):
+    rails = OpenRails()
+    loop = _loop(tmp_path, monkeypatch, outcomes=[RuntimeError("boom")], rails=rails)
+    summary = await loop.run()
+    assert "unexpected error during a cycle" in rails.halted and "halted" in summary.stopped
+
+
+def test_a_forced_direction_never_runs_armed(tmp_path, monkeypatch):
+    with pytest.raises(UnsafePlan):
+        _loop(tmp_path, monkeypatch, armed=True, force_direction=Direction.BUY_DEX_SELL_CEX)

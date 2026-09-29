@@ -135,6 +135,9 @@ async def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resolve", type=str, default="", metavar="TX_OR_CLIENTOID",
                         help="write off an exposure or transaction a human has reconciled")
     parser.add_argument("--note", type=str, default="", help="what was done, for --resolve")
+    parser.add_argument("--env-file", type=str, default="",
+                        help="the key file, read when run from the command line (default: .env in the "
+                             "arbsim-keys folder of your user folder; 'none' to skip)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.ERROR, format="%(asctime)s %(message)s")
 
@@ -361,4 +364,11 @@ async def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from arbsim.live import envfile
+
+    envfile.load_for_script(sys.argv[1:])
+    if sys.platform == "win32":
+        # the selector loop, as every dry run used: the proactor loop prints a
+        # harmless "Event loop is closed" traceback at exit on Python 3.10
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     raise SystemExit(asyncio.run(main()))

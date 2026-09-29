@@ -198,6 +198,67 @@ def test_a_v2_swap_is_read_as_in_minus_out():
     assert live_report.pool_flow("swap v2", data) == (-4_600 * 10**18, 25 * 10**18)
 
 
+class _Swap3700:
+    """Spent 20 USDT; the quote said 3,700 WOD and 3,695 arrived."""
+
+    async def execute(self, plan, notional_usd=None):
+        return SwapResult(tx_hash="0xabc", sent=True, mined=True, succeeded=True, gas_used=100_000,
+                          effective_gas_price=10**9, block_number=9, simulated_out_raw=3_700 * 10**18,
+                          delivered_out_raw=3_695 * 10**18)
+
+    async def decimals(self, chain, token):
+        return 18
+
+
+class _Hedge3695(_Hedge):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
+        return Fill.from_status({"id": order_id, "isActive": False, "dealSize": "3695", "dealFunds": "20.13",
+                                 "fee": "0.06039", "feeCurrency": "USDT"})
+
+
+@pytest.mark.asyncio
+async def test_a_session_journal_is_cut_into_its_cycles(tmp_path, monkeypatch, capsys):
+    from arbsim.live import runner
+    from arbsim.live.runner import LiveLoop, Settings
+
+    from .test_evm_trade import TEST_ADDRESS
+    from .test_live_runner import _Clock, _condition, _opportunity, _setup, _Venues
+
+    async def always_trade(*args, **kwargs):
+        return _condition(), _opportunity()
+
+    monkeypatch.setattr(runner, "price_opportunity", always_trade)
+    monkeypatch.setattr(runner, "reconcile", lambda *a, **k: ([], "as reported"))
+    rails, clock = OpenRails(), _Clock()
+    path = journal.open_journal(tmp_path / "journal", "WOD_run")
+    try:
+        journal.event("run_start", token="WOD", notional_usd=20.0)
+        loop = LiveLoop(
+            setup=_setup(), settings=Settings(notional=20.0, max_cycles=2, interval_s=1.0, cooldown_s=1.0,
+                                              observe_s=0.0, heartbeat_s=1e9, refresh_s=1e9),
+            config=None, venues=_Venues(), cycle_runner=CycleRunner(trader=_Swap3700(), cex=_Hedge3695(), rails=rails),
+            rails=rails, armed=True, wallet_address=TEST_ADDRESS, live_dir=tmp_path, clock=clock, sleep=clock.sleep,
+            out=lambda line: None,
+        )
+        summary = await loop.run()
+    finally:
+        journal.close_journal()
+    booked = -20 + 20.13 - 0.06039 - 0.06
+    assert summary.complete == 2 and summary.pnl_usd == pytest.approx(2 * booked)
+    rows = live_report.load(path)
+    slices = live_report.cycles(rows)
+    assert len(slices) == 2
+    for piece in slices:
+        why = live_report.explain(piece)
+        assert why["realised"] == pytest.approx(booked)
+        assert why["unexplained"] == pytest.approx(0.0, abs=1e-9)
+        assert why["parts"]["hedge_size"] == pytest.approx((3695 - 3700) * (20.165 / 3700))
+    lines = "\n".join(live_report.session(rows, slices))
+    assert "2 cycles, 2 sent, 2 complete" in lines
+    assert live_report.main([str(path)]) == 0
+    assert "CYCLE 2 of 2" in capsys.readouterr().out
+
+
 def test_the_report_only_reads():
     """It imports the standard library alone: no trader, no network, no key."""
     tree = ast.parse(REPORT.read_text(encoding="utf-8"))

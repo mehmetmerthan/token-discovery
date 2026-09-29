@@ -6,3 +6,8 @@ __pycache__/
 .coverage
 runs/
 .claude/worktrees/
+
+# the operator's keys: never in the repository (arbsim/live/envfile.py keeps them in %USERPROFILE%\arbsim-keys)
+.env
+*.env
+arbsim-keys/

@@ -214,6 +214,9 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
                         help="keep recording the book and the pool this long after a sent cycle (the journal)")
     parser.add_argument("--journal-dir", type=str, default="",
                         help="where the run's journal goes (default <live-dir>/journal)")
+    parser.add_argument("--env-file", type=str, default="",
+                        help="the key file, read when run from the command line (default: .env in the "
+                             "arbsim-keys folder of your user folder; 'none' to skip)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.ERROR, format="%(asctime)s %(message)s")
     # The journal takes every message down to DEBUG; the console shows errors only.
@@ -837,4 +840,11 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
 
 
 if __name__ == "__main__":
+    from arbsim.live import envfile
+
+    envfile.load_for_script(sys.argv[1:])
+    if sys.platform == "win32":
+        # the selector loop, as every dry run used: the proactor loop prints a
+        # harmless "Event loop is closed" traceback at exit on Python 3.10
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
     raise SystemExit(asyncio.run(main()))

@@ -1,12 +1,19 @@
-"""The live scripts cannot arm, and their small pure parts do what they say.
+"""The live scripts arm only through one gate, and their small pure parts do what they say.
 
-``live_once``, ``live_status``, ``rehearse_live`` and ``kucoin_preflight``
-are the scripts an operator runs by hand.  The property that matters most is
-one no fixture can show by running them: that no path through them
-constructs a trader that can send.  So their source is read here, and every
-construction of a trader or the rails must say ``armed=False`` in so many
-words, with no flag, no environment read and no config key that could change
-it.
+``live_once``, ``live_status``, ``rehearse_live``, ``kucoin_preflight`` and
+``live_run`` are the scripts an operator runs by hand.  The property that
+matters most is one no fixture can show by running them: which paths through
+them construct a trader that can send.  So their source is read here, and
+every construction of a trader or the rails must say ``armed=False`` in so
+many words, with no flag, no environment read and no config key that could
+change it -- with one exception.
+
+**The exception, authorised by the operator on 2026-09-29** ("Do everything
+necessary to get it running live"): ``live_run`` may build its traders and
+rails with ``armed=armed``, where ``armed`` is bound exactly once in the
+file, as the first result of ``arming_gate(...)`` (``arbsim.live.runner``),
+and its one option that mentions arming is ``--arm``.  Every other rule below
+binds it as it binds the rest.
 
 The second review showed the literal check alone was not enough: an
 edit could arm a trader after construction -- ``replace(trader, armed=...)``,
@@ -28,7 +35,11 @@ import pytest
 from arbsim.live.evm_trade import encode_swap_v2
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-LIVE_SCRIPTS = ("live_once.py", "live_status.py", "rehearse_live.py", "kucoin_preflight.py")
+LIVE_SCRIPTS = ("live_once.py", "live_status.py", "rehearse_live.py", "kucoin_preflight.py", "live_run.py")
+ARMING_SCRIPTS = ("live_run.py",)
+"""The scripts that may arm, and only with the name the gate binds."""
+ARMED_NAME = "armed"
+GATE = "arming_gate"
 ARMABLE = ("EvmTrader", "KuCoinTrader", "SafetyRails")
 SEALED_ATTRIBUTES = ("armed", "_armed", "rails", "rpc", "_sealed")
 BYPASSES = ("setattr", "delattr", "__setattr__", "__delattr__", "__dict__", "vars", "__setitem__")
@@ -42,6 +53,44 @@ def _called(node: ast.Call) -> str:
     return node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
 
 
+def _allowed(name: str, value: ast.AST) -> bool:
+    """The literal ``False``, or -- in a script allowed to arm -- the gate's name."""
+    if isinstance(value, ast.Constant) and value.value is False:
+        return True
+    return name in ARMING_SCRIPTS and isinstance(value, ast.Name) and value.id == ARMED_NAME
+
+
+def _bindings(tree: ast.Module, wanted: str) -> list[ast.AST]:
+    """Every node that binds ``wanted`` as a name: assignments of any kind,
+    loop and with targets, walrus, arguments, imports, global and nonlocal."""
+    found: list[ast.AST] = []
+    for node in ast.walk(tree):
+        targets: list[ast.AST] = []
+        if isinstance(node, ast.Assign):
+            targets = list(node.targets)
+        elif isinstance(node, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr)):
+            targets = [node.target]
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            targets = [node.target]
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            targets = [item.optional_vars for item in node.items if item.optional_vars is not None]
+        elif isinstance(node, ast.ExceptHandler) and node.name == wanted:
+            found.append(node)
+        elif isinstance(node, ast.arg) and node.arg == wanted:
+            found.append(node)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            if any((alias.asname or alias.name).split(".")[0] == wanted for alias in node.names):
+                found.append(node)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)) and wanted in node.names:
+            found.append(node)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == wanted:
+            found.append(node)
+        for target in targets:
+            if any(isinstance(part, ast.Name) and part.id == wanted for part in ast.walk(target)):
+                found.append(node)
+    return found
+
+
 class TestNothingHereCanArm:
     @pytest.mark.parametrize("name", LIVE_SCRIPTS)
     def test_every_trader_and_the_rails_are_built_with_armed_false_literally(self, name):
@@ -51,8 +100,9 @@ class TestNothingHereCanArm:
             armed = [k for k in call.keywords if k.arg == "armed"]
             assert len(armed) == 1, f"{name}:{call.lineno} {_called(call)} does not say armed=False"
             value = armed[0].value
-            assert isinstance(value, ast.Constant) and value.value is False, (
+            assert _allowed(name, value), (
                 f"{name}:{call.lineno} arms from something other than the literal False"
+                + (" or the gate's name" if name in ARMING_SCRIPTS else "")
             )
             assert not any(k.arg is None for k in call.keywords), f"{name}:{call.lineno} passes **kwargs"
 
@@ -62,9 +112,34 @@ class TestNothingHereCanArm:
         for call in (n for n in ast.walk(_tree(name)) if isinstance(n, ast.Call)):
             for keyword in call.keywords:
                 if keyword.arg == "armed":
-                    assert isinstance(keyword.value, ast.Constant) and keyword.value.value is False, (
+                    assert _allowed(name, keyword.value), (
                         f"{name}:{call.lineno} {_called(call)}(armed=...) is not the literal False"
                     )
+
+    @pytest.mark.parametrize("name", LIVE_SCRIPTS)
+    def test_only_the_arming_scripts_name_the_gate_or_bind_its_name(self, name):
+        tree = _tree(name)
+        gate_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _called(n) == GATE]
+        bindings = _bindings(tree, ARMED_NAME)
+        if name not in ARMING_SCRIPTS:
+            assert not gate_calls and not bindings, f"{name} names the arming gate or binds '{ARMED_NAME}'"
+            return
+        assert len(bindings) == 1, f"{name} binds '{ARMED_NAME}' {len(bindings)} times, not once"
+        (binding,) = bindings
+        assert isinstance(binding, ast.Assign) and len(binding.targets) == 1, f"{name}:{binding.lineno}"
+        target = binding.targets[0]
+        assert isinstance(target, ast.Tuple) and isinstance(target.elts[0], ast.Name), (
+            f"{name}:{binding.lineno} '{ARMED_NAME}' is not the first of a tuple unpacked from the gate"
+        )
+        assert target.elts[0].id == ARMED_NAME
+        assert all(not (isinstance(e, ast.Name) and e.id == ARMED_NAME) for e in target.elts[1:])
+        value = binding.value
+        assert isinstance(value, ast.Call) and _called(value) == GATE, (
+            f"{name}:{binding.lineno} '{ARMED_NAME}' comes from {ast.unparse(value)[:60]}, not {GATE}(...)"
+        )
+        assert not any(k.arg is None for k in value.keywords) and not value.args, (
+            f"{name}:{binding.lineno} the gate is called with positional or ** arguments"
+        )
 
     @pytest.mark.parametrize("name", LIVE_SCRIPTS)
     def test_nothing_assigns_arming_the_rails_or_the_rpc_after_construction(self, name):
@@ -161,7 +236,12 @@ class TestNothingHereCanArm:
             for arg in node.args
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
         ]
-        assert options and not any("arm" in option.lower() for option in options)
+        arming = [option for option in options if "arm" in option.lower()]
+        assert options
+        if name in ARMING_SCRIPTS:
+            assert arming == ["--arm"], f"{name}: options mentioning arming are {arming}, not just --arm"
+        else:
+            assert not arming, f"{name}: {arming}"
         attributes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
         assert "environ" not in attributes and "getenv" not in attributes
 
@@ -172,6 +252,33 @@ class TestNothingHereCanArm:
         monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("input() must not be reached"))
         assert live_once.ask_at_terminal("POP 50.00") is None
         assert "typed at a terminal" in capsys.readouterr().out
+
+    def test_the_session_confirmation_refuses_piped_input(self, monkeypatch, capsys):
+        from scripts import live_run
+
+        monkeypatch.setattr(live_run.sys, "stdin", io.StringIO("LIVE WOD 20.00\n"))
+        monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("input() must not be reached"))
+        assert live_run.ask_at_terminal("LIVE WOD 20.00") is None
+        assert "typed at a terminal" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("snippet", [
+        "armed = True",
+        "armed, why = True, []",
+        "armed |= True",
+        "for armed in (True,): pass",
+        "armed, problems = arming_gate(**options)",
+        "armed, problems = some_other_gate(wanted=True)",
+        "def f(armed=True): return armed",
+        "(armed := True)",
+    ])
+    def test_a_second_way_to_bind_the_gates_name_would_be_caught(self, snippet, monkeypatch):
+        """Appended to live_run's source, each edit fails the binding check."""
+        source = (SCRIPTS / "live_run.py").read_text(encoding="utf-8") + "\n" + snippet + "\n"
+        monkeypatch.setattr(
+            __import__(__name__, fromlist=["_tree"]), "_tree", lambda name: ast.parse(source)
+        )
+        with pytest.raises(AssertionError):
+            self.test_only_the_arming_scripts_name_the_gate_or_bind_its_name("live_run.py")
 
 
 class TestRehearsalDecoding:

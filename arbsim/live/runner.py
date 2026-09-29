@@ -1,0 +1,697 @@
+"""The live loop: one route watched every second, traded whenever the decision says so.
+
+``scripts/live_run.py`` builds the pieces and hands them to ``LiveLoop``; this
+module holds the loop and its arithmetic, so each part can be tested without a
+chain or an exchange.
+
+*The decision* is ``live_once``'s, on the same functions: the engine's taker
+condition on the websocket book and the pool's price, then the cycle priced
+from the pool's quoter for the exact amount and the book walked only to the
+hedge's limit (``arbsim.live.once``).  Both must agree.  There is no second
+pricing at send time because there is no person in between: the cycle is
+sent on the prices it was decided on, less than a second old.
+
+*The operator confirms the session, not each cycle.*  ``live_run`` prints the
+route, the caps, the balances and anything it will buy or approve, and asks
+for one typed phrase; ``arming_gate`` then decides, once, whether the traders
+are built armed.  From there the loop trades within the rails until a stop:
+
+* ``--max-cycles`` cycles have been carried out;
+* ``--hours`` have passed;
+* the rails halt: the daily loss limit, an exposure (a hedge that did not
+  fill, a transaction of unknown fate), a reconciliation that disagrees, or
+  the ``KILL`` file the operator can create at any time;
+* the operator presses Ctrl+C (the loop finishes the step it is on first);
+* too many cycles in a row were refused before anything was sent.
+
+*Funding is checked per direction.*  A cycle that buys on chain spends the
+wallet's USDT and sells the token held on KuCoin; one that sells on chain
+spends the wallet's token and buys on KuCoin with USDT.  Nothing moves money
+between the venues: a direction the balances cannot fund is skipped, and
+cycles in opposite directions refill each other.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from dataclasses import asdict, dataclass, field, replace
+from decimal import ROUND_CEILING, Decimal
+from pathlib import Path
+from typing import Callable
+
+from . import journal
+from .cycle import HEDGE_HEADROOM, Direction
+from .evm_trade import SwapPlan, UnsafePlan
+from .journal import book_fields
+from .kucoin_trade import SymbolRules, format_decimal, to_decimal
+from .once import (
+    Decision,
+    Executable,
+    TakerCondition,
+    append_record,
+    cex_needs,
+    cycle_tolerances,
+    decide,
+    executable,
+    expected_after,
+    gas_budget_wei,
+    kcs_fee_reading,
+    min_out_raw,
+    quote_raw_for_usd,
+    raw_from_units,
+    reconcile_cycle,
+    sale_size,
+    short_of,
+    taker_condition,
+    units_from_raw,
+)
+
+LOG_NAME = "live_run.jsonl"
+
+MAX_REFUSALS_IN_A_ROW = 20
+"""Cycles refused before anything was sent, in a row, after which the loop
+stops: something about the route is wrong, and retrying it every few
+seconds only spends the day's order count."""
+
+MAX_READ_ERRORS_IN_A_ROW = 120
+"""Failed market reads in a row (about two minutes at one a second) after
+which the loop stops rather than watching a market it cannot see."""
+
+INVENTORY_PRICE_ROOM = Decimal("1.03")
+"""The sale inventory is sized for the notional at the pool's price less 3%:
+a cheaper pool buys more tokens for the same dollars, and the hedge sells
+all of them."""
+
+
+# -- the route, fixed for the session ------------------------------------------------
+
+
+@dataclass
+class RouteSetup:
+    """Everything about the route that does not change while the loop runs."""
+
+    route: object
+    """The discovery route (``TwoPointRoute``): its pool snapshot and gas figure."""
+    symbol: str
+    chain: str
+    dex: str
+    pool: str
+    base: str
+    quote: str
+    base_symbol: str
+    quote_symbol: str
+    native: str
+    kind: str
+    fee_bps: float | None
+    stable: bool | None
+    factory: str
+    """The pool's factory as its identity reports it (for the quoter)."""
+    pool_factory: str
+    """``factory()`` read from the pool (for the router's verification)."""
+    base_decimals: int
+    quote_decimals: int
+    rules: SymbolRules
+
+    def sides(self, direction: str) -> tuple[str, str, int, int, str, str]:
+        """(token in, token out, decimals in, decimals out, symbol in, symbol out)."""
+        if direction == Direction.BUY_DEX_SELL_CEX:
+            return (self.quote, self.base, self.quote_decimals, self.base_decimals,
+                    self.quote_symbol, self.base_symbol)
+        if direction == Direction.BUY_CEX_SELL_DEX:
+            return (self.base, self.quote, self.base_decimals, self.quote_decimals,
+                    self.base_symbol, self.quote_symbol)
+        raise ValueError(f"unknown direction {direction!r}")
+
+
+@dataclass
+class Settings:
+    notional: float
+    slippage_bps: int = 50
+    margin_bps: float = 25.0
+    min_profit_usd: float = 0.0
+    max_cycles: int = 10
+    until: float = float("inf")
+    """Wall-clock time after which no new cycle starts."""
+    interval_s: float = 1.0
+    cooldown_s: float = 10.0
+    observe_s: float = 20.0
+    heartbeat_s: float = 10.0
+    refresh_s: float = 60.0
+    """How often idle balances are read again, so a cycle starts from fresh ones."""
+    kcs_discount: float = 0.2
+    check_cex_funds: bool = True
+    force_direction: str = ""
+    """Dry runs only: carry a cycle through in this direction whatever the
+    decision, so the whole path can be inspected on a quiet market."""
+
+
+@dataclass
+class Opportunity:
+    """One direction, priced on one snapshot, and the decision on it."""
+
+    direction: str
+    condition: TakerCondition
+    decision: Decision
+    priced: Executable
+    amount_in_raw: int
+    quoted_out_raw: int
+    limit: Decimal
+    cex_price: float
+    book: object
+    book_age: float
+    book_source: str
+    reading: object
+    decided_at: float
+    forced: bool = False
+
+
+async def price_opportunity(
+    setup: RouteSetup,
+    config: object,
+    settings: Settings,
+    book: object,
+    reading: object,
+    quote_out: Callable,
+    *,
+    now: float,
+    book_age: float = 0.0,
+    book_source: str = "",
+    force_direction: str = "",
+) -> tuple[TakerCondition, Opportunity | None]:
+    """The engine's condition on this snapshot and, when it points a way, that
+    direction priced from the pool's quoter and the book inside the hedge's limit.
+
+    ``quote_out(direction, amount_in_raw)`` asks the pool's quoter; it is
+    called only when the condition is met (or a rehearsal forces a direction),
+    so a quiet market costs one pool read a second and nothing more.
+    """
+    snapshot = setup.route.pool.repriced(
+        price_native=reading.price_native, reserve_base=reading.reserve_base,
+        reserve_quote=reading.reserve_quote, observed_at=reading.observed_at, fee_bps=setup.fee_bps,
+    )
+    condition = taker_condition(replace(setup.route, pool=snapshot), snapshot.to_pool(), book, config,
+                                settings.notional, now=now)
+    direction = force_direction or condition.direction
+    if not direction:
+        return condition, None
+    margin = to_decimal(settings.margin_bps) / Decimal(10_000)
+    rules = setup.rules
+    if direction == Direction.BUY_DEX_SELL_CEX:
+        amount_in = quote_raw_for_usd(settings.notional, 1.0, setup.quote_decimals)
+        out = await quote_out(direction, amount_in)
+        if not out:
+            return condition, None
+        cex_price = book.best_bid
+        limit = rules.round_price(to_decimal(cex_price) * (1 - margin), "sell")
+        priced = executable(
+            direction, dex_quote=units_from_raw(amount_in, setup.quote_decimals),
+            dex_base=units_from_raw(out, setup.base_decimals), rules=rules, book=book, limit=limit,
+            taker_fee=condition.taker_fee, gas_usd=setup.route.gas_usd,
+        )
+    else:
+        reference = condition.reference or snapshot.price_usd
+        size = sale_size(settings.notional, reference, rules)
+        amount_in = raw_from_units(size, setup.base_decimals)
+        if amount_in <= 0:
+            return condition, None
+        out = await quote_out(direction, amount_in)
+        if not out:
+            return condition, None
+        cex_price = book.best_ask
+        limit = rules.round_price(to_decimal(cex_price) * (1 + margin), "buy")
+        priced = executable(
+            direction, dex_quote=units_from_raw(out, setup.quote_decimals), dex_base=size, rules=rules,
+            book=book, limit=limit, taker_fee=condition.taker_fee, gas_usd=setup.route.gas_usd,
+        )
+    decision = decide(condition, {direction: priced}, settings.min_profit_usd)
+    forced = bool(force_direction)
+    if forced:
+        decision = Decision(True, direction, f"REHEARSAL, carried through as {direction} (the decision: "
+                                             f"{'trade' if decision.trade else decision.reason})")
+    return condition, Opportunity(
+        direction=direction, condition=condition, decision=decision, priced=priced, amount_in_raw=amount_in,
+        quoted_out_raw=int(out), limit=limit, cex_price=cex_price, book=book, book_age=book_age,
+        book_source=book_source, reading=reading, decided_at=now, forced=forced,
+    )
+
+
+def funding_problem(
+    setup: RouteSetup,
+    opp: Opportunity,
+    balances: dict[str, Decimal],
+    gas_needed: Decimal,
+    *,
+    check_cex: bool = True,
+) -> str:
+    """Why the balances cannot fund this direction now, or ""."""
+    _, _, decimals_in, _, symbol_in, _ = setup.sides(opp.direction)
+    problems = []
+    spends = units_from_raw(opp.amount_in_raw, decimals_in)
+    held = balances.get(f"wallet {symbol_in}", Decimal(0))
+    if held < spends:
+        problems.append(f"the wallet holds {format_decimal(held)} {symbol_in}, the swap spends {format_decimal(spends)}")
+    gas_held = balances.get(f"wallet {setup.native}", Decimal(0))
+    if gas_held < gas_needed:
+        problems.append(f"the wallet holds {format_decimal(gas_held)} {setup.native} for gas, "
+                        f"{format_decimal(gas_needed)} budgeted")
+    if check_cex:
+        needs = cex_needs(opp.direction, setup.rules, opp.priced.size, opp.limit, opp.condition.taker_fee)
+        short = short_of(needs, {c: balances.get(f"kucoin {c}", Decimal(0)) for c in needs})
+        if short:
+            problems.append(f"KuCoin: {short}")
+    return "; ".join(problems)
+
+
+@dataclass
+class InventoryPlan:
+    """What the exchange must hold to hedge a buy on chain, and what to buy there."""
+
+    needed: Decimal
+    held: Decimal
+    buy_size: Decimal
+    limit: Decimal
+    cost: Decimal
+    """Quote the buy can spend at most, fee included."""
+    problem: str = ""
+
+
+def inventory_plan(
+    setup: RouteSetup,
+    settings: Settings,
+    balances: dict[str, Decimal],
+    reference: float,
+    best_ask: float,
+    taker_fee: float,
+) -> InventoryPlan:
+    """The token KuCoin must hold for a cycle that buys on chain and sells
+    there, and the buy that tops it up from the account's USDT.
+
+    The hedge sells whatever the swap delivers: the notional at the pool's
+    price, more if the pool is cheaper when the cycle comes (3% room), plus
+    the delivery headroom the preflight always asks for.  The buy is an IOC
+    limit ``--margin-bps`` above the best ask, like every order here.
+    """
+    rules = setup.rules
+    base_size = sale_size(settings.notional, reference, rules) * INVENTORY_PRICE_ROOM
+    needed = cex_needs(Direction.BUY_DEX_SELL_CEX, rules, base_size, Decimal(0), taker_fee)[rules.base_currency]
+    held = balances.get(f"kucoin {setup.base_symbol}", Decimal(0))
+    if held >= needed:
+        return InventoryPlan(needed=needed, held=held, buy_size=Decimal(0), limit=Decimal(0), cost=Decimal(0))
+    margin = to_decimal(settings.margin_bps) / Decimal(10_000)
+    limit = rules.round_price(to_decimal(best_ask) * (1 + margin), "buy")
+    shortfall = needed - held
+    increment = rules.base_increment
+    buy_size = (shortfall / increment).to_integral_value(rounding=ROUND_CEILING) * increment
+    buy_size = max(buy_size, rules.base_min_size)
+    cost = buy_size * limit * (1 + to_decimal(taker_fee))
+    plan = InventoryPlan(needed=needed, held=held, buy_size=buy_size, limit=limit, cost=cost)
+    usdt = balances.get(f"kucoin {setup.quote_symbol}", Decimal(0))
+    refusal = rules.refusal(size=buy_size, price=limit)
+    if refusal:
+        plan.problem = f"the buy cannot be placed: {refusal}"
+    elif usdt < cost:
+        plan.problem = (f"KuCoin holds {format_decimal(usdt)} {setup.quote_symbol}; buying "
+                        f"{format_decimal(buy_size)} {setup.base_symbol} needs {format_decimal(cost)}")
+    return plan
+
+
+def reconcile(
+    setup: RouteSetup,
+    before: dict[str, Decimal],
+    after: dict[str, Decimal],
+    outcome: object,
+    opp: Opportunity,
+    *,
+    prices: dict[str, float],
+    gas_price_wei: int,
+    kcs_discount: float,
+) -> tuple[list[str], str]:
+    """Both venues' balances against what the cycle reports, as ``live_once`` does."""
+    buys = opp.direction == Direction.BUY_DEX_SELL_CEX
+    expected, unknown = expected_after(
+        before, outcome, amount_in_raw=opp.amount_in_raw, buys_base=buys, base_symbol=setup.base_symbol,
+        quote_symbol=setup.quote_symbol, native_symbol=setup.native, base_decimals=setup.base_decimals,
+        quote_decimals=setup.quote_decimals,
+    )
+    if unknown:
+        return [unknown], ""
+    tolerances = cycle_tolerances(
+        base_symbol=setup.base_symbol, quote_symbol=setup.quote_symbol, native_symbol=setup.native,
+        base_decimals=setup.base_decimals, quote_decimals=setup.quote_decimals,
+        base_increment=setup.rules.base_increment, gas_allowance_wei=gas_budget_wei(gas_price_wei, True),
+    )
+    alternatives = []
+    reading = kcs_fee_reading(expected, outcome, base_symbol=setup.base_symbol, quote_symbol=setup.quote_symbol,
+                              cex_price=opp.cex_price, prices_usd=prices, kcs_discount=kcs_discount)
+    if reading is not None:
+        alternatives.append(("the fee paid in KCS at the discount", *reading))
+    return reconcile_cycle(expected, after, tolerances, alternatives)
+
+
+# -- arming ------------------------------------------------------------------------------
+
+
+def arming_gate(
+    *,
+    wanted: bool,
+    wallet_can_sign: bool,
+    simulated_funds: bool,
+    kucoin_key: bool,
+    preflight_problems: list[str],
+    force_direction: str,
+    private_send_route: bool,
+    blockers: list[str],
+    halted: str,
+    confirmed: bool,
+) -> tuple[bool, list[str]]:
+    """Whether this session's traders are built armed, and why not.
+
+    The one place arming is decided (``tests/test_live_scripts.py`` holds
+    ``live_run`` to it).  Armed only when asked for (``--arm``) and every
+    condition holds: a key that can sign for the wallet's own funds, a KuCoin
+    key whose preflight found nothing at all, no rehearsal, a private send
+    route, a clean audit log, no halt, and the session confirmed by a person
+    at the terminal.  Asked for and refused, the caller stops; it does not
+    fall back to a dry run the operator did not ask for.
+    """
+    if not wanted:
+        return False, []
+    problems: list[str] = []
+    if not wallet_can_sign or simulated_funds:
+        problems.append("no wallet key that can sign (ARBSIM_EVM_PRIVATE_KEY)")
+    if not kucoin_key:
+        problems.append("no KuCoin key (KUCOIN_API_KEY, KUCOIN_API_SECRET, KUCOIN_API_PASSPHRASE)")
+    problems.extend(f"KuCoin preflight: {problem}" for problem in preflight_problems)
+    if force_direction:
+        problems.append("--rehearse-direction carries refused cycles through, which only a dry run may do")
+    if not private_send_route:
+        problems.append("the chain has no private send route")
+    problems.extend(f"the audit log shows something open: {blocker}" for blocker in blockers)
+    if halted:
+        problems.append(f"the rails are halted: {halted}")
+    if not confirmed:
+        problems.append("the session was not confirmed at the terminal")
+    return not problems, problems
+
+
+# -- the loop ----------------------------------------------------------------------------
+
+
+@dataclass
+class Summary:
+    started_at: float = field(default_factory=time.time)
+    cycles: int = 0
+    """Cycles whose swap was built: sent when armed, rehearsed when not."""
+    sent: int = 0
+    complete: int = 0
+    exposed: int = 0
+    refused: int = 0
+    skipped_unfunded: int = 0
+    pnl_usd: float = 0.0
+    stopped: str = ""
+
+    def line(self) -> str:
+        return (f"{self.cycles} cycles ({self.sent} sent, {self.complete} complete, {self.exposed} exposed), "
+                f"{self.refused} refused before sending, realised P&L ${self.pnl_usd:,.4f}")
+
+
+class LiveLoop:
+    """Watches the route and runs a cycle whenever the decision says so.
+
+    ``venues`` does every read and every preview (``scripts/live_run.py``'s
+    ``Venues``, or a fake in the tests):
+
+    * ``book()`` -> ``(book, age_s, source)`` or ``None``;
+    * ``await pool()`` -> the pool's reading or ``None``;
+    * ``await quote(direction, amount_in_raw)`` -> the quoter's output or ``None``;
+    * ``await balances()`` -> ``{"wallet USDT": Decimal, "kucoin WOD": ..., ...}``;
+    * ``prices()`` -> dollars per unit of the gas coin and fee currencies;
+    * ``await gas_price()`` -> wei;
+    * ``tape()`` -> an object with ``start()``, ``await stop()``, ``books``, ``pools``;
+    * ``await neighbours(block, tx_hash)`` -> journals the pool's swaps around ours;
+    * ``await hedge_preview(opp)`` -> the hedge as it would be sent, for a dry run.
+    """
+
+    def __init__(self, *, setup: RouteSetup, settings: Settings, config: object, venues: object,
+                 cycle_runner: object, rails: object, armed: bool, wallet_address: str, live_dir: Path,
+                 clock: Callable[[], float] = time.time, sleep: Callable = asyncio.sleep,
+                 out: Callable[[str], None] = print) -> None:
+        if settings.force_direction and armed:
+            raise UnsafePlan("a forced direction is a rehearsal; it never runs armed")
+        self.setup, self.settings, self.config, self.venues = setup, settings, config, venues
+        self.cycle_runner, self.rails, self.armed = cycle_runner, rails, armed
+        self.wallet_address, self.live_dir = wallet_address, Path(live_dir)
+        self.clock, self.sleep, self.out = clock, sleep, out
+        self.summary = Summary(started_at=clock())
+        self.stop_requested = False
+        self.balances: dict[str, Decimal] = {}
+        self._refusals_in_a_row = 0
+        self._errors_in_a_row = 0
+        self._in_cycle = False
+        self._last_heartbeat = 0.0
+        self._last_refresh = 0.0
+        self._last_unfunded: dict[str, float] = {}
+        self._gas_price = 0
+
+    # -- stops -------------------------------------------------------------------------
+
+    def stop_reason(self) -> str:
+        if self.stop_requested:
+            return "stopped by the operator (Ctrl+C)"
+        halted, why = self.rails.is_halted()
+        if halted:
+            return f"halted: {why}"
+        if self.summary.cycles >= self.settings.max_cycles:
+            return f"{self.summary.cycles} cycles done (--max-cycles {self.settings.max_cycles})"
+        if self.clock() >= self.settings.until:
+            return "the session's time is up (--hours)"
+        if self._refusals_in_a_row >= MAX_REFUSALS_IN_A_ROW:
+            return f"{self._refusals_in_a_row} cycles in a row were refused before sending"
+        if self._errors_in_a_row >= MAX_READ_ERRORS_IN_A_ROW:
+            return f"{self._errors_in_a_row} market reads in a row failed"
+        return ""
+
+    async def run(self) -> Summary:
+        self.balances = await self.venues.balances()
+        self._last_refresh = self.clock()
+        self._gas_price = await self.venues.gas_price()
+        journal.event("loop_start", armed=self.armed, balances=self.balances, settings=asdict(self.settings))
+        while True:
+            reason = self.stop_reason()
+            if reason:
+                self.summary.stopped = reason
+                break
+            try:
+                await self.step()
+                self._errors_in_a_row = 0
+            except UnsafePlan as exc:
+                # a refusal of our own making, before anything was sent
+                self._refusals_in_a_row += 1
+                self.summary.refused += 1
+                journal.event("step_refused", error=str(exc))
+                self.out(f"  refused before sending: {exc}")
+                await self.sleep(self.settings.cooldown_s)
+            except Exception as exc:  # noqa: BLE001 - see below
+                if self._in_cycle:
+                    # Past the market reads: whatever a cycle left behind is
+                    # not known here, so nothing more is sent until a person
+                    # has looked (the cycle's own guard has already recorded
+                    # any exposure it could see).
+                    self.rails.halt(f"unexpected error during a cycle: {type(exc).__name__}: {exc}")
+                    self._in_cycle = False
+                    journal.event("cycle_error", error=f"{type(exc).__name__}: {exc}")
+                    self.out(f"  ERROR during a cycle, halted: {type(exc).__name__}: {exc}")
+                    continue
+                # a market read that failed: look again in a moment
+                self._errors_in_a_row += 1
+                journal.event("read_error", error=f"{type(exc).__name__}: {exc}")
+                if self._errors_in_a_row in (1, 10) or self._errors_in_a_row % 60 == 0:
+                    self.out(f"  {time.strftime('%H:%M:%S')}  read failed ({self._errors_in_a_row} in a row): "
+                             f"{type(exc).__name__}: {exc}")
+                await self.sleep(self.settings.interval_s)
+        journal.event("loop_end", **asdict(self.summary))
+        return self.summary
+
+    # -- one look at the market ----------------------------------------------------------
+
+    async def step(self) -> None:
+        now = self.clock()
+        if now - self._last_refresh >= self.settings.refresh_s:
+            self.balances = await self.venues.balances()
+            self._gas_price = await self.venues.gas_price()
+            self._last_refresh = now
+        got = self.venues.book()
+        reading = await self.venues.pool() if got is not None else None
+        if got is None or reading is None:
+            if now - self._last_heartbeat >= self.settings.heartbeat_s:
+                self._last_heartbeat = now
+                self.out(f"  {time.strftime('%H:%M:%S')}  waiting: {'no book' if got is None else 'no pool reading'}")
+                journal.event("watch", waiting="no book" if got is None else "no pool reading")
+            await self.sleep(self.settings.interval_s)
+            return
+        book, age, source = got
+        condition, opp = await price_opportunity(
+            self.setup, self.config, self.settings, book, reading, self.venues.quote, now=now,
+            book_age=age, book_source=source, force_direction=self.settings.force_direction,
+        )
+        self._heartbeat(now, book, reading, condition)
+        if opp is None or not opp.decision.trade:
+            await self.sleep(self.settings.interval_s)
+            return
+        gas_needed = units_from_raw(gas_budget_wei(self._gas_price, False), 18)
+        problem = funding_problem(self.setup, opp, self.balances, gas_needed,
+                                  check_cex=self.settings.check_cex_funds)
+        if problem:
+            self.summary.skipped_unfunded += 1
+            if now - self._last_unfunded.get(opp.direction, 0.0) >= 60.0:
+                self._last_unfunded[opp.direction] = now
+                self.out(f"  {time.strftime('%H:%M:%S')}  TRADE signal {opp.direction} skipped, not funded: {problem}")
+                journal.event("unfunded", direction=opp.direction, problem=problem,
+                              executable=opp.priced.as_dict(), balances=self.balances)
+            await self.sleep(self.settings.interval_s)
+            return
+        self._in_cycle = True
+        await self.cycle(opp)
+        self._in_cycle = False
+        await self.sleep(self.settings.cooldown_s)
+
+    def _heartbeat(self, now: float, book: object, reading: object, condition: TakerCondition) -> None:
+        if now - self._last_heartbeat < self.settings.heartbeat_s:
+            return
+        self._last_heartbeat = now
+        self.out(f"  {time.strftime('%H:%M:%S')}  bid {book.best_bid:.8g} ask {book.best_ask:.8g}  pool "
+                 f"{condition.reference:.8g}  gap {condition.edge_bps:+.1f} bps (needs {condition.spread_bps:.1f})"
+                 f"  cycles {self.summary.cycles}/{self.settings.max_cycles}  P&L ${self.summary.pnl_usd:,.4f}")
+        journal.event("watch", best_bid=book.best_bid, best_ask=book.best_ask, pool=condition.reference,
+                      edge_bps=round(condition.edge_bps, 2), needs_bps=round(condition.spread_bps, 2),
+                      direction=condition.direction, block=getattr(reading, "block", None))
+
+    # -- one cycle ------------------------------------------------------------------------
+
+    def plan(self, opp: Opportunity) -> SwapPlan:
+        s = self.setup
+        token_in, token_out, _, _, _, _ = s.sides(opp.direction)
+        return SwapPlan(
+            chain=s.chain, dex=s.dex, kind=s.kind, token_in=token_in, token_out=token_out,
+            amount_in_raw=opp.amount_in_raw, min_out_raw=min_out_raw(opp.quoted_out_raw, self.settings.slippage_bps),
+            quoted_out_raw=opp.quoted_out_raw, recipient=self.wallet_address, fee_bps=s.fee_bps, stable=s.stable,
+            pool_factory=s.pool_factory or s.factory, quote_token=s.quote, quote_usd=1.0,
+        )
+
+    async def cycle(self, opp: Opportunity) -> object:
+        s = self.setup
+        tokens = {s.base.lower(): {"symbol": s.base_symbol, "decimals": s.base_decimals},
+                  s.quote.lower(): {"symbol": s.quote_symbol, "decimals": s.quote_decimals}}
+        journal.event("decision", trade=True, direction=opp.direction, reason=opp.decision.reason,
+                      forced=opp.forced, executables={opp.direction: opp.priced.as_dict()}, tokens=tokens,
+                      amount_in_raw=opp.amount_in_raw, quoted_out_raw=opp.quoted_out_raw,
+                      condition=asdict(opp.condition))
+        journal.event("market", phase="send", book_source=opp.book_source, book_age_s=round(opp.book_age, 3),
+                      **book_fields(opp.book), pool_price_native=opp.reading.price_native,
+                      pool_reserve_base=opp.reading.reserve_base, pool_reserve_quote=opp.reading.reserve_quote,
+                      pool_observed_at=opp.reading.observed_at, quoted_out_raw=opp.quoted_out_raw,
+                      amount_in_raw=opp.amount_in_raw, executable=opp.priced.as_dict(),
+                      decision=asdict(opp.decision), hedge_limit=opp.limit, seconds_after_decision=0.0)
+        plan = self.plan(opp)
+        before = dict(self.balances)
+        started = self.rails.record("cycle_start", {
+            "chain": s.chain, "symbol": s.symbol, "direction": opp.direction, "base_token": s.base,
+            "quote_token": s.quote, "amount_in_raw": str(opp.amount_in_raw),
+            "quoted_out_raw": str(plan.quoted_out_raw), "deadline": plan.deadline,
+            "hedge_side": "sell" if opp.direction == Direction.BUY_DEX_SELL_CEX else "buy",
+            "hedge_size": str(opp.priced.size), "hedge_limit": str(opp.limit),
+            "balances_before": {k: str(v) for k, v in before.items()}, "runner": "live_run",
+        })
+        if started is False:
+            self.out("  the audit log could not record the cycle's start; nothing was run")
+            self.rails.halt("the audit log could not record a cycle's start")
+            return None
+        decided = "n/a" if opp.priced.pnl_usd is None else f"${opp.priced.pnl_usd:,.4f}"
+        self.out(f"\n  {time.strftime('%H:%M:%S')}  CYCLE {self.summary.cycles + 1}: {opp.direction}, "
+                 f"decided P&L {decided} ({opp.decision.reason})"
+                 + (f" [{opp.priced.problem}]" if opp.priced.problem else ""))
+        tape = self.venues.tape()
+        tape.start()
+        try:
+            outcome = await self.cycle_runner.run(
+                plan, s.symbol, opp.direction, cex_price=opp.cex_price, prices_usd=self.venues.prices(),
+                notional_usd=self.settings.notional,
+            )
+            journal.event("cycle_outcome", **outcome.as_dict())
+            dex = outcome.dex
+            if dex is not None and dex.sent and self.settings.observe_s > 0:
+                await self.sleep(self.settings.observe_s)
+            if dex is not None and dex.mined and dex.block_number:
+                await self.venues.neighbours(dex.block_number, dex.tx_hash)
+        finally:
+            await tape.stop()
+            journal.event("tape_done", books=tape.books, pools=tape.pools)
+        return await self._after(opp, outcome, before)
+
+    async def _after(self, opp: Opportunity, outcome: object, before: dict[str, Decimal]) -> object:
+        dex = outcome.dex
+        sent = bool(dex is not None and dex.sent)
+        if dex is None:
+            self._refusals_in_a_row += 1
+            self.summary.refused += 1
+            self.out(f"  refused before sending: {outcome.reason}")
+            self._record(opp, outcome, before, before, [], "")
+            return outcome
+        self._refusals_in_a_row = 0
+        self.summary.cycles += 1
+        preview: dict = {}
+        if not sent:
+            if not self.armed:
+                # Only ever unarmed: on an armed trader a "preview" would be
+                # a real order, hedging a swap that was never sent.
+                preview = await self.venues.hedge_preview(opp)
+                self.out(f"  rehearsed, NOT sent ({outcome.reason}); the hedge would have been "
+                         f"{preview.get('body') or preview}")
+            else:
+                self.out(f"  the swap was not sent: {outcome.reason}")
+            self._record(opp, outcome, before, before, [], "", preview=preview)
+            return outcome
+        self.summary.sent += 1
+        if outcome.complete:
+            self.summary.complete += 1
+        if outcome.exposed:
+            self.summary.exposed += 1
+        if outcome.pnl_usd is not None:
+            self.summary.pnl_usd += outcome.pnl_usd
+        try:
+            after = await self.venues.balances()
+        except Exception as exc:  # noqa: BLE001 - an unreconciled cycle stops the session
+            self.rails.halt(f"balances unreadable after a sent cycle ({type(exc).__name__}: {exc}); "
+                            "reconcile both venues by hand with live_status")
+            self.out(f"  balances unreadable after the cycle, halted: {exc}")
+            self._record(opp, outcome, before, {}, [f"balances unreadable: {exc}"], "")
+            return outcome
+        self.balances = after
+        self._last_refresh = self.clock()
+        differences, matched = reconcile(
+            self.setup, before, after, outcome, opp, prices=self.venues.prices(), gas_price_wei=self._gas_price,
+            kcs_discount=self.settings.kcs_discount,
+        )
+        journal.event("reconcile", before=before, after=after, differences=differences, matched=matched,
+                      pnl_usd=outcome.pnl_usd, complete=outcome.complete, exposed=outcome.exposed,
+                      exposure_note=outcome.exposure_note)
+        if differences:
+            self.rails.halt("reconciliation after the cycle: " + "; ".join(differences))
+        self.out(f"  realised ${outcome.pnl_usd if outcome.pnl_usd is not None else 0.0:,.4f}"
+                 f"{' (complete)' if outcome.complete else ''}{' EXPOSED: ' + outcome.exposure_note if outcome.exposed else ''}"
+                 f"; reconcile: {'; '.join(differences) if differences else 'both venues agree'}"
+                 f"; session P&L ${self.summary.pnl_usd:,.4f}")
+        self._record(opp, outcome, before, after, differences, matched)
+        return outcome
+
+    def _record(self, opp: Opportunity, outcome: object, before: dict, after: dict, differences: list[str],
+                matched: str, preview: dict | None = None) -> None:
+        append_record(self.live_dir / LOG_NAME, {
+            "t": round(self.clock(), 3), "event": "cycle", "armed": self.armed, "symbol": self.setup.symbol,
+            "direction": opp.direction, "forced": opp.forced, "decided": opp.priced.as_dict(),
+            "decision": asdict(opp.decision), "outcome": outcome.as_dict(), "pnl_usd": outcome.pnl_usd,
+            "balances_before": {k: str(v) for k, v in before.items()},
+            "balances_after": {k: str(v) for k, v in after.items()},
+            "reconcile": differences, "reconciled_as": matched, "hedge_preview": preview or {},
+        })

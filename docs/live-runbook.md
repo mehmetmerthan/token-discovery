@@ -1,11 +1,77 @@
-# Live runbook: one cycle, by hand, and what to do when it goes wrong
+# Live runbook: running the route, and what to do when it goes wrong
 
-**Nothing in this repository can send an order or a transaction today.**
-Every trader in every script is built with `armed=False` as a literal, and
-`tests/test_live_scripts.py` fails if that changes. This runbook describes
-the checks, commands and recovery steps for a first live test. That test
-happens only if the operator authorises it in writing, in the session that
-adds arming (the last section).
+**Live trading was authorised by the operator on 2026-09-29** ("Do everything
+necessary to get it running live"). One command can send real orders:
+`scripts/live_run.py` with `--arm`, and only after its gate passes and the
+operator types the session's phrase at the terminal (section "Running live").
+Every other script builds its traders with `armed=False` as a literal, and
+`tests/test_live_scripts.py` fails if that changes or if `live_run` arms any
+other way. The sections after "Running live" are the single-cycle tools, the
+checks, and the recovery steps.
+
+## Running live
+
+Commands run from `C:\Projects\Finance\token-discovery-live` in CMD, with
+`python` meaning `C:\Projects\Finance\token-discovery\venv\Scripts\python.exe`.
+
+**Once:**
+
+1. **KuCoin API key.** API Management, create a key with the **General** and
+   **Spot trading** permissions only (not Transfer, which is withdrawal; not
+   Margin or Futures), restricted to this computer's IP address. Note its
+   passphrase and version (new keys are 3). In the fee settings turn "Pay
+   fees with KCS" off.
+2. **The key file** `%USERPROFILE%\arbsim-keys\.env`, created with empty
+   values: `notepad %USERPROFILE%\arbsim-keys\.env`, paste the key, secret
+   and passphrase after the `=` signs, save. It lives outside the project so
+   git never sees it; never paste its contents anywhere. Every operator
+   script reads it (`--env-file` for another path, `none` for none); a
+   variable already set in the shell wins over the file.
+3. **The wallet.** `python -m scripts.new_wallet` writes a new wallet's key
+   into the key file and prints the address. The key file *is* the wallet:
+   back it up. It never replaces a key already there.
+4. **Funding.** Nothing in the system moves money between the venues (the
+   key cannot withdraw, by design), so fund both once:
+   - KuCoin, **Trading** account (deposits land in Funding; move them across
+     inside KuCoin): USDT. At start the runner buys the WOD it needs there to
+     hedge a buy on chain (about 1.04 × the notional), from this USDT, and
+     the rest pays for hedges that buy on KuCoin.
+   - The wallet, on **BNB Smart Chain (BEP-20)**, withdrawn from KuCoin's
+     site by hand: USDT (the notional plus a dollar) and $1-2 of BNB for gas.
+   - For `--notional 10`: about $25 of USDT on KuCoin, $11 of USDT and $1.50
+     of BNB in the wallet.
+
+**Each session:**
+
+1. `python -m scripts.kucoin_preflight --symbols WOD-USDT`: must end
+   `RESULT: PASS` (Classic account, global site, General and Spot only).
+2. A dry run, a few minutes, sends nothing:
+   `python -m scripts.live_run --token WOD --pool 0xCF39e58ed4deCc9ef7Bdb2F9335602DC22BE99b4 --notional 10 --hours 0.1`
+3. Live: the same with `--arm` (the first time also `--max-cycles 1`). Read
+   the summary it prints -- balances, the WOD it will buy, the approvals, the
+   caps -- and type the phrase it asks for (`LIVE WOD 10.00`).
+4. Stop: Ctrl+C finishes the step it is on and stops (twice stops at once);
+   or create `runs\live\KILL`. It also stops by itself at `--max-cycles`
+   (default 5), `--hours` (default 4), a realised loss of `--max-daily-loss`
+   (default $5), and on any halt: an exposure, a reconciliation that
+   disagrees, 20 refusals in a row.
+5. After: `python -m scripts.live_report` and
+   `python -m scripts.live_status --live-dir runs/live --symbol WOD-USDT`; keep
+   `runs\live\journal\` and `runs\live\live_run.jsonl`.
+
+**What it does by itself:** it reads the book (websocket) and the pool
+every second and takes `live_once`'s decision on them. When the decision
+is to trade and both venues can fund that direction, it runs one cycle:
+the swap sent privately, then the IOC hedge. It then reconciles both
+venues, records the market for `--observe-seconds`, and waits
+`--cooldown`. A direction the balances cannot fund is skipped and logged.
+Cycles in opposite directions refill each other.
+
+**What it never does:**
+- withdraw, or move money between the venues;
+- trade more than `--notional` a cycle (the rails cap it at 110% of it, and
+  at $50);
+- trade on after a halt.
 
 **What a live test can show.** The project's verdict of 2026-09-23 stands.
 At this polling speed and fee tier, no route clears its costs by enough to
@@ -26,7 +92,9 @@ and a tenth of a cent of KCS. It does not test a source of profit.
 | `python -m scripts.rehearse_live` | runs `EvmTrader.execute()` against the real pool under state overrides: both directions, V3 and V2, approval then swap | `eth_call` and `eth_estimateGas` only |
 | `python -m scripts.live_once` | runs one full cycle: fresh market, the engine's decision, sizing, preflight, typed confirmation, `CycleRunner`, reconciliation, one log line | nothing (unarmed) |
 | `python -m scripts.live_status` | reads the books, the audit log, both venues' balances, the wallet's nonces and open orders, looks up a hedge whose fate is unknown, then prints an unwind plan. With `--resolve`, first appends one `resolved` record to the local audit log | GETs and reads only |
-| `python -m scripts.live_report` | reads one run's journal and prints its timeline, the P&L split by cause, the latencies, the market after the hedge and the swaps around ours (see "The journal") | nothing: it reads a file |
+| `python -m scripts.live_report` | reads one run's journal and prints its timeline, the P&L split by cause, the latencies, the market after the hedge and the swaps around ours (see "The journal"); a `live_run` session cycle by cycle | nothing: it reads a file |
+| `python -m scripts.live_run` | the live loop (section "Running live"); without `--arm` a dry run of the same loop | with `--arm` and the typed phrase: swaps, hedges, the inventory buy and router approvals |
+| `python -m scripts.new_wallet` | writes a new wallet's key into the key file and prints its address | nothing |
 
 ## Preconditions, all of them, before any authorised session
 
@@ -464,50 +532,41 @@ done. Then:
 4. Delete `runs/live/KILL`.
 5. Run `live_status` again: it must end `NOTHING OPEN.`
 
-## How arming would be added (described, not implemented)
+## How arming works (since 2026-09-29)
 
-Arming is a code change made in a session the operator has authorised in
-writing, with the keys supplied by the operator in their own shell. Nothing
-in this repository reads an arming flag, an environment variable or a
-config key, and none should be added for convenience. The change would be
-confined to `scripts/live_once.py`:
+Authorised by the operator in writing on 2026-09-29 ("Do everything
+necessary to get it running live ... I should be able to hold USDT on KuCoin
+and run the system directly"), with the keys supplied by the operator in the
+key file. Arming is confined to `scripts/live_run.py`:
 
-- **One flag**, for example `--arm`, on `live_once` only. It would be
-  honoured only when all of the following hold:
-  1. both keys are present and the wallet can sign;
-  2. the KuCoin preflight passes with no problem at all;
-  3. the funds are the wallet's own, not simulated;
-  4. `--rehearse-direction` is not given;
-  5. the decision is `TRADE`;
-  6. the typed confirmation matches.
-- **One set of rails** for everything. Build
-  `SafetyRails(runs/live, armed=True)`, then pass that same object to
-  `EvmTrader(..., armed=True)` and `KuCoinTrader(..., armed=True)`.
-  `CycleRunner` refuses two sets of books, and refuses a swap armed without
-  its hedge or a hedge armed without its swap. An armed `EvmTrader` already
-  refuses to be built on a state-overridden RPC.
-- **One cycle per invocation, one process per live directory.** No loop,
-  and no retry of a refused decision. The directory's lock refuses a
-  second `live_once` on the same books.
-- **The tripwire moves deliberately.** `tests/test_live_scripts.py`
-  asserts:
-  - every trader in the live scripts is built with the literal
-    `armed=False`, and every call naming `armed` passes that literal;
-  - no script assigns arming, the rails or the RPC after construction;
-  - no script reaches for `setattr`, `vars`, `__setitem__` or `__dict__`,
-    or assigns into the result of a call;
-  - no option mentions arming.
+- **One flag, `--arm`, decided in one place.** `arbsim.live.runner.arming_gate`
+  returns armed only when all of these hold, and `live_run` stops (it does
+  not fall back to a dry run) when any fails:
+  1. the wallet's key is set and can sign; the funds are the wallet's own;
+  2. the KuCoin key is set and its preflight found nothing at all;
+  3. `--rehearse-direction` is not given;
+  4. the chain has a private send route;
+  5. the audit log shows nothing open, and nothing is halted;
+  6. the operator typed the session's phrase at a terminal (piped input is
+     refused).
+- **One set of rails** for everything: `SafetyRails(runs/live, armed=armed,
+  max_trade_usd=min(50, 1.1 × notional), max_daily_loss_usd=--max-daily-loss)`,
+  passed to both traders. `CycleRunner` refuses two sets of books, and a swap
+  armed without its hedge or the reverse; an armed `EvmTrader` refuses a
+  state-overridden RPC.
+- **A loop, within stops.** Each decision to trade runs one cycle; the
+  session stops at its cycle and time limits, the loss limit, any halt, or
+  Ctrl+C. One process per live directory (the lock).
+- **The tripwire.** `tests/test_live_scripts.py` still holds every other
+  script to the literal `armed=False`. For `live_run.py` it allows
+  `armed=armed` only where `armed` is bound exactly once, as the first
+  value unpacked from `arming_gate(...)` called with keywords. The option
+  list must mention arming only as `--arm`. No script may assign arming,
+  the rails or the RPC after construction, reach for `setattr`, `vars` or
+  `__dict__`, or read the environment itself. Edits that would arm another
+  way are listed in the test and each is caught.
 
-  Both traders and the rails also refuse those assignments at runtime. All
-  three are slotted, so there is no `__dict__` to write through. The
-  authorising session changes that test in the same commit as the flag,
-  and the commit message cites the authorisation.
-- **The first armed run is one $50 cycle.** Reconcile both venues within
-  the tolerances above, with `live_once`'s own check and `live_status`,
-  and write the result down before any second cycle. Loops, larger sizes
-  and other routes each need their own authorisation.
-
-Before a first armed run, these items are still open:
+Before the first armed run, these items are open:
 
 - **KuCoin's current endpoints, seen only in their documentation.** The
   trader was ported to `/api/v1/hf/orders*` on 2026-09-29, and every fake
