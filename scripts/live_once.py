@@ -51,6 +51,7 @@ import asyncio
 import logging
 import sys
 import time
+from contextlib import AsyncExitStack
 from dataclasses import asdict, replace
 from decimal import Decimal
 from pathlib import Path
@@ -71,7 +72,7 @@ from arbsim.live import wallet as wallet_module
 from arbsim.live.credentials import KuCoinCredentials, MissingCredentials, load_kucoin
 from arbsim.live.cycle import NATIVE_SYMBOL, CycleRunner, Direction
 from arbsim.live.dex_quote import quote_exact_in
-from arbsim.live.evm_trade import EvmTrader, LiveRpc, SwapPlan, UnsafePlan, current_fees
+from arbsim.live.evm_trade import EvmTrader, PrivateSendRpc, SwapPlan, UnsafePlan, current_fees
 from arbsim.live.kucoin_trade import (
     KuCoinTrader,
     OrderRejected,
@@ -97,11 +98,14 @@ from arbsim.live.once import (
     quote_raw_for_usd,
     raw_from_units,
     reconcile_cycle,
+    repriced_problem,
     sale_size,
+    short_of,
     staleness,
     taker_condition,
     units_from_raw,
 )
+from arbsim.live.ws_book import KuCoinBookStream
 from arbsim.live.override import (
     OverrideRpc,
     allowance_override,
@@ -130,6 +134,25 @@ PLACEHOLDER_CREDENTIALS = KuCoinCredentials(
 trader transmits only GETs, and the dry run makes none with these."""
 
 SIMULATED_GAS_MONEY = 10
+
+SEND_ENDPOINTS: dict[str, tuple[str, ...]] = {
+    "bsc": ("https://bsc.blockrazor.xyz/fullprivacy",),
+    "ethereum": ("https://rpc.flashbots.net/fast",),
+    "base": (PrivateSendRpc.PUBLIC_SEND,),
+    "arbitrum": (PrivateSendRpc.PUBLIC_SEND,),
+    "optimism": (PrivateSendRpc.PUBLIC_SEND,),
+}
+"""Where a signed transaction is sent, by chain (docs/research/private-rpc-2026.md).
+BSC and Ethereum have public mempools in which a swap can be sandwiched, so their
+swaps go only to a private relay: BlockRazor's full-privacy endpoint (free, no
+account, revert protection, drops an unincluded transaction after 100 blocks) and
+Flashbots Protect.  Base, Arbitrum and Optimism have private sequencer mempools, so
+their official endpoints are used as they are.  Every read stays on the public nodes.
+``--send-rpc chain=url`` replaces a chain's entry."""
+
+STREAM_WAIT_S = 10.0
+"""How long the first decision waits for the websocket's book before it falls
+back to one REST snapshot."""
 
 
 def ask_at_terminal(phrase: str) -> str | None:
@@ -178,6 +201,8 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
                         help="how far past the decided price the hedge may fill")
     parser.add_argument("--live-dir", type=str, default="runs/live",
                         help="the rails' books, audit log and KILL file, and the live log")
+    parser.add_argument("--send-rpc", action="append", default=[], metavar="CHAIN=URL",
+                        help="send this chain's transactions to URL (a private relay, or 'public'); repeatable")
     parser.add_argument("--rehearse-direction", choices=(Direction.BUY_DEX_SELL_CEX, Direction.BUY_CEX_SELL_DEX),
                         default="", help="dry run only: carry a refused cycle through in this direction")
     args = parser.parse_args(argv)
@@ -250,6 +275,14 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
     record["funds"] = "simulated by state override" if simulated else "the wallet's own"
     record["kucoin_key"] = credentials is not None
 
+    routes = dict(SEND_ENDPOINTS)
+    for item in args.send_rpc:
+        chain_name, _, url = item.partition("=")
+        if not chain_name or not url:
+            print(f"  --send-rpc wants CHAIN=URL, not {item!r}")
+            return 1
+        routes[chain_name.strip().lower()] = tuple(u.strip() for u in url.split(",") if u.strip())
+
     config = Config()
     config.filters.allowed_chains = tuple(PUBLIC_ENDPOINTS)
     cache = DiskCache(config.runtime.cache_dir, config.runtime.cache_ttl_seconds)
@@ -258,9 +291,9 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         rate_per_second=config.runtime.kucoin_rate_limit_per_second, cache=cache
     ) as kucoin_http, HttpClient(
         rate_per_second=config.runtime.dexscreener_rate_limit_per_second
-    ) as dex_http, LiveRpc(timeout_seconds=config.rpc.timeout_seconds) as rpc, aiohttp.ClientSession(
+    ) as dex_http, PrivateSendRpc(timeout_seconds=config.rpc.timeout_seconds, send_endpoints=routes) as rpc, aiohttp.ClientSession(
         timeout=aiohttp.ClientTimeout(total=15.0)
-    ) as session:
+    ) as session, AsyncExitStack() as stack:
         kucoin = KuCoinClient(kucoin_http)
         discovery = await DiscoveryPipeline(
             kucoin,
@@ -288,12 +321,27 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         print(f"  pool      {pool.pair_address}")
         print(f"  wallet    {wallet.address} ({record['funds']})")
         print(f"  kucoin    {'key from the environment' if credentials else 'no key: preflight skipped, hedge built with a placeholder'}")
+        try:
+            send_route = rpc.send_route(chain)
+        except UnsafePlan as exc:
+            print(f"  {exc}")
+            return finish(1, stopped="no send route", problem=str(exc))
+        record["send_route"] = list(send_route)
+        print(f"  send      {'public, as the chain has no public mempool' if send_route == (PrivateSendRpc.PUBLIC_SEND,) else 'privately via ' + ', '.join(send_route)}")
         print("  armed     NO -- every trader is built unarmed; nothing below can be sent\n")
 
         # -- 1. the market, fresh ---------------------------------------------
+        # The book comes from KuCoin's public websocket, kept current for the
+        # whole run, so the cycle can be priced again in the second before it
+        # is sent (step 5b); one REST snapshot only if the stream gives none.
+        stream = await stack.enter_async_context(KuCoinBookStream(session, [symbol]))
         identity = await rpc.identity(chain, pool.pair_address)
         tickers = await kucoin.fetch_tickers()
-        book = await kucoin.fetch_orderbook(symbol, 100)
+        streamed = await stream.wait_for(symbol, STREAM_WAIT_S)
+        if streamed is not None:
+            book, book_age, book_source = streamed[0], streamed[1], f"websocket ({streamed[2]})"
+        else:
+            book, book_age, book_source = await kucoin.fetch_orderbook(symbol, 100), 0.0, "REST snapshot"
         reading = await rpc.read_price(chain, pool.pair_address, base, quote)
         if identity is None or book is None or reading is None or not native:
             print("  the pool, the book or the chain could not be read")
@@ -312,7 +360,8 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         except (TypeError, ValueError):
             native_usd = 0.0
         coefficient = (tickers.get(symbol) or {}).get("takerCoefficient")
-        print(f"  book      bid {book.best_bid:.8g} / ask {book.best_ask:.8g} (sequence {book.sequence})")
+        print(f"  book      bid {book.best_bid:.8g} / ask {book.best_ask:.8g} ({book_source}, "
+              f"{book_age:.2f} s since it changed)")
         print(f"  pool      {condition.reference:.8g} USDT per {base_symbol}, fee {snapshot.fee * 1e4:.2f} bps")
         print(f"  fee       taker {condition.taker_fee * 1e4:.1f} bps (class coefficient {coefficient}, KCS "
               f"discount {'on' if config.fees.holds_kcs else 'off'})")
@@ -504,6 +553,84 @@ async def _one_cycle(args: argparse.Namespace, ask: Callable[[str], str | None],
         if too_old:
             print(f"  {too_old}")
             return finish(1, stopped="decision too old", problem=too_old)
+
+        # -- 5a. an approval the swap needs is mined before the cycle is priced
+        # again: the swap's deadline is short (20 s on BSC), and an approval
+        # waited for inside it could run it out. Unarmed, the approval is built
+        # inside the cycle below and shown, as before.
+        if trader.armed and allowance < amount_in_raw:
+            approval = await trader.ensure_approval(plan, router)
+            if approval is not None and not approval.succeeded:
+                print(f"  the approval did not succeed: {approval.reason}; nothing else was run")
+                return finish(1, stopped="approval failed", problem=approval.reason)
+
+        # -- 5b. priced again, on the market as it is now ------------------------
+        # The plan above was priced before a person read it. Gaps this project
+        # measured close in about two seconds, so the book (from the stream) and
+        # the pool (a new quote for the same amount) are read again now, the
+        # same decision is taken on them, and the swap's minimum and the hedge's
+        # limit are set from these prices, not from the ones the person saw.
+        streamed = stream.book(symbol)
+        if streamed is not None:
+            book_now, age_now, source_now = streamed[0], streamed[1], "websocket"
+        else:
+            book_now, age_now, source_now = await kucoin.fetch_orderbook(symbol, 100), 0.0, "REST snapshot"
+        reading_now = await rpc.read_price(chain, pool.pair_address, base, quote)
+        swap_quote_now = await quote_exact_in(
+            rpc, chain, dex, token_in, token_out, amount_in_raw, decimals_in,
+            base_decimals if buys else quote_decimals, 0.0,
+            kind=identity.kind, fee_bps=identity.fee_bps, stable=identity.stable, factory=identity.factory,
+        )
+        if book_now is None or reading_now is None or swap_quote_now is None:
+            print("  the market could not be read again at send time; nothing was run")
+            return finish(1, stopped="market unreadable at send time")
+        snapshot_now = route.pool.repriced(
+            price_native=reading_now.price_native, reserve_base=reading_now.reserve_base,
+            reserve_quote=reading_now.reserve_quote, observed_at=reading_now.observed_at,
+            fee_bps=identity.fee_bps,
+        )
+        condition_now = taker_condition(replace(route, pool=snapshot_now), snapshot_now.to_pool(), book_now,
+                                        config, args.notional, now=time.time())
+        limit_now = rules.round_price(
+            runner_limits.hedge_limit(book_now.best_bid if buys else book_now.best_ask, hedge_side), hedge_side)
+        if buys:
+            priced_now = executable(
+                direction, dex_quote=units_from_raw(amount_in_raw, quote_decimals),
+                dex_base=units_from_raw(swap_quote_now.amount_out_raw, base_decimals),
+                rules=rules, book=book_now, limit=limit_now, taker_fee=condition_now.taker_fee,
+                gas_usd=route.gas_usd,
+            )
+        else:
+            priced_now = executable(
+                direction, dex_quote=units_from_raw(swap_quote_now.amount_out_raw, quote_decimals),
+                dex_base=size, rules=rules, book=book_now, limit=limit_now,
+                taker_fee=condition_now.taker_fee, gas_usd=route.gas_usd,
+            )
+        decision_now = decide(condition_now, {direction: priced_now}, config.capital.min_profit_usd)
+        print(f"\n  priced again at send time ({source_now} book, {age_now:.2f} s since it changed): "
+              f"{'TRADE' if decision_now.trade else 'NO TRADE'} -- {decision_now.reason}")
+        record["repriced"] = {
+            "book_source": source_now, "book_age_s": round(age_now, 3), "best_bid": book_now.best_bid,
+            "best_ask": book_now.best_ask, "reference": condition_now.reference,
+            "quoted_out_raw": str(swap_quote_now.amount_out_raw), "executable": priced_now.as_dict(),
+            "decision": asdict(decision_now), "seconds_after_decision": round(time.time() - decided_at, 3),
+        }
+        refusal = repriced_problem(direction, decision_now, forced)
+        if refusal:
+            print(f"  {refusal}; nothing was run")
+            return finish(1, stopped="refused when priced again", problem=refusal)
+        needs_now = cex_needs(direction, rules, priced_now.size, priced_now.limit, condition_now.taker_fee)
+        if credentials is not None:
+            short = short_of(needs_now, {c: kucoin_before.get(f"kucoin {c}", Decimal(0)) for c in needs_now})
+            if short:
+                print(f"  the hedge priced again needs more than the account held: {short}; nothing was run")
+                return finish(1, stopped="refused when priced again", problem=short)
+        # the swap's minimum from the new quote, its deadline from now; the
+        # hedge's limit from the book now
+        plan = replace(plan, min_out_raw=min_out_raw(swap_quote_now.amount_out_raw, args.slippage_bps),
+                       quoted_out_raw=swap_quote_now.amount_out_raw, deadline=0)
+        priced_leg = priced_now
+        cex_price = book_now.best_bid if buys else book_now.best_ask
 
         # -- 6. the cycle -------------------------------------------------------
         # What a human needs if this process dies mid-cycle, on disk first:

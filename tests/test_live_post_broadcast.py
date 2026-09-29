@@ -368,12 +368,13 @@ class TestTheCancel:
 
     @pytest.mark.asyncio
     async def test_unarmed_the_cancel_is_built_and_signed_but_not_sent(self):
-        rpc = FakeRpc(base_fee=40, tip=5)
+        rpc = FakeRpc(base_fee=40, tip=5, chain_id=1)
         trader = EvmTrader(rpc=rpc, wallet=Wallet(address=TEST_ADDRESS, _private_key=TEST_KEY))
-        result = await trader.cancel("bsc", 7, STUCK_1559)
+        # an EIP-1559 chain: BSC is priced the legacy way (test_live_reprice.py)
+        result = await trader.cancel("ethereum", 7, STUCK_1559)
         assert result.sent is False and result.reason == "not armed"
         assert rpc.sent == []
-        transaction, raw = await trader.build_cancel("bsc", 7, STUCK_1559)
+        transaction, raw = await trader.build_cancel("ethereum", 7, STUCK_1559)
         assert transaction["to"] == TEST_ADDRESS
         assert transaction["value"] == 0 and transaction["data"] == "0x"
         assert transaction["nonce"] == 7 and transaction["gas"] == 21_000
@@ -413,11 +414,11 @@ class TestTheCancel:
 
     @pytest.mark.asyncio
     async def test_the_gas_ceiling_binds_it_raised_by_the_bump(self, tmp_path):
-        trader = _trader(FakeRpc(base_fee=40, tip=5), _rails(tmp_path))
+        trader = _trader(FakeRpc(base_fee=40, tip=5, chain_id=1), _rails(tmp_path))
         trader.max_gas_price_wei = 100
-        await trader.build_cancel("bsc", 7, STUCK_1559)  # 113 outbids a price at the ceiling
+        await trader.build_cancel("ethereum", 7, STUCK_1559)  # 113 outbids a price at the ceiling
         with pytest.raises(UnsafePlan, match="ceiling"):
-            await trader.build_cancel("bsc", 7, {"maxFeePerGas": 200, "maxPriorityFeePerGas": 1})
+            await trader.build_cancel("ethereum", 7, {"maxFeePerGas": 200, "maxPriorityFeePerGas": 1})
 
     def test_the_rails_let_a_cancel_through_a_halt_but_not_past_arming(self, tmp_path):
         armed = _rails(tmp_path / "armed")

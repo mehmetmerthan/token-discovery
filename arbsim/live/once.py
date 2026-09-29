@@ -454,6 +454,31 @@ def confirmed(phrase: str, answer: str | None) -> bool:
     return answer is not None and answer.strip() == phrase
 
 
+def repriced_problem(direction: str, decision_now: Decision, forced: bool) -> str:
+    """Why a cycle decided before the confirmation must not be sent now, or "".
+
+    The cycle is priced again on the book and the pool as they are at send
+    time; the decision there must still be to trade, in the same direction.
+    A rehearsal of a refused cycle (``forced``) is carried through regardless:
+    it sends nothing, and its point is to show the path.
+    """
+    if forced:
+        return ""
+    if not decision_now.trade:
+        return f"priced again on the market at send time it no longer trades: {decision_now.reason}"
+    if decision_now.direction != direction:
+        return (f"priced again, the market now points the other way ({decision_now.direction or 'neither'}), "
+                f"not {direction}")
+    return ""
+
+
+def short_of(needs: dict[str, Decimal], held: dict[str, Decimal]) -> str:
+    """What the exchange account lacks for the hedge as priced now, or ""."""
+    missing = [f"{currency} {format_decimal(amount)} needed, {format_decimal(held.get(currency, Decimal(0)))} held"
+               for currency, amount in needs.items() if held.get(currency, Decimal(0)) < amount]
+    return "; ".join(missing)
+
+
 def staleness(decided_at: float, now: float, max_age: float = DECISION_MAX_AGE_S) -> str:
     """Why a decision is too old to act on, or ``""``.
 
