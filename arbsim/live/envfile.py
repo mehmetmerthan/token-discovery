@@ -30,7 +30,9 @@ Rules, each tested in ``tests/test_live_envfile.py``:
 
 from __future__ import annotations
 
+import codecs
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -41,6 +43,11 @@ KEY_NAMES = (KUCOIN_KEY, KUCOIN_SECRET, KUCOIN_PASSPHRASE, KUCOIN_KEY_VERSION, P
 """Everything the file may set: the KuCoin key's four values and the wallet's."""
 
 DEFAULT_ENV_FILE = Path.home() / "arbsim-keys" / ".env"
+
+NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+"""What a variable's name looks like.  Anything else before the ``=`` is not
+a name -- ``KUCOIN_API_SECRET abcd1234==`` is a key with its ``=`` missing --
+and is reported by its line number alone, never echoed (review, 2026-09-29)."""
 
 NO_FILE = "none"
 """``--env-file none`` loads nothing."""
@@ -110,7 +117,7 @@ def parse(text: str) -> tuple[dict[str, str], list[str], list[str]]:
                 line = line[len(prefix):].strip()
         name, equals, value = line.partition("=")
         name = name.strip().strip('"')
-        if not equals or not name:
+        if not equals or not NAME.match(name):
             problems.append(f"line {number} is not NAME=value and was skipped")
             continue
         value = value.strip()
@@ -124,6 +131,21 @@ def parse(text: str) -> tuple[dict[str, str], list[str], list[str]]:
     return values, ignored, problems
 
 
+def in_environment(name: str, environ: dict | None = None) -> bool:
+    """Whether ``name`` is set, and not empty, in the environment: presence only, never the value."""
+    return bool((os.environ if environ is None else environ).get(name))
+
+
+def read_text(path: Path) -> str:
+    """The file's text: UTF-8 (with or without a BOM), or UTF-16 with its BOM,
+    which is what PowerShell 5.1's ``>`` writes.  Raises ``UnicodeDecodeError``
+    for anything else."""
+    raw = Path(path).read_bytes()
+    if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw.decode("utf-16")
+    return raw.decode("utf-8-sig")
+
+
 def load(path: Path | str | None = None, environ: dict | None = None) -> EnvLoad:
     """Set the keys in ``path`` (default ``DEFAULT_ENV_FILE``) into ``environ``
     (default ``os.environ``) where not already set; report names only."""
@@ -135,9 +157,13 @@ def load(path: Path | str | None = None, environ: dict | None = None) -> EnvLoad
     if not result.exists:
         return result
     try:
-        text = target.read_text(encoding="utf-8-sig")
+        text = read_text(target)
     except OSError as exc:
         result.problems.append(f"the key file could not be read ({type(exc).__name__})")
+        return result
+    except UnicodeDecodeError:
+        result.problems.append("the key file is not UTF-8 text: open it in Notepad and save it with "
+                               "Encoding UTF-8")
         return result
     values, result.ignored, result.problems = parse(text)
     for name, value in values.items():

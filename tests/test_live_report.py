@@ -47,7 +47,7 @@ class _Hedge:
 
     symbol_rules = staticmethod(serve_loose_rules)
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         class _Order:
             order_id = "ord-1"
             dry = False

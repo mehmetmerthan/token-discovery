@@ -61,13 +61,22 @@ class BookState:
     connected: bool = False
     last_frame_at: float = 0.0
     subscribed_at: float = 0.0
+    acked: bool = False
+    """The venue confirmed our subscription on this connection.  Until it has,
+    nothing is served: a subscription refused in silence left a REST seed
+    served for as long as pongs arrived, an hour in the review's test
+    (2026-09-29)."""
 
     def connect(self, now: float) -> int:
         self.epoch += 1
         self.connected = True
+        self.acked = False
         self.last_frame_at = now
         self.subscribed_at = now
         return self.epoch
+
+    def ack(self) -> None:
+        self.acked = True
 
     def frame(self, now: float) -> None:
         self.last_frame_at = now
@@ -75,6 +84,7 @@ class BookState:
     def drop(self) -> None:
         """The connection is gone: nothing it delivered is current any more."""
         self.connected = False
+        self.acked = False
         self.books.clear()
 
     def alive(self, now: float) -> bool:
@@ -106,7 +116,7 @@ class BookState:
     def book(self, symbol: str, now: float) -> tuple[OrderBook, float, str] | None:
         """(book, seconds since it was received, source), or None when the
         feed cannot vouch for it."""
-        if not self.alive(now):
+        if not self.alive(now) or not self.acked:
             return None
         entry = self.books.get(symbol)
         if entry is None or entry.epoch != self.epoch:
@@ -192,7 +202,8 @@ class KuCoinBookStream:
             await ws.receive_json(timeout=10)  # welcome
             now = time.time()
             self.state.connect(now)
-            await ws.send_json({"id": uuid.uuid4().hex, "type": "subscribe",
+            subscribe_id = uuid.uuid4().hex
+            await ws.send_json({"id": subscribe_id, "type": "subscribe",
                                 "topic": f"{TOPIC}:{','.join(self.symbols)}",
                                 "privateChannel": False, "response": True})
             seeding = asyncio.create_task(self._seed(now))
@@ -212,7 +223,15 @@ class KuCoinBookStream:
                         raise RuntimeError(f"websocket {msg.type}")
                     self.state.frame(time.time())
                     frame = json.loads(msg.data)
-                    if frame.get("type") != "message" or not str(frame.get("topic", "")).startswith(TOPIC):
+                    kind = frame.get("type")
+                    if kind == "error":
+                        # a refused subscription or a broken session: nothing
+                        # this connection delivers can be vouched for
+                        raise RuntimeError(f"the venue sent an error frame: {str(frame)[:200]}")
+                    if kind == "ack" and frame.get("id") == subscribe_id:
+                        self.state.ack()
+                        continue
+                    if kind != "message" or not str(frame.get("topic", "")).startswith(TOPIC):
                         continue
                     symbol = frame["topic"].split(":", 1)[1]
                     data = frame.get("data") or {}

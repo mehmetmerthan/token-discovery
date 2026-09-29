@@ -406,3 +406,81 @@ class TestTheSealsHoldAtRuntime:
         with pytest.raises(TypeError):
             vars(rails)
         assert rails.armed is False
+
+
+# -- the review of 2026-09-29: arming by another name or position ------------------------------
+
+POSITIONAL_LIMIT = {"EvmTrader": 2, "KuCoinTrader": 2, "SafetyRails": 1}
+"""Positional arguments each class may take: EvmTrader(rpc, wallet), KuCoinTrader(session,
+credentials), SafetyRails(directory). Arming comes after them, so only a keyword can pass it."""
+
+
+def _parents(tree: ast.AST) -> dict:
+    return {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+
+def _in_annotation(node: ast.AST, parents: dict) -> bool:
+    child, parent = node, parents.get(node)
+    while parent is not None:
+        if isinstance(parent, (ast.arg, ast.AnnAssign)) and parent.annotation is child:
+            return True
+        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef)) and parent.returns is child:
+            return True
+        child, parent = parent, parents.get(parent)
+    return False
+
+
+class TestTheArmableClassesAreOnlyEverCalledByName:
+    def test_every_script_that_names_a_trader_is_held_to_the_rules(self):
+        for path in sorted(SCRIPTS.glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+            names |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+            names |= {(alias.asname or alias.name).split(".")[-1] for n in ast.walk(tree)
+                      if isinstance(n, (ast.Import, ast.ImportFrom)) for alias in n.names}
+            strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+            mentioned = (set(ARMABLE) & names) | {cls for cls in ARMABLE if any(cls in text for text in strings)}
+            if mentioned:
+                assert path.name in LIVE_SCRIPTS, f"{path.name} mentions {sorted(mentioned)} but the tripwire skips it"
+
+    @pytest.mark.parametrize("name", LIVE_SCRIPTS)
+    def test_a_trader_class_is_only_called_by_name_and_armed_by_keyword(self, name):
+        tree = _tree(name)
+        parents = _parents(tree)
+        for node in ast.walk(tree):
+            cls = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+            if cls in ARMABLE:
+                parent = parents.get(node)
+                if isinstance(parent, ast.Call) and parent.func is node:
+                    assert len(parent.args) <= POSITIONAL_LIMIT[cls], (
+                        f"{name}:{node.lineno} {cls} takes {len(parent.args)} positional arguments; "
+                        "arming must be passed by keyword"
+                    )
+                    assert not any(isinstance(arg, ast.Starred) for arg in parent.args), f"{name}:{node.lineno}"
+                    continue
+                assert _in_annotation(node, parents), f"{name}:{node.lineno} uses {cls} other than by calling it"
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                for alias in node.names:
+                    assert not (alias.name.split(".")[-1] in ARMABLE and alias.asname), (
+                        f"{name}:{node.lineno} imports {alias.name} under another name"
+                    )
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                assert node.value not in ARMABLE, f"{name}:{node.lineno} names {node.value} in a string"
+
+    @pytest.mark.parametrize("snippet", [
+        "Trader = EvmTrader\nTrader(view, wallet, rails, True)",
+        "getattr(kt, 'KuCoinTrader')(session, credentials, True, rails=rails)",
+        "Rails = SafetyRails\nRails(live_dir, True)",
+        "EvmTrader(view, wallet, rails, True)",
+        "SafetyRails(live_dir, True)",
+        "KuCoinTrader(*parts)",
+        "from arbsim.live.evm_trade import EvmTrader as Swapper",
+        "build(EvmTrader)",
+    ])
+    def test_the_reviews_ways_around_would_be_caught(self, snippet, monkeypatch):
+        source = (SCRIPTS / "live_run.py").read_text(encoding="utf-8") + "\n" + snippet + "\n"
+        monkeypatch.setattr(
+            __import__(__name__, fromlist=["_tree"]), "_tree", lambda name: ast.parse(source)
+        )
+        with pytest.raises(AssertionError):
+            self.test_a_trader_class_is_only_called_by_name_and_armed_by_keyword("live_run.py")

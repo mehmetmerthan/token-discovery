@@ -359,6 +359,7 @@ class SafetyRails:
         kind: str | None = None,
         rehearsal: bool = False,
         after_orders: int = 0,
+        closing: bool = False,
     ) -> None:
         """Raise unless this order may be placed. Order of checks matters.
 
@@ -371,6 +372,13 @@ class SafetyRails:
         the one exception, judged before the halt and on arming alone: it
         takes back a transaction already sent, and a halt is when it is due.
 
+        A hedge that closes a swap already settled (``closing``) passes the
+        halt and the loss limit too, like a cancel: a halt stops new
+        positions, and refusing this order would leave the settled swap as
+        one.  The operator's KILL file, created while a cycle ran, refused
+        exactly that hedge and left the swap unhedged (review, 2026-09-29).
+        Arming, the day's order count and the caps still bind it.
+
         ``rehearsal`` runs every check but arming, so an unarmed dry run is
         refused exactly where the armed run would be.  ``after_orders``
         judges the order as if that many more had already gone out today:
@@ -380,15 +388,18 @@ class SafetyRails:
         kind = kind or (APPROVAL if approval else SWAP)
         if kind not in KINDS:
             raise ValueError(f"unknown kind {kind!r}")
+        if closing and kind != HEDGE:
+            raise ValueError(f"only a hedge closes a settled swap, not a {kind}")
         if kind == CANCEL:
             # Read before the halt: a cancel is the tool a halt calls for.
             if not self.armed and not rehearsal:
                 raise LimitBreached("live trading is not armed")
             return
         self._load_exposure()
-        halted, reason = self.is_halted()
-        if halted:
-            raise TradingHalted(reason or "halted")
+        if not closing:
+            halted, reason = self.is_halted()
+            if halted:
+                raise TradingHalted(reason or "halted")
 
         if not self.armed and not rehearsal:
             raise LimitBreached("live trading is not armed")
@@ -397,7 +408,7 @@ class SafetyRails:
 
         # A loss cap that only refuses the next order is not a loss cap: the
         # point is to stop, so breaching it halts rather than declines.
-        if -self.exposure.realised_pnl_usd >= self.max_daily_loss_usd:
+        if not closing and -self.exposure.realised_pnl_usd >= self.max_daily_loss_usd:
             self.halt(
                 f"daily loss ${-self.exposure.realised_pnl_usd:,.2f} reached the "
                 f"${self.max_daily_loss_usd:,.2f} limit"

@@ -91,7 +91,7 @@ class FakeCex:
         self.calls: list[dict] = []
         self.lookups: list[tuple] = []
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.calls.append(
             {"symbol": symbol, "side": side, "size": size_base, "price": limit_price,
              "client_oid": client_id}
@@ -243,7 +243,7 @@ class TestTheHappyPath:
                 super().__init__()
                 self.reads: list[tuple] = []
 
-            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
                 order = await super().place_limit_ioc(symbol, side, size_base, limit_price, client_id)
                 order.status, order.deal_size = status, Decimal(size_base)
                 return order
@@ -379,7 +379,7 @@ class TestAnInterruptionAfterTheSwapIsRecorded:
     @pytest.mark.parametrize("interruption", [asyncio.CancelledError, KeyboardInterrupt])
     async def test_an_interrupted_hedge_is_exposed_unknown_and_halts(self, interruption):
         class InterruptedCex(FakeCex):
-            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
                 self.calls.append({"client_oid": client_id})
                 raise interruption()
 

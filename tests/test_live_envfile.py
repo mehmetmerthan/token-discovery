@@ -116,3 +116,33 @@ def test_the_script_prints_the_address_and_never_the_key(tmp_path, capsys):
     assert loaded.address in out
     assert key[2:].lower() not in out.lower()
     assert new_wallet.main(["--env-file", str(path)]) == 1  # a second run refuses
+
+
+def test_a_line_that_is_not_a_name_never_echoes_its_content(tmp_path, capsys):
+    """A key with its '=' missing: 'KUCOIN_API_SECRET abcd1234==' used to print 'KUCOIN_API_SECRET abcd1234'."""
+    values, ignored, problems = envfile.parse("KUCOIN_API_SECRET abcd1234==\nKUCOIN_API_KEY=k\n")
+    assert values == {"KUCOIN_API_KEY": "k"} and ignored == []
+    assert problems == ["line 1 is not NAME=value and was skipped"]
+    path = tmp_path / ".env"
+    path.write_text("KUCOIN_API_SECRET abcd1234==\n", encoding="utf-8")
+    envfile.load_for_script(["--env-file", str(path)])
+    assert "abcd1234" not in capsys.readouterr().out
+
+
+def test_a_utf16_file_from_powershell_loads_and_anything_else_is_reported(tmp_path):
+    path = tmp_path / ".env"
+    path.write_bytes(f"KUCOIN_API_SECRET={SECRET}\r\n".encode("utf-16"))  # with its BOM, as PowerShell writes
+    environ: dict = {}
+    assert envfile.load(path, environ).loaded == ["KUCOIN_API_SECRET"] and environ["KUCOIN_API_SECRET"] == SECRET
+    path.write_bytes(b"KUCOIN_API_SECRET=\xff\xfe\xfa\n")
+    result = envfile.load(path, {})
+    assert result.loaded == [] and any("not UTF-8" in problem for problem in result.problems)
+
+
+def test_the_wallet_script_warns_when_the_shell_would_override_the_new_key(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ARBSIM_EVM_PRIVATE_KEY", "0x" + "11" * 32)
+    path = tmp_path / ".env"
+    monkeypatch.setattr(new_wallet, "install_new_key", lambda p: _Account.address)
+    assert new_wallet.main(["--env-file", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "WARNING" in out and "11" * 32 not in out

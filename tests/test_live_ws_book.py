@@ -9,6 +9,7 @@ ASKS = [["0.001506", "1500"], ["0.001507", "900"]]
 def _connected(now=100.0):
     state = BookState()
     state.connect(now)
+    state.ack()  # the venue confirmed the subscription
     return state
 
 
@@ -36,6 +37,7 @@ def test_a_drop_forgets_every_book_until_the_venue_sends_it_again():
     state.drop()
     assert state.book("POP-USDT", now=101.1) is None
     state.connect(now=105.0)
+    state.ack()
     assert state.book("POP-USDT", now=105.1) is None
     state.push("POP-USDT", BIDS, ASKS, 2, now=105.2)
     assert state.book("POP-USDT", now=105.3) is not None
@@ -68,3 +70,18 @@ def test_a_seed_asked_on_a_connection_that_has_since_dropped_is_refused():
     state = _connected()
     state.drop()
     assert not state.seed("POP-USDT", BIDS, ASKS, 0, 0, requested_at=100.5, now=101.0)
+
+
+def test_nothing_is_served_until_the_venue_confirms_the_subscription():
+    """A subscription refused in silence served a REST seed for an hour (review, 2026-09-29)."""
+    state = BookState()
+    state.connect(100.0)
+    assert state.seed("WOD-USDT", BIDS, ASKS, 0, 7, requested_at=100.5, now=101.0)
+    state.frame(3_700.0)  # pongs keep the connection alive
+    assert state.book("WOD-USDT", now=3_700.1) is None
+    state.ack()
+    assert state.book("WOD-USDT", now=3_700.2) is not None
+    state.drop()
+    state.connect(3_800.0)
+    state.push("WOD-USDT", BIDS, ASKS, 9, now=3_800.1)
+    assert state.book("WOD-USDT", now=3_800.2) is None  # a new connection needs its own confirmation

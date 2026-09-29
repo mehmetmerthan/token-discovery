@@ -189,7 +189,7 @@ class FillingCex:
     def __init__(self):
         self.orders: list[dict] = []
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.orders.append({"side": side, "size": Decimal(size_base), "price": Decimal(limit_price)})
 
         class _Order:

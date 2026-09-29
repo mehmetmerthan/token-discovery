@@ -58,6 +58,7 @@ import time
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from ..exchanges.evm_rpc import RpcError
 from .evm_trade import EvmTrader, SwapPlan, SwapResult, UnsafePlan
 from . import journal
 from .kucoin_trade import (
@@ -171,6 +172,10 @@ def _matched_size(placed: object | None) -> Decimal | None:
         return None
     size = getattr(placed, "deal_size", None)
     return size if isinstance(size, Decimal) else None
+
+
+matched_size = _matched_size
+"""The same rule for any other IOC order the scripts place (the inventory buy)."""
 
 
 @dataclass
@@ -373,7 +378,10 @@ class CycleRunner:
         # -- leg one: the swap, which may revert for free -------------------
         try:
             outcome.dex = await self.trader.execute(plan, notional_usd)
-        except (UnsafePlan, LimitBreached, TradingHalted) as exc:
+        except (UnsafePlan, LimitBreached, TradingHalted, RpcError) as exc:
+            # execute raises only before anything is sent (once a transaction
+            # is out it returns, unknown if it must): a read that failed on
+            # the way is a refusal, not a transaction of unknown fate
             outcome.reason = f"swap refused: {exc}"
             journal.event("cycle_swap", refused=str(exc))
             return outcome
@@ -628,8 +636,10 @@ class CycleRunner:
         outcome.cex_client_oid = client_oid
         for attempt in range(1 + CEX_RETRIES):
             try:
+                # closing: the swap has settled, so a halt must not refuse
+                # the one order that closes it (SafetyRails.check)
                 order = await self.cex.place_limit_ioc(
-                    cex_symbol, cex_side, size, limit, client_id=client_oid
+                    cex_symbol, cex_side, size, limit, client_id=client_oid, closing=True
                 )
             except OrderRejected as exc:
                 # The exchange answered: this order does not exist. A rate

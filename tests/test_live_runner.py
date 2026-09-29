@@ -205,7 +205,8 @@ def test_the_sale_inventory_is_bought_only_when_short_and_affordable():
 
 
 ALL_GOOD = dict(wanted=True, wallet_can_sign=True, simulated_funds=False, kucoin_key=True, preflight_problems=[],
-                force_direction="", private_send_route=True, blockers=[], halted="", confirmed=True)
+                force_direction="", private_send_route=True, blockers=[], halted="", open_positions=0,
+                unreadable_audit_lines=0, loss_today_usd=0.0, max_daily_loss_usd=5.0, confirmed=True)
 
 
 def test_everything_in_order_arms():
@@ -225,6 +226,9 @@ def test_not_asked_is_never_armed():
     ({"private_send_route": False}, "private send route"),
     ({"blockers": ["exposed cycle 0xabc is not resolved"]}, "0xabc"),
     ({"halted": "daily loss limit"}, "halted"),
+    ({"open_positions": 1}, "position(s) open"),
+    ({"unreadable_audit_lines": 2}, "cannot be read"),
+    ({"loss_today_usd": 5.0}, "already reaches"),
     ({"confirmed": False}, "confirmed"),
 ])
 def test_each_missing_condition_refuses_on_its_own(change, words):
@@ -262,9 +266,19 @@ class _Venues:
         self.balance_reads = 0
         self.previews = 0
         self.pool_error = pool_error
+        self.book_age = 0.1
+        self.rest_reads = 0
+        self.market_issue = ""
 
     def book(self):
-        return _Book(), 0.1, "websocket"
+        return _Book(), self.book_age, "websocket"
+
+    async def rest_book(self):
+        self.rest_reads += 1
+        return _Book(), 0.0, "REST"
+
+    async def market_problem(self):
+        return self.market_issue
 
     async def pool(self):
         if self.pool_error:
@@ -443,3 +457,142 @@ async def test_an_error_inside_a_cycle_halts(tmp_path, monkeypatch):
 def test_a_forced_direction_never_runs_armed(tmp_path, monkeypatch):
     with pytest.raises(UnsafePlan):
         _loop(tmp_path, monkeypatch, armed=True, force_direction=Direction.BUY_DEX_SELL_CEX)
+
+
+# -- the review of 2026-09-29 ---------------------------------------------------------------
+
+
+def test_the_inventory_is_capped_across_both_venues():
+    """The token the wallet already holds counts: one-way flow must not grow the position."""
+    setup, settings = _setup(), Settings(notional=20.0, margin_bps=25.0)
+    full_wallet = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(0), "wallet WOD": Decimal(3900)},
+                                 0.0054, 0.00547, 0.003)
+    assert full_wallet.buy_size == 0 and "already" in full_wallet.note and full_wallet.position == Decimal(3900)
+    part = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(1000), "wallet WOD": Decimal(1500)},
+                          0.0054, 0.00547, 0.003)
+    assert part.buy_size == (part.needed - Decimal(2500)).quantize(Decimal("0.0001"), rounding="ROUND_CEILING")
+
+
+def test_a_hedge_closing_a_settled_swap_passes_the_kill_file_and_nothing_else_does(tmp_path):
+    from arbsim.live.safety import HEDGE, KILL_FILE, SafetyRails, TradingHalted
+
+    rails = SafetyRails(tmp_path, armed=True)
+    (tmp_path / KILL_FILE).write_text("operator: stop", encoding="utf-8")
+    rails.check(10.0, kind=HEDGE, closing=True)  # the swap has settled: it must be hedged
+    with pytest.raises(TradingHalted):
+        rails.check(10.0, kind=HEDGE)  # the inventory buy, or any other exchange order
+    with pytest.raises(TradingHalted):
+        rails.check(10.0)  # a new swap
+    with pytest.raises(ValueError):
+        rails.check(10.0, closing=True)  # only a hedge closes a swap
+
+
+@pytest.mark.asyncio
+async def test_the_cycle_marks_its_hedge_as_closing():
+    from arbsim.live.cycle import CycleRunner
+    from arbsim.live.kucoin_trade import Fill
+
+    from .live_fakes import serve_loose_rules
+    from .test_live_accounting import PRICES, _plan
+
+    placed = []
+
+    class _Swap:
+        async def execute(self, plan, notional_usd=None):
+            return SwapResult(tx_hash="0xabc", sent=True, mined=True, succeeded=True, gas_used=100_000,
+                              effective_gas_price=10**9, simulated_out_raw=1000 * 10**18,
+                              delivered_out_raw=1000 * 10**18)
+
+        async def decimals(self, chain, token):
+            return 18
+
+    class _Hedge:
+        symbol_rules = staticmethod(serve_loose_rules)
+
+        async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
+            placed.append(closing)
+
+            class _Order:
+                order_id = "ord-1"
+                dry = False
+
+            return _Order()
+
+        async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
+            return Fill.from_status({"id": order_id, "isActive": False, "dealSize": "1000", "dealFunds": "51",
+                                     "fee": "0.05", "feeCurrency": "USDT"})
+
+    outcome = await CycleRunner(trader=_Swap(), cex=_Hedge(), rails=OpenRails()).run(
+        _plan(), "POP-USDT", Direction.BUY_DEX_SELL_CEX, cex_price=0.051, prices_usd=PRICES)
+    assert outcome.complete and placed == [True]
+
+
+@pytest.mark.asyncio
+async def test_an_old_book_is_read_again_before_a_trade(tmp_path, monkeypatch):
+    sources = []
+
+    async def price(*args, **kwargs):
+        sources.append(kwargs.get("book_source"))
+        if kwargs.get("book_source") == "REST":
+            return _condition(direction=""), None  # the snapshot shows no gap after all
+        return _condition(), _opportunity()
+
+    venues = _Venues()
+    venues.book_age = 30.0  # the stream's book has not changed for 30 s
+    loop = _loop(tmp_path, monkeypatch, venues=venues, until=1_003.0)
+    monkeypatch.setattr(runner, "price_opportunity", price)
+    summary = await loop.run()
+    assert venues.rest_reads > 0 and "REST" in sources
+    assert loop.cycle_runner.calls == 0 and summary.cycles == 0
+
+
+@pytest.mark.asyncio
+async def test_an_armed_swap_not_sent_is_a_refusal_not_a_cycle(tmp_path, monkeypatch):
+    unsent = CycleOutcome(direction=Direction.BUY_DEX_SELL_CEX, reason="simulated output below the minimum",
+                          dex=SwapResult(sent=False, reason="simulated output below the minimum"))
+    loop = _loop(tmp_path, monkeypatch, outcomes=[unsent, unsent, unsent], max_cycles=1)
+    summary = await loop.run()
+    assert summary.refused == 3 and summary.cycles == 1 and summary.sent == 1  # the fourth was sent
+
+
+@pytest.mark.asyncio
+async def test_a_market_closed_to_trading_stops_it(tmp_path, monkeypatch):
+    venues = _Venues()
+    venues.market_issue = "WOD-USDT is not open for trading"
+    loop = _loop(tmp_path, monkeypatch, venues=venues, refresh_s=0.0)
+    summary = await loop.run()
+    assert "not open for trading" in summary.stopped and loop.cycle_runner.calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_inside_a_cycle_does_not_make_the_next_read_error_a_halt(tmp_path, monkeypatch):
+    rails = OpenRails()
+    venues = _Venues()
+    loop = _loop(tmp_path, monkeypatch, outcomes=[UnsafePlan("router not verified")], rails=rails, venues=venues,
+                 max_cycles=1)
+    original = venues.pool
+    calls = {"n": 0}
+
+    async def pool_then_fail():
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise ConnectionError("node hiccup")
+        return await original()
+
+    venues.pool = pool_then_fail
+    summary = await loop.run()
+    assert not rails.halted and summary.refused == 1 and summary.cycles == 1
+
+
+@pytest.mark.asyncio
+async def test_ctrl_c_cuts_a_pause_short(tmp_path, monkeypatch):
+    loop = _loop(tmp_path, monkeypatch)
+    start = loop.clock()
+
+    async def stop_soon(seconds):
+        loop.clock.now += seconds
+        loop.stop_requested = True
+
+    loop.sleep = stop_soon
+    await loop.pause(3600.0)
+    assert loop.clock() - start < 1.0

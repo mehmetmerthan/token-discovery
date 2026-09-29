@@ -48,13 +48,23 @@ Commands run from `C:\Projects\Finance\token-discovery-live` in CMD, with
 2. A dry run, a few minutes, sends nothing:
    `python -m scripts.live_run --token WOD --pool 0xCF39e58ed4deCc9ef7Bdb2F9335602DC22BE99b4 --notional 10 --hours 0.1`
 3. Live: the same with `--arm` (the first time also `--max-cycles 1`). Read
-   the summary it prints -- balances, the WOD it will buy, the approvals, the
-   caps -- and type the phrase it asks for (`LIVE WOD 10.00`).
-4. Stop: Ctrl+C finishes the step it is on and stops (twice stops at once);
-   or create `runs\live\KILL`. It also stops by itself at `--max-cycles`
-   (default 5), `--hours` (default 4), a realised loss of `--max-daily-loss`
-   (default $5), and on any halt: an exposure, a reconciliation that
-   disagrees, 20 refusals in a row.
+   the summary it prints -- balances, your WOD position on both venues, the
+   WOD it will buy, the approvals, the caps -- and type the phrase it asks
+   for (`LIVE WOD 10.00 ` and a four-digit code that changes every time).
+4. Stop:
+   - **Ctrl+C** finishes the step it is on, then stops. A second Ctrl+C stops
+     at once, except while a cycle is in flight: a swap that has settled is
+     always hedged first.
+   - **Create `runs\live\KILL`**: no new cycle, inventory buy or approval
+     starts. A hedge that closes a swap already settled still goes through,
+     so KILL never leaves a swap unhedged.
+   - **By itself** at `--max-cycles` (default 5), `--hours` (default 4), a
+     realised loss of `--max-daily-loss` (default $5), when the market
+     closes to trading, and on any halt: an exposure, a reconciliation that
+     disagrees, 20 refusals in a row.
+   - **While a session runs:** do not deposit, withdraw or trade by hand on
+     either venue. The reconciliation would see a balance it cannot
+     explain and halt. Only one armed session per wallet can run at a time.
 5. After: `python -m scripts.live_report` and
    `python -m scripts.live_status --live-dir runs/live --symbol WOD-USDT`; keep
    `runs\live\journal\` and `runs\live\live_run.jsonl`.
@@ -67,11 +77,22 @@ venues, records the market for `--observe-seconds`, and waits
 `--cooldown`. A direction the balances cannot fund is skipped and logged.
 Cycles in opposite directions refill each other.
 
+**The position.** The WOD it holds is yours to carry: its price moves are
+not hedged, and the loss limit counts only realised P&L. The inventory buy
+tops up only what the two venues together lack for one cycle, so one-way
+flow moves WOD between them without growing the position. The summary
+prints the position and its dollar value each session.
+
 **What it never does:**
 - withdraw, or move money between the venues;
 - trade more than `--notional` a cycle (the rails cap it at 110% of it, and
   at $50);
-- trade on after a halt.
+- trade on after a halt;
+- trade on a book the stream has not updated for 3 s without reading it
+  again over REST.
+
+The router keeps an allowance of up to ten cycles' input after a session.
+If you stop for good, revoke it with any wallet tool.
 
 **What a live test can show.** The project's verdict of 2026-09-23 stands.
 At this polling speed and fee tier, no route clears its costs by enough to
@@ -545,10 +566,18 @@ key file. Arming is confined to `scripts/live_run.py`:
   1. the wallet's key is set and can sign; the funds are the wallet's own;
   2. the KuCoin key is set and its preflight found nothing at all;
   3. `--rehearse-direction` is not given;
-  4. the chain has a private send route;
-  5. the audit log shows nothing open, and nothing is halted;
-  6. the operator typed the session's phrase at a terminal (piped input is
-     refused).
+  4. the chain has a private send route (`live_run` takes no option to
+     change it);
+  5. the audit log is readable line by line and shows nothing open; the
+     rails' books show no open position; today's loss is under the limit;
+     nothing is halted;
+  6. the operator typed the session's phrase, with its one-time code, at a
+     terminal (piped input is refused, and `main()` refuses an answer handed
+     in by its caller when `--arm` is given).
+
+  The trader that will place the orders runs the KuCoin preflight a second
+  time before any order is sent, and the loop is built before anything is
+  bought or approved.
 - **One set of rails** for everything: `SafetyRails(runs/live, armed=armed,
   max_trade_usd=min(50, 1.1 × notional), max_daily_loss_usd=--max-daily-loss)`,
   passed to both traders. `CycleRunner` refuses two sets of books, and a swap
@@ -565,6 +594,16 @@ key file. Arming is confined to `scripts/live_run.py`:
   the rails or the RPC after construction, reach for `setattr`, `vars` or
   `__dict__`, or read the environment itself. Edits that would arm another
   way are listed in the test and each is caught.
+  - Every script that names a trader class is on the scanned list.
+  - The classes are called only by name, with at most their one or two
+    leading arguments positional, so arming can pass only by keyword. No
+    aliases, and no class names in strings.
+  - `tests/test_live_run_session.py` runs `live_run`'s own setup against
+    fakes and checks which objects are built armed in each session:
+    confirmed, a wrong phrase, a preflight problem, no wallet key, an open
+    position, no `--arm`, a caller answering for the operator, a bad
+    option. Feeding the gate `confirmed=True`, an empty problem list or a
+    fake wallet makes one of them fail (each tried, 2026-09-29).
 
 Before the first armed run, these items are open:
 

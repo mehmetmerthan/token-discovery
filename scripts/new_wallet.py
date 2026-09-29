@@ -42,7 +42,7 @@ def install_new_key(path: Path, create_account=None) -> str:
 
         create_account = Account.create
     envfile.write_template(path)
-    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    lines = envfile.read_text(path).splitlines()
     values, _, _ = envfile.parse("\n".join(lines))
     if values.get(PRIVATE_KEY):
         raise KeyAlreadyThere(
@@ -78,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  new wallet: {address}")
     print(f"  its key is in {path} (not printed). That file is the wallet: back it up, and never share it.")
     print("  Fund it on BNB Smart Chain (BEP-20): USDT for trading and about $1-2 of BNB for gas.")
+    if envfile.in_environment(PRIVATE_KEY):
+        # the environment wins over the file: the scripts would trade the old wallet
+        print(f"  WARNING: {PRIVATE_KEY} is also set in this shell, and a variable set in the shell wins over "
+              "the file. Close this window (or clear the variable) before running the scripts, or they will "
+              "use the old wallet, not this one.")
     return 0
 
 

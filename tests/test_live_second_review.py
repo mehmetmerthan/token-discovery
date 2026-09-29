@@ -161,7 +161,7 @@ class _KcsFeeCex:
     def __init__(self):
         self.size = Decimal(0)
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.size = Decimal(size_base)
 
         class Order:

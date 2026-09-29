@@ -8,8 +8,12 @@ chain or an exchange.
 condition on the websocket book and the pool's price, then the cycle priced
 from the pool's quoter for the exact amount and the book walked only to the
 hedge's limit (``arbsim.live.once``).  Both must agree.  There is no second
-pricing at send time because there is no person in between: the cycle is
-sent on the prices it was decided on, less than a second old.
+pricing at send time because there is no person in between.  The book a
+decision uses must have changed within ``max_book_age_s``; an older one (a
+quiet market, or a stream that stopped updating) is read again over REST and
+the decision taken again on it.  From the decision the swap still takes about
+seven chain reads before it is sent, and the hedge waits for its receipt: the
+swap's own minimum and the hedge's limit are what bound the moves in between.
 
 *The operator confirms the session, not each cycle.*  ``live_run`` prints the
 route, the caps, the balances and anything it will buy or approve, and asks
@@ -139,6 +143,9 @@ class Settings:
     heartbeat_s: float = 10.0
     refresh_s: float = 60.0
     """How often idle balances are read again, so a cycle starts from fresh ones."""
+    max_book_age_s: float = 3.0
+    """A decision to trade on a book that has not changed for longer is taken
+    again on a REST snapshot: the stream may have stopped updating it."""
     kcs_discount: float = 0.2
     check_cex_funds: bool = True
     force_direction: str = ""
@@ -269,11 +276,20 @@ class InventoryPlan:
 
     needed: Decimal
     held: Decimal
+    """On KuCoin."""
     buy_size: Decimal
     limit: Decimal
     cost: Decimal
     """Quote the buy can spend at most, fee included."""
     problem: str = ""
+    wallet_held: Decimal = Decimal(0)
+    note: str = ""
+    """Why nothing is bought although KuCoin holds less than ``needed``."""
+
+    @property
+    def position(self) -> Decimal:
+        """The token held on both venues together: the position whose price moves are the operator's."""
+        return self.held + self.wallet_held
 
 
 def inventory_plan(
@@ -291,21 +307,38 @@ def inventory_plan(
     price, more if the pool is cheaper when the cycle comes (3% room), plus
     the delivery headroom the preflight always asks for.  The buy is an IOC
     limit ``--margin-bps`` above the best ask, like every order here.
+
+    The position is capped at that one hedge's worth *across both venues*.
+    A cycle that buys on chain moves the token from KuCoin to the wallet, so
+    under one-way flow KuCoin runs short while the wallet fills up; buying
+    KuCoin's shortfall again every session would grow an unhedged position
+    the loss limit never sees (review, 2026-09-29).  Only what the two
+    venues together lack is bought; the token already in the wallet goes
+    back through a cycle that sells on chain.
     """
     rules = setup.rules
     base_size = sale_size(settings.notional, reference, rules) * INVENTORY_PRICE_ROOM
     needed = cex_needs(Direction.BUY_DEX_SELL_CEX, rules, base_size, Decimal(0), taker_fee)[rules.base_currency]
     held = balances.get(f"kucoin {setup.base_symbol}", Decimal(0))
+    wallet = balances.get(f"wallet {setup.base_symbol}", Decimal(0))
     if held >= needed:
-        return InventoryPlan(needed=needed, held=held, buy_size=Decimal(0), limit=Decimal(0), cost=Decimal(0))
+        return InventoryPlan(needed=needed, held=held, buy_size=Decimal(0), limit=Decimal(0), cost=Decimal(0),
+                             wallet_held=wallet)
+    shortfall = needed - held - wallet
+    if shortfall <= 0:
+        return InventoryPlan(
+            needed=needed, held=held, buy_size=Decimal(0), limit=Decimal(0), cost=Decimal(0), wallet_held=wallet,
+            note=(f"the position is already {format_decimal(held + wallet)} {setup.base_symbol} "
+                  f"({format_decimal(wallet)} in the wallet), so none is bought: cycles that buy on chain wait "
+                  f"until one that sells on chain moves {setup.base_symbol} back to KuCoin"),
+        )
     margin = to_decimal(settings.margin_bps) / Decimal(10_000)
     limit = rules.round_price(to_decimal(best_ask) * (1 + margin), "buy")
-    shortfall = needed - held
     increment = rules.base_increment
     buy_size = (shortfall / increment).to_integral_value(rounding=ROUND_CEILING) * increment
     buy_size = max(buy_size, rules.base_min_size)
     cost = buy_size * limit * (1 + to_decimal(taker_fee))
-    plan = InventoryPlan(needed=needed, held=held, buy_size=buy_size, limit=limit, cost=cost)
+    plan = InventoryPlan(needed=needed, held=held, buy_size=buy_size, limit=limit, cost=cost, wallet_held=wallet)
     usdt = balances.get(f"kucoin {setup.quote_symbol}", Decimal(0))
     refusal = rules.refusal(size=buy_size, price=limit)
     if refusal:
@@ -363,6 +396,10 @@ def arming_gate(
     private_send_route: bool,
     blockers: list[str],
     halted: str,
+    open_positions: int,
+    unreadable_audit_lines: int,
+    loss_today_usd: float,
+    max_daily_loss_usd: float,
     confirmed: bool,
 ) -> tuple[bool, list[str]]:
     """Whether this session's traders are built armed, and why not.
@@ -371,9 +408,12 @@ def arming_gate(
     ``live_run`` to it).  Armed only when asked for (``--arm``) and every
     condition holds: a key that can sign for the wallet's own funds, a KuCoin
     key whose preflight found nothing at all, no rehearsal, a private send
-    route, a clean audit log, no halt, and the session confirmed by a person
-    at the terminal.  Asked for and refused, the caller stops; it does not
-    fall back to a dry run the operator did not ask for.
+    route, a clean audit log (every line readable, nothing open), no position
+    open on the rails' books, today's loss under the limit, no halt, and the
+    session confirmed by a person at the terminal.  Asked for and refused,
+    the caller stops; it does not fall back to a dry run the operator did not
+    ask for.  Each of these used to be found only after the setup had
+    already bought inventory and sent approvals (review, 2026-09-29).
     """
     if not wanted:
         return False, []
@@ -388,6 +428,14 @@ def arming_gate(
     if not private_send_route:
         problems.append("the chain has no private send route")
     problems.extend(f"the audit log shows something open: {blocker}" for blocker in blockers)
+    if unreadable_audit_lines:
+        problems.append(f"{unreadable_audit_lines} line(s) of the audit log cannot be read, so what is open "
+                        "cannot be known: look at them before trading")
+    if open_positions > 0:
+        problems.append(f"the rails' books show {open_positions} position(s) open; resolve them with live_status first")
+    if loss_today_usd >= max_daily_loss_usd:
+        problems.append(f"today's realised loss ${loss_today_usd:,.2f} already reaches the "
+                        f"${max_daily_loss_usd:,.2f} limit")
     if halted:
         problems.append(f"the rails are halted: {halted}")
     if not confirmed:
@@ -423,6 +471,7 @@ class LiveLoop:
     ``Venues``, or a fake in the tests):
 
     * ``book()`` -> ``(book, age_s, source)`` or ``None``;
+    * ``await rest_book()`` -> ``(book, 0.0, "REST")`` or ``None``: a snapshot read now;
     * ``await pool()`` -> the pool's reading or ``None``;
     * ``await quote(direction, amount_in_raw)`` -> the quoter's output or ``None``;
     * ``await balances()`` -> ``{"wallet USDT": Decimal, "kucoin WOD": ..., ...}``;
@@ -430,7 +479,9 @@ class LiveLoop:
     * ``await gas_price()`` -> wei;
     * ``tape()`` -> an object with ``start()``, ``await stop()``, ``books``, ``pools``;
     * ``await neighbours(block, tx_hash)`` -> journals the pool's swaps around ours;
-    * ``await hedge_preview(opp)`` -> the hedge as it would be sent, for a dry run.
+    * ``await hedge_preview(opp)`` -> the hedge as it would be sent, for a dry run;
+    * ``await market_problem()`` -> why the market can no longer be traded (its
+      rules read again: closed to trading), or ``""``.
     """
 
     def __init__(self, *, setup: RouteSetup, settings: Settings, config: object, venues: object,
@@ -445,10 +496,14 @@ class LiveLoop:
         self.clock, self.sleep, self.out = clock, sleep, out
         self.summary = Summary(started_at=clock())
         self.stop_requested = False
+        self.in_flight = False
+        """True from the moment a cycle starts until ``CycleRunner`` returns:
+        the stretch in which stopping at once could leave a swap unhedged."""
         self.balances: dict[str, Decimal] = {}
         self._refusals_in_a_row = 0
         self._errors_in_a_row = 0
-        self._in_cycle = False
+        self._cycle_failed = False
+        self._market_problem = ""
         self._last_heartbeat = 0.0
         self._last_refresh = 0.0
         self._last_unfunded: dict[str, float] = {}
@@ -470,6 +525,8 @@ class LiveLoop:
             return f"{self._refusals_in_a_row} cycles in a row were refused before sending"
         if self._errors_in_a_row >= MAX_READ_ERRORS_IN_A_ROW:
             return f"{self._errors_in_a_row} market reads in a row failed"
+        if self._market_problem:
+            return f"the market cannot be traded: {self._market_problem}"
         return ""
 
     async def run(self) -> Summary:
@@ -491,15 +548,15 @@ class LiveLoop:
                 self.summary.refused += 1
                 journal.event("step_refused", error=str(exc))
                 self.out(f"  refused before sending: {exc}")
-                await self.sleep(self.settings.cooldown_s)
+                await self.pause(self.settings.cooldown_s)
             except Exception as exc:  # noqa: BLE001 - see below
-                if self._in_cycle:
+                if self._cycle_failed:
                     # Past the market reads: whatever a cycle left behind is
                     # not known here, so nothing more is sent until a person
                     # has looked (the cycle's own guard has already recorded
                     # any exposure it could see).
+                    self._cycle_failed = False
                     self.rails.halt(f"unexpected error during a cycle: {type(exc).__name__}: {exc}")
-                    self._in_cycle = False
                     journal.event("cycle_error", error=f"{type(exc).__name__}: {exc}")
                     self.out(f"  ERROR during a cycle, halted: {type(exc).__name__}: {exc}")
                     continue
@@ -509,9 +566,18 @@ class LiveLoop:
                 if self._errors_in_a_row in (1, 10) or self._errors_in_a_row % 60 == 0:
                     self.out(f"  {time.strftime('%H:%M:%S')}  read failed ({self._errors_in_a_row} in a row): "
                              f"{type(exc).__name__}: {exc}")
-                await self.sleep(self.settings.interval_s)
+                await self.pause(self.settings.interval_s)
         journal.event("loop_end", **asdict(self.summary))
         return self.summary
+
+    async def pause(self, seconds: float) -> None:
+        """Wait, in short steps, and stop waiting as soon as a stop is asked for."""
+        end = self.clock() + max(0.0, seconds)
+        while not self.stop_requested:
+            left = end - self.clock()
+            if left <= 0:
+                return
+            await self.sleep(min(0.5, left))
 
     # -- one look at the market ----------------------------------------------------------
 
@@ -520,7 +586,10 @@ class LiveLoop:
         if now - self._last_refresh >= self.settings.refresh_s:
             self.balances = await self.venues.balances()
             self._gas_price = await self.venues.gas_price()
+            self._market_problem = await self.venues.market_problem()
             self._last_refresh = now
+            if self._market_problem:
+                return
         got = self.venues.book()
         reading = await self.venues.pool() if got is not None else None
         if got is None or reading is None:
@@ -528,7 +597,7 @@ class LiveLoop:
                 self._last_heartbeat = now
                 self.out(f"  {time.strftime('%H:%M:%S')}  waiting: {'no book' if got is None else 'no pool reading'}")
                 journal.event("watch", waiting="no book" if got is None else "no pool reading")
-            await self.sleep(self.settings.interval_s)
+            await self.pause(self.settings.interval_s)
             return
         book, age, source = got
         condition, opp = await price_opportunity(
@@ -536,8 +605,22 @@ class LiveLoop:
             book_age=age, book_source=source, force_direction=self.settings.force_direction,
         )
         self._heartbeat(now, book, reading, condition)
+        if opp is not None and opp.decision.trade and not opp.forced and age > self.settings.max_book_age_s:
+            # The stream's book has not changed for a while: a quiet market,
+            # or a stream that stopped updating. Decide again on a snapshot.
+            fresh = await self.venues.rest_book()
+            reading = await self.venues.pool()
+            journal.event("stale_book", age_s=round(age, 3), refreshed=fresh is not None and reading is not None)
+            if fresh is None or reading is None:
+                await self.pause(self.settings.interval_s)
+                return
+            book, age, source = fresh
+            condition, opp = await price_opportunity(
+                self.setup, self.config, self.settings, book, reading, self.venues.quote, now=self.clock(),
+                book_age=age, book_source=source,
+            )
         if opp is None or not opp.decision.trade:
-            await self.sleep(self.settings.interval_s)
+            await self.pause(self.settings.interval_s)
             return
         gas_needed = units_from_raw(gas_budget_wei(self._gas_price, False), 18)
         problem = funding_problem(self.setup, opp, self.balances, gas_needed,
@@ -549,12 +632,16 @@ class LiveLoop:
                 self.out(f"  {time.strftime('%H:%M:%S')}  TRADE signal {opp.direction} skipped, not funded: {problem}")
                 journal.event("unfunded", direction=opp.direction, problem=problem,
                               executable=opp.priced.as_dict(), balances=self.balances)
-            await self.sleep(self.settings.interval_s)
+            await self.pause(self.settings.interval_s)
             return
-        self._in_cycle = True
-        await self.cycle(opp)
-        self._in_cycle = False
-        await self.sleep(self.settings.cooldown_s)
+        try:
+            await self.cycle(opp)
+        except UnsafePlan:
+            raise  # a refusal before anything was sent: counted as one, no halt
+        except Exception:
+            self._cycle_failed = True
+            raise
+        await self.pause(self.settings.cooldown_s)
 
     def _heartbeat(self, now: float, book: object, reading: object, condition: TakerCondition) -> None:
         if now - self._last_heartbeat < self.settings.heartbeat_s:
@@ -614,14 +701,18 @@ class LiveLoop:
         tape = self.venues.tape()
         tape.start()
         try:
-            outcome = await self.cycle_runner.run(
-                plan, s.symbol, opp.direction, cex_price=opp.cex_price, prices_usd=self.venues.prices(),
-                notional_usd=self.settings.notional,
-            )
+            self.in_flight = True
+            try:
+                outcome = await self.cycle_runner.run(
+                    plan, s.symbol, opp.direction, cex_price=opp.cex_price, prices_usd=self.venues.prices(),
+                    notional_usd=self.settings.notional,
+                )
+            finally:
+                self.in_flight = False
             journal.event("cycle_outcome", **outcome.as_dict())
             dex = outcome.dex
             if dex is not None and dex.sent and self.settings.observe_s > 0:
-                await self.sleep(self.settings.observe_s)
+                await self.pause(self.settings.observe_s)
             if dex is not None and dex.mined and dex.block_number:
                 await self.venues.neighbours(dex.block_number, dex.tx_hash)
         finally:
@@ -638,18 +729,29 @@ class LiveLoop:
             self.out(f"  refused before sending: {outcome.reason}")
             self._record(opp, outcome, before, before, [], "")
             return outcome
+        if not sent and self.armed:
+            # Built and not broadcast (a simulation under the minimum, say):
+            # a refusal, not a cycle -- it must not use up --max-cycles or
+            # reset the refusal count. No hedge preview: on an armed trader
+            # a "preview" would be a real order hedging nothing. An approval
+            # may have been mined on the way, so the balances are read again.
+            self._refusals_in_a_row += 1
+            self.summary.refused += 1
+            self.out(f"  the swap was not sent: {outcome.reason}")
+            try:
+                self.balances = await self.venues.balances()
+                self._last_refresh = self.clock()
+            except Exception as exc:  # noqa: BLE001 - read again at the next refresh
+                journal.event("read_error", error=f"{type(exc).__name__}: {exc}")
+            self._record(opp, outcome, before, self.balances, [], "")
+            return outcome
         self._refusals_in_a_row = 0
         self.summary.cycles += 1
-        preview: dict = {}
         if not sent:
-            if not self.armed:
-                # Only ever unarmed: on an armed trader a "preview" would be
-                # a real order, hedging a swap that was never sent.
-                preview = await self.venues.hedge_preview(opp)
-                self.out(f"  rehearsed, NOT sent ({outcome.reason}); the hedge would have been "
-                         f"{preview.get('body') or preview}")
-            else:
-                self.out(f"  the swap was not sent: {outcome.reason}")
+            # a dry run: the swap was built and signed, and the hedge is shown
+            preview = await self.venues.hedge_preview(opp)
+            self.out(f"  rehearsed, NOT sent ({outcome.reason}); the hedge would have been "
+                     f"{preview.get('body') or preview}")
             self._record(opp, outcome, before, before, [], "", preview=preview)
             return outcome
         self.summary.sent += 1

@@ -1232,8 +1232,13 @@ class KuCoinTrader:
         size_base: Decimal | float | int | str,
         limit_price: Decimal | float | int | str,
         client_id: str | None = None,
+        closing: bool = False,
     ) -> OrderResult:
         """Send an immediate-or-cancel limit order: bounded in price and size.
+
+        ``closing`` marks the hedge of a swap that has already settled: the
+        rails let it through a halt (``SafetyRails.check``), since refusing
+        it is what would leave a position open.
 
         The only order this trader places.  A market order on a thin book
         has no worst price -- it walks down the levels until it is filled --
@@ -1289,7 +1294,7 @@ class KuCoinTrader:
             "size": format_decimal(size),
             "timeInForce": "IOC",
         }
-        self._clear_with_rails(rules, size * price, order)
+        self._clear_with_rails(rules, size * price, order, closing=closing)
 
         # Serialised once and reused: the signature must cover the exact
         # bytes transmitted, and re-encoding is how the two diverge.
@@ -1334,7 +1339,7 @@ class KuCoinTrader:
             cancelled_size=None if dry else cancelled_size(data),
         )
 
-    def _clear_with_rails(self, rules: SymbolRules, value: Decimal, order: dict) -> None:
+    def _clear_with_rails(self, rules: SymbolRules, value: Decimal, order: dict, closing: bool = False) -> None:
         """Put the order through the rails, and on the books, before sending.
 
         The order's notional is its own size times its own limit -- the
@@ -1367,18 +1372,18 @@ class KuCoinTrader:
                     f"clientOid {client_oid} already names a different order: {booked}"
                 )
             halted, reason = self.rails.is_halted()
-            if halted:
+            if halted and not closing:
                 raise OrderRejected(f"refused by the safety rails: {reason or 'halted'}")
         else:
             try:
-                self.rails.check(notional, kind=HEDGE, rehearsal=not self.armed)
+                self.rails.check(notional, kind=HEDGE, rehearsal=not self.armed, closing=closing)
             except (LimitBreached, TradingHalted) as exc:
                 raise OrderRejected(f"refused by the safety rails: {exc}") from exc
         if not self.armed:
             return
         written = self.rails.record(
             "cex_order",
-            {**order, "notional_usd": round(notional, 6), "resend": booked is not None},
+            {**order, "notional_usd": round(notional, 6), "resend": booked is not None, "closing": closing},
         )
         if written is False:
             raise OrderRejected("refused: the audit log could not record the order")
