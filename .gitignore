@@ -55,3 +55,6 @@ audit4/tmp/
 audit4/data/raw/
 audit4/results/*_full*.json
 audit4/scan_fresh.log
+# compressed raw recordings (2026-09-29 clean-up; audit4/DATA.md): raw data stays out of git
+audit2/**/*.jsonl.gz
+audit3/**/*.jsonl.gz

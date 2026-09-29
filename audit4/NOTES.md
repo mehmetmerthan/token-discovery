@@ -327,3 +327,17 @@ The business verdict does not depend on the live test: it rests on the replayed 
   hedge fits most of the time (live_once refuses when it does not); (3) closable all 3 days, REAL +$0.70 /
   +$1.59 / +$6.08 (34 trades today, 22 wins, median notional $46.51, median per-trade $0.14); (4) owner's
   preflight: pending. POP also passes (1)-(3) but its ask side holds a median $16.20 within 25 bps.
+
+## 2026-09-29 ~17:00-17:40 UTC: clean-up and the live journal (owner's request)
+- Clean-up, owner's choice "compress, delete temp": audit4/DATA.md. 3,242 raw .jsonl files compressed,
+  134.87 GB -> 5.80 GB, each verified (lines, bytes, last line) before its original was deleted, 0 failures;
+  manifest audit4/data/compressed_manifest.jsonl. Deleted: audit4/tmp/, superseded v1-v3 replay outputs,
+  out/venues_smoke*. Project 8.0 GB on disk. audit4/replay4 reads .gz; audit3's replay and scripts/analyse_*
+  need gunzip -k first. .gitignore now also ignores audit2/audit3 *.jsonl.gz (raw data stays out of git).
+- Live journal on live-ready (5b6e98e): arbsim/live/journal.py (one JSONL per run in runs/live/journal/,
+  every step and figure, secrets redacted), scripts/live_report.py (timeline; P&L decided / at send /
+  realised, realised minus send-time split exactly into swap, hedge size, hedge price, fee, gas, residual;
+  latencies; market 5/30/60 s after the hedge; the pool's swaps two blocks either side of ours with
+  sender and gas price). 1,824 tests pass, selftest 8/8, tripwire unchanged. Checked on an unarmed WOD dry
+  cycle (the journal showed the simulated swap 11.3 bps under the quote, matching the pool's +11.3 bps
+  move in those 7 s) and on real WOD/POP pool logs.
