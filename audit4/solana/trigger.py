@@ -59,7 +59,7 @@ MAX_TRADE = 300.0
 MIN_TRADE = 10.0
 GAS_USD = 0.02
 QUOTE_GAP = 2.2
-PRICE_EVERY = 10.0
+PRICE_EVERY = 15.0
 ROUTE_GAP = 20.0
 ROUTE_GAP_BUSY = 120.0
 BUSY_AFTER = 30
@@ -248,7 +248,7 @@ async def main_async(args):
                     f = firing.setdefault(rid, [0, 0, False, 0.0])
                     book = books[s["venue"]].latest.get(s["symbol"])
                     p = px.get(s["base_address"])
-                    if not book or not p or t0 - p[1] > 25 or t0 - book[3] > 120:
+                    if not book or not p or t0 - p[1] > 35 or t0 - book[3] > 120:
                         f[2] = False
                         continue
                     d = decide(s, book, p[0])

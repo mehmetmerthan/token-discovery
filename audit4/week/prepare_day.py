@@ -83,7 +83,7 @@ async def chain_fees(specs) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--day", type=int, required=True)
+    ap.add_argument("--day", required=True, help="day number or a label (file suffix)")
     ap.add_argument("--base", default="audit4/candidates/week_evm.json")
     a = ap.parse_args()
     specs = json.loads((ROOT / a.base).read_text(encoding="utf-8"))

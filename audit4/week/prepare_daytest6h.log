@@ -1,0 +1,32 @@
+day test6h: 746 specs (3 left out), 30 fees changed from chain, 723 TVLs refreshed
+  left out bybit:CORNUSDT:arbitrum: triangular without a bridge market
+  left out mexc:CORNUSDT:arbitrum: triangular without a bridge market
+  left out bybit:LAVAUSDT:arbitrum: triangular without a bridge market
+SDT:ethereum                                      v2_reserves                              ceiling None
+bingx:BICO-USDT:ethereum                                     v2_reserves                              ceiling None
+htx:duskusdt:ethereum                                        verified                                 ceiling 1000.0
+okx:LPT-USDT:ethereum                                        v2_reserves                              ceiling None
+mexc:VRUSDT:ethereum                                         v2_reserves                              ceiling None
+gate:TRAC_USDT:ethereum                                      verified                                 ceiling 1000.0
+gate:DODO_USDT:ethereum                                      v2_reserves                              ceiling None
+bingx:MBG-USDT:ethereum                                      verified                                 ceiling 1000.0
+gate:BONE_USDT:ethereum                                      v2_reserves                              ceiling None
+gate:LPT_USDT:ethereum                                       v2_reserves                              ceiling None
+gate:WAXP_USDT:ethereum                                      verified                                 ceiling 1000.0
+gate:BOSON_USDT:ethereum                                     capped                                   ceiling 10.0
+kucoin:BANANA-USDT:ethereum                                  v2_reserves                              ceiling None
+kucoin:BICO-USDT:ethereum                                    v2_reserves                              ceiling None
+gate:DUSK_USDT:ethereum                                      verified                                 ceiling 1000.0
+gate:AIOZ_USDT:ethereum                                      verified                                 ceiling 1000.0
+gate:SNT_USDT:ethereum                                       capped                                   ceiling 300.0
+kucoin:TOWER-USDT:ethereum                                   v2_reserves                              ceiling None
+kucoin:ALT-USDT:ethereum                                     v2_reserves                              ceiling None
+okx:ORBS-USDT:ethereum                                       v2_reserves                              ceiling None
+okx:ETHFI-USDT:ethereum                                      verified                                 ceiling 1000.0
+kucoin:ETHFI-USDT:ethereum                                   verified                                 ceiling 1000.0
+bybit:ETHFIUSDT:ethereum                                     verified                                 ceiling 1000.0
+mexc:ETHFIUSDT:ethereum                                      verified                                 ceiling 1000.0
+bybit:LMWRUSDT:ethereum                                      v2_reserves                              ceiling None
+mexc:LMWRUSDT:ethereum                                       v2_reserves                              ceiling None
+ 
+depth audit: 11 of 746 routes with no size inside 25 bps of the model

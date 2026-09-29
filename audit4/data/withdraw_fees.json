@@ -3042,7 +3042,7 @@
 "units": 13.0,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "confirms": 64,
 "pre_confirms": 12,
 "contract": "0x626e8036deb333b408be468f951bdb42433cbf18"
@@ -14118,7 +14118,7 @@
 "units": 100.0,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "confirms": 240,
 "pre_confirms": 100,
 "contract": "0x2c24497d4086490e7ead87cc12597fb50c2e6ed6"
@@ -14178,7 +14178,7 @@
 "units": 75.0,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "confirms": 64,
 "pre_confirms": 12,
 "contract": "0x3073f7aaa4db83f95e9fff17424f71d4751a3073"
@@ -15339,7 +15339,7 @@
 "venue": "kucoin",
 "asset": "LVVA",
 "chain": "ethereum",
-"units": 1400.0,
+"units": 600.0,
 "usd": null,
 "deposit": false,
 "withdraw": true,
@@ -16338,7 +16338,7 @@
 "units": 1.0,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "confirms": 60,
 "pre_confirms": 15,
 "contract": "0x7ddc52c4de30e94be3a6a0a2b259b2850f421989"
@@ -19515,7 +19515,7 @@
 "venue": "kucoin",
 "asset": "NXT",
 "chain": "bsc",
-"units": 5.0,
+"units": 15.0,
 "usd": null,
 "deposit": true,
 "withdraw": true,
@@ -20127,7 +20127,7 @@
 "venue": "kucoin",
 "asset": "MHA",
 "chain": "bsc",
-"units": 20.0,
+"units": 60.0,
 "usd": null,
 "deposit": true,
 "withdraw": true,
@@ -20187,10 +20187,10 @@
 "venue": "kucoin",
 "asset": "XDP",
 "chain": "base",
-"units": 0.0,
+"units": 40.0,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "confirms": 240,
 "pre_confirms": 100,
 "contract": "0x07b3d902783c3c12b077508c3b5c00113d1291d0"
@@ -28693,7 +28693,7 @@
 "units": 336.89818,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "htx_chain": "jpyc",
 "contract": ""
 },
@@ -34298,6 +34298,16 @@
 },
 {
 "venue": "gate",
+"asset": "STPT",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xde7d85157d9714eadf595045cc12ca4a5f3e2adb"
+},
+{
+"venue": "gate",
 "asset": "BBC",
 "chain": "bsc",
 "units": null,
@@ -34308,13 +34318,13 @@
 },
 {
 "venue": "gate",
-"asset": "STPT",
+"asset": "TWST",
 "chain": "ethereum",
 "units": null,
 "usd": null,
 "deposit": false,
-"withdraw": true,
-"contract": "0xde7d85157d9714eadf595045cc12ca4a5f3e2adb"
+"withdraw": false,
+"contract": "invalid-twst-8701074-380"
 },
 {
 "venue": "gate",
@@ -34648,16 +34658,6 @@
 },
 {
 "venue": "gate",
-"asset": "NEBL",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x5ceae8dfad98327412c43d6bc767f20bf884d635"
-},
-{
-"venue": "gate",
 "asset": "BEG",
 "chain": "ethereum",
 "units": null,
@@ -34665,6 +34665,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-beg-8700818-380"
+},
+{
+"venue": "gate",
+"asset": "NEBL",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x5ceae8dfad98327412c43d6bc767f20bf884d635"
 },
 {
 "venue": "gate",
@@ -34988,16 +34998,6 @@
 },
 {
 "venue": "gate",
-"asset": "CELB",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xda67fbf4e6fa4bb78f62533b7264e1b13295fdf3"
-},
-{
-"venue": "gate",
 "asset": "QNTX",
 "chain": "ethereum",
 "units": null,
@@ -35005,6 +35005,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-qntx-8700510-380"
+},
+{
+"venue": "gate",
+"asset": "CELB",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xda67fbf4e6fa4bb78f62533b7264e1b13295fdf3"
 },
 {
 "venue": "gate",
@@ -35158,16 +35168,6 @@
 },
 {
 "venue": "gate",
-"asset": "CELR",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x4f9254c83eb525f9fcf346490bbb3ed28a81c667"
-},
-{
-"venue": "gate",
 "asset": "BNB",
 "chain": "bsc",
 "units": null,
@@ -35185,6 +35185,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0xb8c77482e45f1f44de1745f52c74426c631bdd52"
+},
+{
+"venue": "gate",
+"asset": "CELR",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x4f9254c83eb525f9fcf346490bbb3ed28a81c667"
 },
 {
 "venue": "gate",
@@ -35778,16 +35788,6 @@
 },
 {
 "venue": "gate",
-"asset": "NEXD",
-"chain": "arbitrum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0x3858567501fbf030bd859ee831610fcc710319f4"
-},
-{
-"venue": "gate",
 "asset": "XNL",
 "chain": "bsc",
 "units": null,
@@ -35808,6 +35808,16 @@
 },
 {
 "venue": "gate",
+"asset": "NEXD",
+"chain": "arbitrum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0x3858567501fbf030bd859ee831610fcc710319f4"
+},
+{
+"venue": "gate",
 "asset": "NEXO",
 "chain": "ethereum",
 "units": null,
@@ -35818,16 +35828,6 @@
 },
 {
 "venue": "gate",
-"asset": "NEXI",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xe3872dd4eba50598c54b2aa21b04c71fc37b000b"
-},
-{
-"venue": "gate",
 "asset": "BYD",
 "chain": "ethereum",
 "units": null,
@@ -35835,6 +35835,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-byd-8700831-380"
+},
+{
+"venue": "gate",
+"asset": "NEXI",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xe3872dd4eba50598c54b2aa21b04c71fc37b000b"
 },
 {
 "venue": "gate",
@@ -36318,16 +36328,6 @@
 },
 {
 "venue": "gate",
-"asset": "CEC",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x111111267109489dc6f350608d5113b10c0c5cd7"
-},
-{
-"venue": "gate",
 "asset": "FOLD",
 "chain": "ethereum",
 "units": null,
@@ -36335,6 +36335,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xe172e9b6cfbeeb5593bdce3f077356fdb33af904"
+},
+{
+"venue": "gate",
+"asset": "CEC",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x111111267109489dc6f350608d5113b10c0c5cd7"
 },
 {
 "venue": "gate",
@@ -36548,16 +36558,6 @@
 },
 {
 "venue": "gate",
-"asset": "CHO",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xbba39fd2935d5769116ce38d46a71bde9cf03099"
-},
-{
-"venue": "gate",
 "asset": "FOR3",
 "chain": "bsc",
 "units": null,
@@ -36565,6 +36565,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x658a109c5900bc6d2357c87549b651670e5b0539"
+},
+{
+"venue": "gate",
+"asset": "CHO",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xbba39fd2935d5769116ce38d46a71bde9cf03099"
 },
 {
 "venue": "gate",
@@ -36588,16 +36598,6 @@
 },
 {
 "venue": "gate",
-"asset": "CHZ",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x3506424f91fd33084466f402d5d97f05f8e3b4af"
-},
-{
-"venue": "gate",
 "asset": "BCDN",
 "chain": "ethereum",
 "units": null,
@@ -36605,6 +36605,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x1e797ce986c3cff4472f7d38d5c4aba55dfefe40"
+},
+{
+"venue": "gate",
+"asset": "CHZ",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x3506424f91fd33084466f402d5d97f05f8e3b4af"
 },
 {
 "venue": "gate",
@@ -37388,16 +37398,6 @@
 },
 {
 "venue": "gate",
-"asset": "CUP",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x3209d14ff61766359e64aceff91877cec2ad968e"
-},
-{
-"venue": "gate",
 "asset": "BD20",
 "chain": "bsc",
 "units": null,
@@ -37405,6 +37405,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x312d43881860807fa04b193d69744d087fc3308a"
+},
+{
+"venue": "gate",
+"asset": "CUP",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x3209d14ff61766359e64aceff91877cec2ad968e"
 },
 {
 "venue": "gate",
@@ -37968,16 +37978,6 @@
 },
 {
 "venue": "gate",
-"asset": "1SOS",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "hda3zjc12ahykssbrvgiwzr6wlebyf36yzkkbvvy4gnf"
-},
-{
-"venue": "gate",
 "asset": "SPCXX",
 "chain": "solana",
 "units": null,
@@ -37985,6 +37985,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "xs3ozwbhvqis4nycf4ykwmeia2ec84wsivrcyctqph8"
+},
+{
+"venue": "gate",
+"asset": "1SOS",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "hda3zjc12ahykssbrvgiwzr6wlebyf36yzkkbvvy4gnf"
 },
 {
 "venue": "gate",
@@ -38238,16 +38248,6 @@
 },
 {
 "venue": "gate",
-"asset": "ORCLX",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-orclx-8700049-380"
-},
-{
-"venue": "gate",
 "asset": "AT",
 "chain": "bsc",
 "units": null,
@@ -38255,6 +38255,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x9be61a38725b265bc3eb7bfdf17afdfc9d26c130"
+},
+{
+"venue": "gate",
+"asset": "ORCLX",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-orclx-8700049-380"
 },
 {
 "venue": "gate",
@@ -38268,16 +38278,6 @@
 },
 {
 "venue": "gate",
-"asset": "BA",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-ba-8700319-380"
-},
-{
-"venue": "gate",
 "asset": "DHB",
 "chain": "bsc",
 "units": null,
@@ -38285,6 +38285,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0x680d3113caf77b61b510f332d5ef4cf5b41a761d"
+},
+{
+"venue": "gate",
+"asset": "BA",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-ba-8700319-380"
 },
 {
 "venue": "gate",
@@ -38428,16 +38438,6 @@
 },
 {
 "venue": "gate",
-"asset": "DIN",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x3ab1a5f76e12202d1ad1548a08a799501581da4e"
-},
-{
-"venue": "gate",
 "asset": "AVAAI",
 "chain": "solana",
 "units": null,
@@ -38445,6 +38445,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "dku9kyksfbn5lbffxtnndpax35o4fv6vj9fkk7pzpump"
+},
+{
+"venue": "gate",
+"asset": "DIN",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x3ab1a5f76e12202d1ad1548a08a799501581da4e"
 },
 {
 "venue": "gate",
@@ -38528,16 +38538,6 @@
 },
 {
 "venue": "gate",
-"asset": "DL",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xcd806d0eb9465020994c9e977cbe34fe430172ae"
-},
-{
-"venue": "gate",
 "asset": "ZKWASM",
 "chain": "bsc",
 "units": null,
@@ -38545,6 +38545,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xa8d3dee6671c4fdac4743a1eb1f276eabd4ba302"
+},
+{
+"venue": "gate",
+"asset": "DL",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xcd806d0eb9465020994c9e977cbe34fe430172ae"
 },
 {
 "venue": "gate",
@@ -38648,16 +38658,6 @@
 },
 {
 "venue": "gate",
-"asset": "EL",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x2781246fe707bb15cee3e5ea354e2154a2877b16"
-},
-{
-"venue": "gate",
 "asset": "EMON",
 "chain": "ethereum",
 "units": null,
@@ -38665,6 +38665,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xd6a5ab46ead26f49b03bbb1f9eb1ad5c1767974a"
+},
+{
+"venue": "gate",
+"asset": "EL",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x2781246fe707bb15cee3e5ea354e2154a2877b16"
 },
 {
 "venue": "gate",
@@ -38878,16 +38888,6 @@
 },
 {
 "venue": "gate",
-"asset": "DMT",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0x2ccbff3a042c68716ed2a2cb0c544a9f1d1935e1"
-},
-{
-"venue": "gate",
 "asset": "GQ",
 "chain": "bsc",
 "units": null,
@@ -38895,6 +38895,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xf700d4c708c2be1463e355f337603183d20e0808"
+},
+{
+"venue": "gate",
+"asset": "DMT",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0x2ccbff3a042c68716ed2a2cb0c544a9f1d1935e1"
 },
 {
 "venue": "gate",
@@ -38978,16 +38988,6 @@
 },
 {
 "venue": "gate",
-"asset": "DOE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0xf8e9f10c22840b613cda05a0c5fdb59a4d6cd7ef"
-},
-{
-"venue": "gate",
 "asset": "ID",
 "chain": "ethereum",
 "units": null,
@@ -39005,6 +39005,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x2dff88a56767223a5529ea5960da7a3f5f766406"
+},
+{
+"venue": "gate",
+"asset": "DOE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0xf8e9f10c22840b613cda05a0c5fdb59a4d6cd7ef"
 },
 {
 "venue": "gate",
@@ -39048,16 +39058,6 @@
 },
 {
 "venue": "gate",
-"asset": "EIGEN3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-eigen3s-870385-380"
-},
-{
-"venue": "gate",
 "asset": "DOP",
 "chain": "ethereum",
 "units": null,
@@ -39065,6 +39065,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x97a9a15168c22b3c137e6381037e1499c8ad0978"
+},
+{
+"venue": "gate",
+"asset": "EIGEN3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-eigen3s-870385-380"
 },
 {
 "venue": "gate",
@@ -39338,16 +39348,6 @@
 },
 {
 "venue": "gate",
-"asset": "MA",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xb5ab5cf2e2c686ae43f01f23859f3a55a8629c1c"
-},
-{
-"venue": "gate",
 "asset": "DSD",
 "chain": "ethereum",
 "units": null,
@@ -39358,13 +39358,13 @@
 },
 {
 "venue": "gate",
-"asset": "MC",
-"chain": "ethereum",
+"asset": "MA",
+"chain": "bsc",
 "units": null,
 "usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0x949d48eca67b17269629c7194f4b727d4ef9e5d6"
+"deposit": true,
+"withdraw": true,
+"contract": "0xb5ab5cf2e2c686ae43f01f23859f3a55a8629c1c"
 },
 {
 "venue": "gate",
@@ -39375,6 +39375,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "dfl1znkagpwm1bqavqrjczvhmwtfreajtbzjwgseonjh"
+},
+{
+"venue": "gate",
+"asset": "MC",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0x949d48eca67b17269629c7194f4b727d4ef9e5d6"
 },
 {
 "venue": "gate",
@@ -39628,16 +39638,6 @@
 },
 {
 "venue": "gate",
-"asset": "LAMB",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x8971f9fd7196e5cee2c1032b50f656855af7dd26"
-},
-{
-"venue": "gate",
 "asset": "OX",
 "chain": "ethereum",
 "units": null,
@@ -39655,6 +39655,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0xba0dda8762c24da9487f5fa026a9b64b695a07ea"
+},
+{
+"venue": "gate",
+"asset": "LAMB",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x8971f9fd7196e5cee2c1032b50f656855af7dd26"
 },
 {
 "venue": "gate",
@@ -39688,16 +39698,6 @@
 },
 {
 "venue": "gate",
-"asset": "PG",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-pg-8700283-380"
-},
-{
-"venue": "gate",
 "asset": "BABYGROK",
 "chain": "bsc",
 "units": null,
@@ -39705,6 +39705,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x3303113001c51769f2753c2afb7b5a6d0535660e"
+},
+{
+"venue": "gate",
+"asset": "PG",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-pg-8700283-380"
 },
 {
 "venue": "gate",
@@ -40188,16 +40198,6 @@
 },
 {
 "venue": "gate",
-"asset": "VZ",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-vz-8700601-380"
-},
-{
-"venue": "gate",
 "asset": "PENGOLD",
 "chain": "solana",
 "units": null,
@@ -40205,6 +40205,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "a3eme5cetyzpbowbruwy3tse25s6tb18ba9zpbwk9efj"
+},
+{
+"venue": "gate",
+"asset": "VZ",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-vz-8700601-380"
 },
 {
 "venue": "gate",
@@ -40248,16 +40258,6 @@
 },
 {
 "venue": "gate",
-"asset": "WATT",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xe67f943af5eb6051ef56f05979cc30b732717fa6"
-},
-{
-"venue": "gate",
 "asset": "STMX",
 "chain": "ethereum",
 "units": null,
@@ -40265,6 +40265,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xbe9375c6a420d2eeb258962efb95551a5b722803"
+},
+{
+"venue": "gate",
+"asset": "WATT",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xe67f943af5eb6051ef56f05979cc30b732717fa6"
 },
 {
 "venue": "gate",
@@ -40458,16 +40468,6 @@
 },
 {
 "venue": "gate",
-"asset": "AAPL3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-aapl3s-8700208-380"
-},
-{
-"venue": "gate",
 "asset": "SAMSUNGG",
 "chain": "ethereum",
 "units": null,
@@ -40475,6 +40475,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-samsungg-8700688-380"
+},
+{
+"venue": "gate",
+"asset": "AAPL3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-aapl3s-8700208-380"
 },
 {
 "venue": "gate",
@@ -40568,16 +40578,6 @@
 },
 {
 "venue": "gate",
-"asset": "PAINT3",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x4c6ec08cf3fc987c6c4beb03184d335a2dfc4042"
-},
-{
-"venue": "gate",
 "asset": "SWRV",
 "chain": "ethereum",
 "units": null,
@@ -40585,6 +40585,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xb8baa0e4287890a5f79863ab62b7f175cecbd433"
+},
+{
+"venue": "gate",
+"asset": "PAINT3",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x4c6ec08cf3fc987c6c4beb03184d335a2dfc4042"
 },
 {
 "venue": "gate",
@@ -40738,16 +40748,6 @@
 },
 {
 "venue": "gate",
-"asset": "TOSDIS",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x220b71671b649c03714da9c621285943f3cbcdc6"
-},
-{
-"venue": "gate",
 "asset": "MEAN",
 "chain": "solana",
 "units": null,
@@ -40755,6 +40755,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "meaned3xddumnmsrgjaskswdc8prlysorj61ppehctd"
+},
+{
+"venue": "gate",
+"asset": "TOSDIS",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x220b71671b649c03714da9c621285943f3cbcdc6"
 },
 {
 "venue": "gate",
@@ -41278,16 +41288,6 @@
 },
 {
 "venue": "gate",
-"asset": "ZJINNOLIGHT",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-zjinnolight-8700827-380"
-},
-{
-"venue": "gate",
 "asset": "EOP",
 "chain": "ethereum",
 "units": null,
@@ -41295,6 +41295,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xb562ec0261a9cb550a5fbcb46030088f1d6a53cf"
+},
+{
+"venue": "gate",
+"asset": "ZJINNOLIGHT",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-zjinnolight-8700827-380"
 },
 {
 "venue": "gate",
@@ -41688,16 +41698,6 @@
 },
 {
 "venue": "gate",
-"asset": "SPELL",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x090185f2135308bad17527004364ebcc2d37e5f6"
-},
-{
-"venue": "gate",
 "asset": "EVO",
 "chain": "bsc",
 "units": null,
@@ -41705,6 +41705,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xf2b688b2201979d44fdf18d1d8c641305cf560ba"
+},
+{
+"venue": "gate",
+"asset": "SPELL",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x090185f2135308bad17527004364ebcc2d37e5f6"
 },
 {
 "venue": "gate",
@@ -41978,16 +41988,6 @@
 },
 {
 "venue": "gate",
-"asset": "LPOOL",
-"chain": "arbitrum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xf6dae0d2be4993b00a2673360820af6bafd53887"
-},
-{
-"venue": "gate",
 "asset": "DLTA3",
 "chain": "bsc",
 "units": null,
@@ -41995,6 +41995,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x3a06212763caf64bf101daa4b0cebb0cd393fa1a"
+},
+{
+"venue": "gate",
+"asset": "LPOOL",
+"chain": "arbitrum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xf6dae0d2be4993b00a2673360820af6bafd53887"
 },
 {
 "venue": "gate",
@@ -42458,16 +42468,6 @@
 },
 {
 "venue": "gate",
-"asset": "GEMAI",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xfbe44cae91d7df8382208fcdc1fe80e40fbc7e9a"
-},
-{
-"venue": "gate",
 "asset": "GUSD",
 "chain": "ethereum",
 "units": null,
@@ -42475,6 +42475,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xaf6186b3521b60e27396b5d23b48abc34bf585c5"
+},
+{
+"venue": "gate",
+"asset": "GEMAI",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xfbe44cae91d7df8382208fcdc1fe80e40fbc7e9a"
 },
 {
 "venue": "gate",
@@ -42998,16 +43008,6 @@
 },
 {
 "venue": "gate",
-"asset": "POWR",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x595832f8fc6bf59c85c527fec3740a1b7a361269"
-},
-{
-"venue": "gate",
 "asset": "MHUNT",
 "chain": "bsc",
 "units": null,
@@ -43015,6 +43015,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x2c717059b366714d267039af8f59125cadce6d8c"
+},
+{
+"venue": "gate",
+"asset": "POWR",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x595832f8fc6bf59c85c527fec3740a1b7a361269"
 },
 {
 "venue": "gate",
@@ -43128,16 +43138,6 @@
 },
 {
 "venue": "gate",
-"asset": "FXF",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x8a40c222996f9f3431f63bf80244c36822060f12"
-},
-{
-"venue": "gate",
 "asset": "SPHRI",
 "chain": "ethereum",
 "units": null,
@@ -43155,6 +43155,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x8ea93d00cc6252e2bd02a34782487eed65738152"
+},
+{
+"venue": "gate",
+"asset": "FXF",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x8a40c222996f9f3431f63bf80244c36822060f12"
 },
 {
 "venue": "gate",
@@ -43188,16 +43198,6 @@
 },
 {
 "venue": "gate",
-"asset": "NIZA",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x3065930e06307eecf872304299ce9be2a2f6bce0"
-},
-{
-"venue": "gate",
 "asset": "PPAD",
 "chain": "bsc",
 "units": null,
@@ -43205,6 +43205,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x93bb13e90678ccd8bbab07d1daef15086746dc9b"
+},
+{
+"venue": "gate",
+"asset": "NIZA",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x3065930e06307eecf872304299ce9be2a2f6bce0"
 },
 {
 "venue": "gate",
@@ -43453,7 +43463,7 @@
 "units": null,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "contract": "0xa045c4477fb0a0630a50e7915a7fb4d82ede362b"
 },
 {
@@ -43998,16 +44008,6 @@
 },
 {
 "venue": "gate",
-"asset": "BLADE",
-"chain": "arbitrum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xe8b201be5357c07f0aa58693f98fb048323777f9"
-},
-{
-"venue": "gate",
 "asset": "GNC",
 "chain": "bsc",
 "units": null,
@@ -44015,6 +44015,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xd1aec87ede91e2bdb53033f56e9eaf476fafe64a"
+},
+{
+"venue": "gate",
+"asset": "BLADE",
+"chain": "arbitrum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xe8b201be5357c07f0aa58693f98fb048323777f9"
 },
 {
 "venue": "gate",
@@ -44038,16 +44048,6 @@
 },
 {
 "venue": "gate",
-"asset": "GO4",
-"chain": "arbitrum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x85b7fa2a3cfe5ed48b619ec967750462a1fd9557"
-},
-{
-"venue": "gate",
 "asset": "GNS",
 "chain": "arbitrum",
 "units": null,
@@ -44055,6 +44055,16 @@
 "deposit": true,
 "withdraw": false,
 "contract": "0x18c11fd286c5ec11c3b683caa813b77f5163a122"
+},
+{
+"venue": "gate",
+"asset": "GO4",
+"chain": "arbitrum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x85b7fa2a3cfe5ed48b619ec967750462a1fd9557"
 },
 {
 "venue": "gate",
@@ -44068,16 +44078,6 @@
 },
 {
 "venue": "gate",
-"asset": "KAIA3L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-kaia3l-868772-380"
-},
-{
-"venue": "gate",
 "asset": "ACN3L",
 "chain": "ethereum",
 "units": null,
@@ -44085,6 +44085,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-acn3l-8700202-380"
+},
+{
+"venue": "gate",
+"asset": "KAIA3L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-kaia3l-868772-380"
 },
 {
 "venue": "gate",
@@ -44105,26 +44115,6 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x9ab7bb7fdc60f4357ecfef43986818a2a3569c62"
-},
-{
-"venue": "gate",
-"asset": "KAIA3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-kaia3s-868773-380"
-},
-{
-"venue": "gate",
-"asset": "ACN3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-acn3s-8700204-380"
 },
 {
 "venue": "gate",
@@ -44155,6 +44145,26 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x8abfa6a4f4b9865b0e7acfdce1839a2584636d06"
+},
+{
+"venue": "gate",
+"asset": "KAIA3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-kaia3s-868773-380"
+},
+{
+"venue": "gate",
+"asset": "ACN3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-acn3s-8700204-380"
 },
 {
 "venue": "gate",
@@ -44308,16 +44318,6 @@
 },
 {
 "venue": "gate",
-"asset": "APT5L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-apt5l-870367-380"
-},
-{
-"venue": "gate",
 "asset": "GRO",
 "chain": "ethereum",
 "units": null,
@@ -44325,6 +44325,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x3ec8798b81485a254928b70cda1cf0a2bb0b74d7"
+},
+{
+"venue": "gate",
+"asset": "APT5L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-apt5l-870367-380"
 },
 {
 "venue": "gate",
@@ -44608,16 +44618,6 @@
 },
 {
 "venue": "gate",
-"asset": "\u8349\u6839\u6587\u5316",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-\u8349\u6839\u6587\u5316-8700153-380"
-},
-{
-"venue": "gate",
 "asset": "USDPT",
 "chain": "solana",
 "units": null,
@@ -44625,6 +44625,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "hvwf8jmlohs99lw8psf3fyqata4crwxcpkrmsdnjhnh3"
+},
+{
+"venue": "gate",
+"asset": "\u8349\u6839\u6587\u5316",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-\u8349\u6839\u6587\u5316-8700153-380"
 },
 {
 "venue": "gate",
@@ -46438,16 +46448,6 @@
 },
 {
 "venue": "gate",
-"asset": "DOME",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x475bfaa1848591ae0e6ab69600f48d828f61a80e"
-},
-{
-"venue": "gate",
 "asset": "PROS",
 "chain": "ethereum",
 "units": null,
@@ -46455,6 +46455,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-pros-8700471-380"
+},
+{
+"venue": "gate",
+"asset": "DOME",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x475bfaa1848591ae0e6ab69600f48d828f61a80e"
 },
 {
 "venue": "gate",
@@ -46498,16 +46508,6 @@
 },
 {
 "venue": "gate",
-"asset": "PRO3",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0xbd7e92cf6f857be8541fca6abfb72aef8e16c307"
-},
-{
-"venue": "gate",
 "asset": "FRANKLINFLY",
 "chain": "ethereum",
 "units": null,
@@ -46525,6 +46525,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x681fd3e49a6188fc526784ee70aa1c269ee2b887"
+},
+{
+"venue": "gate",
+"asset": "PRO3",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0xbd7e92cf6f857be8541fca6abfb72aef8e16c307"
 },
 {
 "venue": "gate",
@@ -46738,16 +46748,6 @@
 },
 {
 "venue": "gate",
-"asset": "IOI",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-ioi-8700629-380"
-},
-{
-"venue": "gate",
 "asset": "EIGEN",
 "chain": "ethereum",
 "units": null,
@@ -46755,6 +46755,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xec53bf9167f50cdeb3ae105f56099aaab9061f83"
+},
+{
+"venue": "gate",
+"asset": "IOI",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-ioi-8700629-380"
 },
 {
 "venue": "gate",
@@ -47478,16 +47488,6 @@
 },
 {
 "venue": "gate",
-"asset": "RADAR",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x44709a920fccf795fbc57baa433cc3dd53c44dbe"
-},
-{
-"venue": "gate",
 "asset": "CMCT",
 "chain": "ethereum",
 "units": null,
@@ -47495,6 +47495,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x47bc01597798dcd7506dcca36ac4302fc93a8cfb"
+},
+{
+"venue": "gate",
+"asset": "RADAR",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x44709a920fccf795fbc57baa433cc3dd53c44dbe"
 },
 {
 "venue": "gate",
@@ -47763,7 +47773,7 @@
 "units": null,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "contract": "0x3d68e46ba86ebe702b2399245730dde2f7e4b077"
 },
 {
@@ -47798,16 +47808,6 @@
 },
 {
 "venue": "gate",
-"asset": "CMOC",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-cmoc-8700842-380"
-},
-{
-"venue": "gate",
 "asset": "JOE",
 "chain": "avalanche",
 "units": null,
@@ -47815,6 +47815,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x6e84a6216ea6dacc71ee8e6b0a5b7322eebc0fdd"
+},
+{
+"venue": "gate",
+"asset": "CMOC",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-cmoc-8700842-380"
 },
 {
 "venue": "gate",
@@ -47858,16 +47868,6 @@
 },
 {
 "venue": "gate",
-"asset": "K21",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xb9d99c33ea2d86ec5ec6b8a4dd816ebba64404af"
-},
-{
-"venue": "gate",
 "asset": "AGIX",
 "chain": "ethereum",
 "units": null,
@@ -47875,6 +47875,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0x5b7533812759b45c2b44c19e320ba2cd2681b542"
+},
+{
+"venue": "gate",
+"asset": "K21",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xb9d99c33ea2d86ec5ec6b8a4dd816ebba64404af"
 },
 {
 "venue": "gate",
@@ -48108,16 +48118,6 @@
 },
 {
 "venue": "gate",
-"asset": "AGRI",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "agriduxledij9cjprkzx7wbxttqc67jtfiwz293mvrj"
-},
-{
-"venue": "gate",
 "asset": "QTCON",
 "chain": "ethereum",
 "units": null,
@@ -48125,6 +48125,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xa00a4d5786a6e955e9539d01d78bf68f3271c050"
+},
+{
+"venue": "gate",
+"asset": "AGRI",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "agriduxledij9cjprkzx7wbxttqc67jtfiwz293mvrj"
 },
 {
 "venue": "gate",
@@ -48233,7 +48243,7 @@
 "units": null,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "contract": "0x6e17534a1fc047907d8f422ca166944d6469e053"
 },
 {
@@ -49378,16 +49388,6 @@
 },
 {
 "venue": "gate",
-"asset": "COBE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xc61edb127f58f42f47a8be8aebe83cf602a53878"
-},
-{
-"venue": "gate",
 "asset": "ELIXIR",
 "chain": "ethereum",
 "units": null,
@@ -49395,6 +49395,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-elixir"
+},
+{
+"venue": "gate",
+"asset": "COBE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xc61edb127f58f42f47a8be8aebe83cf602a53878"
 },
 {
 "venue": "gate",
@@ -49578,16 +49588,6 @@
 },
 {
 "venue": "gate",
-"asset": "COFI",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x3136ef851592acf49ca4c825131e364170fa32b3"
-},
-{
-"venue": "gate",
 "asset": "PARTI",
 "chain": "bsc",
 "units": null,
@@ -49595,6 +49595,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x59264f02d301281f3393e1385c0aefd446eb0f00"
+},
+{
+"venue": "gate",
+"asset": "COFI",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x3136ef851592acf49ca4c825131e364170fa32b3"
 },
 {
 "venue": "gate",
@@ -49618,16 +49628,6 @@
 },
 {
 "venue": "gate",
-"asset": "XLAB",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "xlnpfrq3rswupcrjuqfx74mgvot3ezvjke1cogrzxhh"
-},
-{
-"venue": "gate",
 "asset": "LGX",
 "chain": "bsc",
 "units": null,
@@ -49635,6 +49635,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x9096b4309224d751fcb43d7eb178dcffc122ad15"
+},
+{
+"venue": "gate",
+"asset": "XLAB",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "xlnpfrq3rswupcrjuqfx74mgvot3ezvjke1cogrzxhh"
 },
 {
 "venue": "gate",
@@ -50338,16 +50348,6 @@
 },
 {
 "venue": "gate",
-"asset": "LIKE",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "3brtivrvsitbmctgtqwp7hxxpsybkjn4xlntpshqa3zr"
-},
-{
-"venue": "gate",
 "asset": "ORTB",
 "chain": "bsc",
 "units": null,
@@ -50355,6 +50355,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x9e711221b34a2d4b8f552bd5f4a6c4e7934920f7"
+},
+{
+"venue": "gate",
+"asset": "LIKE",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "3brtivrvsitbmctgtqwp7hxxpsybkjn4xlntpshqa3zr"
 },
 {
 "venue": "gate",
@@ -50998,16 +51008,6 @@
 },
 {
 "venue": "gate",
-"asset": "MOTHER",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "3s8qx1msmqrbiwkg2cqyx7nis1ohmgacuc9c4vfvvdpn"
-},
-{
-"venue": "gate",
 "asset": "LUFFY",
 "chain": "ethereum",
 "units": null,
@@ -51015,6 +51015,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x54012cdf4119de84218f7eb90eeb87e25ae6ebd7"
+},
+{
+"venue": "gate",
+"asset": "MOTHER",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "3s8qx1msmqrbiwkg2cqyx7nis1ohmgacuc9c4vfvvdpn"
 },
 {
 "venue": "gate",
@@ -51078,16 +51088,6 @@
 },
 {
 "venue": "gate",
-"asset": "MAR",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-mar-8700662-380"
-},
-{
-"venue": "gate",
 "asset": "DEMINGLI",
 "chain": "ethereum",
 "units": null,
@@ -51095,6 +51095,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-demingli-8700903-380"
+},
+{
+"venue": "gate",
+"asset": "MAR",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-mar-8700662-380"
 },
 {
 "venue": "gate",
@@ -51118,16 +51128,6 @@
 },
 {
 "venue": "gate",
-"asset": "MAX",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "xsapjfv9maktqnac6jqzshvujxkgm9xcsuffaboylkc"
-},
-{
-"venue": "gate",
 "asset": "CPAN",
 "chain": "bsc",
 "units": null,
@@ -51135,6 +51135,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x04260673729c5f2b9894a467736f3d85f8d34fc8"
+},
+{
+"venue": "gate",
+"asset": "MAX",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "xsapjfv9maktqnac6jqzshvujxkgm9xcsuffaboylkc"
 },
 {
 "venue": "gate",
@@ -51918,16 +51928,6 @@
 },
 {
 "venue": "gate",
-"asset": "MOZ",
-"chain": "arbitrum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xe16e2548a576ad448fb014bbe85284d7f3542df5"
-},
-{
-"venue": "gate",
 "asset": "CPNG",
 "chain": "ethereum",
 "units": null,
@@ -51935,6 +51935,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-cpng-8700771-380"
+},
+{
+"venue": "gate",
+"asset": "MOZ",
+"chain": "arbitrum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xe16e2548a576ad448fb014bbe85284d7f3542df5"
 },
 {
 "venue": "gate",
@@ -52148,16 +52158,6 @@
 },
 {
 "venue": "gate",
-"asset": "KUAISHOU",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-kuaishou-8700371-380"
-},
-{
-"venue": "gate",
 "asset": "MTS",
 "chain": "bsc",
 "units": null,
@@ -52165,6 +52165,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x496cc0b4ee12aa2ac4c42e93067484e7ff50294b"
+},
+{
+"venue": "gate",
+"asset": "KUAISHOU",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-kuaishou-8700371-380"
 },
 {
 "venue": "gate",
@@ -52408,16 +52418,6 @@
 },
 {
 "venue": "gate",
-"asset": "TAPS",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-taps-869237-380"
-},
-{
-"venue": "gate",
 "asset": "FAKEAI",
 "chain": "ethereum",
 "units": null,
@@ -52425,6 +52425,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x5aef5bba19e6a1644805bd4f5c93c8557b87c62c"
+},
+{
+"venue": "gate",
+"asset": "TAPS",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-taps-869237-380"
 },
 {
 "venue": "gate",
@@ -52458,16 +52468,6 @@
 },
 {
 "venue": "gate",
-"asset": "MONKY",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x59e69094398afbea632f8bd63033bdd2443a3be1"
-},
-{
-"venue": "gate",
 "asset": "NCN",
 "chain": "ethereum",
 "units": null,
@@ -52475,6 +52475,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xbb8954f008016055fda6aa1c27fa769578cae213"
+},
+{
+"venue": "gate",
+"asset": "MONKY",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x59e69094398afbea632f8bd63033bdd2443a3be1"
 },
 {
 "venue": "gate",
@@ -52808,16 +52818,6 @@
 },
 {
 "venue": "gate",
-"asset": "XNFT",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xe7f04e0fbde4b16feb4a67747133f251e4dbccd7"
-},
-{
-"venue": "gate",
 "asset": "MNGO",
 "chain": "solana",
 "units": null,
@@ -52825,6 +52825,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "mangoczj36ajzykwvj3vnyu4gtonjfvenjmvvwaxlac"
+},
+{
+"venue": "gate",
+"asset": "XNFT",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xe7f04e0fbde4b16feb4a67747133f251e4dbccd7"
 },
 {
 "venue": "gate",
@@ -52928,16 +52938,6 @@
 },
 {
 "venue": "gate",
-"asset": "NOK",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-nok-8700513-380"
-},
-{
-"venue": "gate",
 "asset": "GROWAI",
 "chain": "ethereum",
 "units": null,
@@ -52945,6 +52945,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x1c9b158e71bc274ea5519ca57a73e337cac72b3a"
+},
+{
+"venue": "gate",
+"asset": "NOK",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-nok-8700513-380"
 },
 {
 "venue": "gate",
@@ -53148,16 +53158,6 @@
 },
 {
 "venue": "gate",
-"asset": "PLTRX3L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-pltrx3l-8700979-380"
-},
-{
-"venue": "gate",
 "asset": "NVG",
 "chain": "ethereum",
 "units": null,
@@ -53165,6 +53165,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x08f40811c7d6c013744166f3d4cb1a9a92d3d54e"
+},
+{
+"venue": "gate",
+"asset": "PLTRX3L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-pltrx3l-8700979-380"
 },
 {
 "venue": "gate",
@@ -53818,16 +53828,6 @@
 },
 {
 "venue": "gate",
-"asset": "SONAR",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "sonarx4vtvkqemrijelm6ckew3gdmyibnnaemw1mrae"
-},
-{
-"venue": "gate",
 "asset": "DUKO",
 "chain": "solana",
 "units": null,
@@ -53835,6 +53835,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "hlptm5e6rtgh4ekgdpyfrnrhbjpkmyvdeereea2g7rf9"
+},
+{
+"venue": "gate",
+"asset": "SONAR",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "sonarx4vtvkqemrijelm6ckew3gdmyibnnaemw1mrae"
 },
 {
 "venue": "gate",
@@ -54108,16 +54118,6 @@
 },
 {
 "venue": "gate",
-"asset": "DUNE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x1ad8fbb69edf3183ff055acf4ffcfe25560fe323"
-},
-{
-"venue": "gate",
 "asset": "OMG",
 "chain": "ethereum",
 "units": null,
@@ -54125,6 +54125,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xd26114cd6ee289accf82350c8d8487fedb8a0c07"
+},
+{
+"venue": "gate",
+"asset": "DUNE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x1ad8fbb69edf3183ff055acf4ffcfe25560fe323"
 },
 {
 "venue": "gate",
@@ -54235,6 +54245,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x0f6d4d4643a514132f84f4a270946db3c7cb701c"
+},
+{
+"venue": "gate",
+"asset": "CRML",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-crml-8701078-380"
 },
 {
 "venue": "gate",
@@ -54368,16 +54388,6 @@
 },
 {
 "venue": "gate",
-"asset": "VICE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xfd409bc96d126bc8a56479d4c7672015d539f96c"
-},
-{
-"venue": "gate",
 "asset": "FARTCOIN5S",
 "chain": "ethereum",
 "units": null,
@@ -54385,6 +54395,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-fartcoin5s-870355-380"
+},
+{
+"venue": "gate",
+"asset": "VICE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xfd409bc96d126bc8a56479d4c7672015d539f96c"
 },
 {
 "venue": "gate",
@@ -54398,16 +54418,6 @@
 },
 {
 "venue": "gate",
-"asset": "EXVG",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xbb7d61d2511fd2e63f02178ca9b663458af9fc63"
-},
-{
-"venue": "gate",
 "asset": "GRAM5L",
 "chain": "ethereum",
 "units": null,
@@ -54415,6 +54425,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-gram5l-870285-380"
+},
+{
+"venue": "gate",
+"asset": "EXVG",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xbb7d61d2511fd2e63f02178ca9b663458af9fc63"
 },
 {
 "venue": "gate",
@@ -54428,6 +54448,26 @@
 },
 {
 "venue": "gate",
+"asset": "OPN",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x7977bf3e7e0c954d12cdca3e013adaf57e0b06e0"
+},
+{
+"venue": "gate",
+"asset": "OPN",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x7977bf3e7e0c954d12cdca3e013adaf57e0b06e0"
+},
+{
+"venue": "gate",
 "asset": "CROS",
 "chain": "ethereum",
 "units": null,
@@ -54435,46 +54475,6 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x5a59dd979754b09ea686ce93c98d4ce8bdcb43f2"
-},
-{
-"venue": "gate",
-"asset": "OPN",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x7977bf3e7e0c954d12cdca3e013adaf57e0b06e0"
-},
-{
-"venue": "gate",
-"asset": "OPN",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x7977bf3e7e0c954d12cdca3e013adaf57e0b06e0"
-},
-{
-"venue": "gate",
-"asset": "MOMA",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xbd1848e1491d4308ad18287a745dd4db2a4bd55b"
-},
-{
-"venue": "gate",
-"asset": "MOMA",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xb72842d6f5fedf91d22d56202802bb9a79c6322e"
 },
 {
 "venue": "gate",
@@ -54495,6 +54495,26 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xb5b1b659da79a2507c27aad509f15b4874edc0cc"
+},
+{
+"venue": "gate",
+"asset": "MOMA",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xbd1848e1491d4308ad18287a745dd4db2a4bd55b"
+},
+{
+"venue": "gate",
+"asset": "MOMA",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xb72842d6f5fedf91d22d56202802bb9a79c6322e"
 },
 {
 "venue": "gate",
@@ -54558,16 +54578,6 @@
 },
 {
 "venue": "gate",
-"asset": "OURA",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-oura-8701046-380"
-},
-{
-"venue": "gate",
 "asset": "HOODG",
 "chain": "ethereum",
 "units": null,
@@ -54575,6 +54585,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-hoodg-8700815-380"
+},
+{
+"venue": "gate",
+"asset": "OURA",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-oura-8701046-380"
 },
 {
 "venue": "gate",
@@ -54598,16 +54618,6 @@
 },
 {
 "venue": "gate",
-"asset": "BOME",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "ukhh6c7mmyiwcf1b9pnwe25tspkddt3h5pqzgz74j82"
-},
-{
-"venue": "gate",
 "asset": "SONIC",
 "chain": "solana",
 "units": null,
@@ -54615,6 +54625,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "sonicxvlud67eceaezclrnmtbqzyuuynr93dbkbddes"
+},
+{
+"venue": "gate",
+"asset": "BOME",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "ukhh6c7mmyiwcf1b9pnwe25tspkddt3h5pqzgz74j82"
 },
 {
 "venue": "gate",
@@ -54783,7 +54803,7 @@
 "units": null,
 "usd": null,
 "deposit": false,
-"withdraw": true,
+"withdraw": false,
 "contract": "0xb4b9dc1c77bdbb135ea907fd5a08094d98883a35"
 },
 {
@@ -54828,16 +54848,6 @@
 },
 {
 "venue": "gate",
-"asset": "SOXL3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-soxl3s-8700633-380"
-},
-{
-"venue": "gate",
 "asset": "BOOM",
 "chain": "bsc",
 "units": null,
@@ -54845,6 +54855,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xce7c3b5e058c196a0eaaa21f8e4bf8c2c07c2935"
+},
+{
+"venue": "gate",
+"asset": "SOXL3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-soxl3s-8700633-380"
 },
 {
 "venue": "gate",
@@ -55128,16 +55148,6 @@
 },
 {
 "venue": "gate",
-"asset": "CRWV",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-crwv-8700455-380"
-},
-{
-"venue": "gate",
 "asset": "OXY",
 "chain": "ethereum",
 "units": null,
@@ -55165,6 +55175,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x49f1d4db3ea1a64390e990c6debeac88eac007ca"
+},
+{
+"venue": "gate",
+"asset": "CRWV",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-crwv-8700455-380"
 },
 {
 "venue": "gate",
@@ -55268,16 +55288,6 @@
 },
 {
 "venue": "gate",
-"asset": "ALTB",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x9b3a01f8b4abd2e2a74597b21b7c269abf4e9f41"
-},
-{
-"venue": "gate",
 "asset": "PORT3",
 "chain": "bsc",
 "units": null,
@@ -55285,6 +55295,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xb4357054c3da8d46ed642383f03139ac7f090343"
+},
+{
+"venue": "gate",
+"asset": "ALTB",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x9b3a01f8b4abd2e2a74597b21b7c269abf4e9f41"
 },
 {
 "venue": "gate",
@@ -55438,16 +55458,6 @@
 },
 {
 "venue": "gate",
-"asset": "PAL",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xb7e548c4f133adbb910914d7529d5cb00c2e9051"
-},
-{
-"venue": "gate",
 "asset": "VISR",
 "chain": "ethereum",
 "units": null,
@@ -55455,6 +55465,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xf938424f7210f31df2aee3011291b658f872e91e"
+},
+{
+"venue": "gate",
+"asset": "PAL",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xb7e548c4f133adbb910914d7529d5cb00c2e9051"
 },
 {
 "venue": "gate",
@@ -56378,16 +56398,6 @@
 },
 {
 "venue": "gate",
-"asset": "GBPUSD",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-gbpusd-8700223-380"
-},
-{
-"venue": "gate",
 "asset": "PSB",
 "chain": "bsc",
 "units": null,
@@ -56395,6 +56405,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x36bfbb1d5b3c9b336f3d64976599b6020ca805f1"
+},
+{
+"venue": "gate",
+"asset": "GBPUSD",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-gbpusd-8700223-380"
 },
 {
 "venue": "gate",
@@ -56458,16 +56478,6 @@
 },
 {
 "venue": "gate",
-"asset": "METAG",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-metag-8700665-380"
-},
-{
-"venue": "gate",
 "asset": "PTB",
 "chain": "ethereum",
 "units": null,
@@ -56475,6 +56485,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x30a25cc9c9eade4d4d9e9349be6e68c3411367d3"
+},
+{
+"venue": "gate",
+"asset": "METAG",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-metag-8700665-380"
 },
 {
 "venue": "gate",
@@ -57973,7 +57993,7 @@
 "units": null,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "contract": "0xc90341cb9cb8d65af044fab23b659b7b4279399b"
 },
 {
@@ -58148,16 +58168,6 @@
 },
 {
 "venue": "gate",
-"asset": "DXCT",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x5b1baec64af6dc54e6e04349315919129a6d3c23"
-},
-{
-"venue": "gate",
 "asset": "RBT",
 "chain": "ethereum",
 "units": null,
@@ -58165,6 +58175,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x902169d471b62f22ffadc690ca292ec454d0b260"
+},
+{
+"venue": "gate",
+"asset": "DXCT",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x5b1baec64af6dc54e6e04349315919129a6d3c23"
 },
 {
 "venue": "gate",
@@ -58788,16 +58808,6 @@
 },
 {
 "venue": "gate",
-"asset": "WIF5L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-wif5l-870356-380"
-},
-{
-"venue": "gate",
 "asset": "RNB",
 "chain": "ethereum",
 "units": null,
@@ -58815,6 +58825,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xa29c9a740de8194e4016747e9a04a84946ada0a5"
+},
+{
+"venue": "gate",
+"asset": "WIF5L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-wif5l-870356-380"
 },
 {
 "venue": "gate",
@@ -59158,6 +59178,16 @@
 },
 {
 "venue": "gate",
+"asset": "RUM",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-rum-8701076-380"
+},
+{
+"venue": "gate",
 "asset": "SPX5003L",
 "chain": "ethereum",
 "units": null,
@@ -59318,16 +59348,6 @@
 },
 {
 "venue": "gate",
-"asset": "RVT",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x3d1ba9be9f66b8ee101911bc36d3fb562eac2244"
-},
-{
-"venue": "gate",
 "asset": "WOOP",
 "chain": "bsc",
 "units": null,
@@ -59335,6 +59355,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xd686e8dfecfd976d80e5641489b7a18ac16d965d"
+},
+{
+"venue": "gate",
+"asset": "RVT",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x3d1ba9be9f66b8ee101911bc36d3fb562eac2244"
 },
 {
 "venue": "gate",
@@ -59578,16 +59608,6 @@
 },
 {
 "venue": "gate",
-"asset": "FALCONS",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x87e2414093632a3b9a1afea7083e5dab59b5dc4f"
-},
-{
-"venue": "gate",
 "asset": "SKHYNIXG",
 "chain": "ethereum",
 "units": null,
@@ -59595,6 +59615,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-skhynixg-8700687-380"
+},
+{
+"venue": "gate",
+"asset": "FALCONS",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x87e2414093632a3b9a1afea7083e5dab59b5dc4f"
 },
 {
 "venue": "gate",
@@ -60318,16 +60348,6 @@
 },
 {
 "venue": "gate",
-"asset": "SLG",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0xfc0b60e0df5dc9d4b72d957ca2d251cee308019a"
-},
-{
-"venue": "gate",
 "asset": "SHROOM",
 "chain": "ethereum",
 "units": null,
@@ -60335,6 +60355,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-shroom-8700988-380"
+},
+{
+"venue": "gate",
+"asset": "SLG",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0xfc0b60e0df5dc9d4b72d957ca2d251cee308019a"
 },
 {
 "venue": "gate",
@@ -60538,16 +60568,6 @@
 },
 {
 "venue": "gate",
-"asset": "SOP",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x076641af1b8f06b7f8c92587156143c109002cbe"
-},
-{
-"venue": "gate",
 "asset": "SP1",
 "chain": "ethereum",
 "units": null,
@@ -60555,6 +60575,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-sp1-870041-380"
+},
+{
+"venue": "gate",
+"asset": "SOP",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x076641af1b8f06b7f8c92587156143c109002cbe"
 },
 {
 "venue": "gate",
@@ -60575,6 +60605,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-dellg-8700819-380"
+},
+{
+"venue": "gate",
+"asset": "CVNA",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-cvna-8701075-380"
 },
 {
 "venue": "gate",
@@ -60758,16 +60798,6 @@
 },
 {
 "venue": "gate",
-"asset": "MYROOLD",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "hhjpbhrrn4g56vsylut8dl5bv31hkxqsrahttuczezg4"
-},
-{
-"venue": "gate",
 "asset": "SKYRIM",
 "chain": "ethereum",
 "units": null,
@@ -60775,6 +60805,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x2610f0bfc21ef389fe4d03cfb7de9ac1e6c99d6e"
+},
+{
+"venue": "gate",
+"asset": "MYROOLD",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "hhjpbhrrn4g56vsylut8dl5bv31hkxqsrahttuczezg4"
 },
 {
 "venue": "gate",
@@ -60968,16 +61008,6 @@
 },
 {
 "venue": "gate",
-"asset": "KRIYA",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-kriya-869125-380"
-},
-{
-"venue": "gate",
 "asset": "STM",
 "chain": "ethereum",
 "units": null,
@@ -60985,6 +61015,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-stm-8700608-380"
+},
+{
+"venue": "gate",
+"asset": "KRIYA",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-kriya-869125-380"
 },
 {
 "venue": "gate",
@@ -61438,16 +61478,6 @@
 },
 {
 "venue": "gate",
-"asset": "SDEX",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x5de8ab7e27f6e7a1fff3e5b337584aa43961beef"
-},
-{
-"venue": "gate",
 "asset": "KMON",
 "chain": "ethereum",
 "units": null,
@@ -61455,6 +61485,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xc4170fd71eced3c80badca77f4e12e8aac1e3436"
+},
+{
+"venue": "gate",
+"asset": "SDEX",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x5de8ab7e27f6e7a1fff3e5b337584aa43961beef"
 },
 {
 "venue": "gate",
@@ -61798,16 +61838,6 @@
 },
 {
 "venue": "gate",
-"asset": "GAME",
-"chain": "arbitrum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xc4cbd54ffa7a6a142fd73554cc6c23dd95cd8e01"
-},
-{
-"venue": "gate",
 "asset": "KERNEL",
 "chain": "ethereum",
 "units": null,
@@ -61815,6 +61845,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x3f80b1c54ae920be41a77f8b902259d48cf24ccf"
+},
+{
+"venue": "gate",
+"asset": "GAME",
+"chain": "arbitrum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xc4cbd54ffa7a6a142fd73554cc6c23dd95cd8e01"
 },
 {
 "venue": "gate",
@@ -62708,16 +62748,6 @@
 },
 {
 "venue": "gate",
-"asset": "THEP",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x0cba60ca5ef4d42f92a5070a8fedd13be93e2861"
-},
-{
-"venue": "gate",
 "asset": "MTRG",
 "chain": "bsc",
 "units": null,
@@ -62735,6 +62765,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0xbd2949f67dcdc549c6ebe98696449fa79d988a9f"
+},
+{
+"venue": "gate",
+"asset": "THEP",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x0cba60ca5ef4d42f92a5070a8fedd13be93e2861"
 },
 {
 "venue": "gate",
@@ -62958,16 +62998,6 @@
 },
 {
 "venue": "gate",
-"asset": "USUAL3L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-usual3l-870264-380"
-},
-{
-"venue": "gate",
 "asset": "NFLXON",
 "chain": "ethereum",
 "units": null,
@@ -62975,6 +63005,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x032dec3372f25c41ea8054b4987a7c4832cdb338"
+},
+{
+"venue": "gate",
+"asset": "USUAL3L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-usual3l-870264-380"
 },
 {
 "venue": "gate",
@@ -63488,16 +63528,6 @@
 },
 {
 "venue": "gate",
-"asset": "MEETONE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0x49e033122c8300a6d5091acf667494466ee4a9d2"
-},
-{
-"venue": "gate",
 "asset": "UNI",
 "chain": "ethereum",
 "units": null,
@@ -63505,6 +63535,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x1f9840a85d5af5bf1d1762f925bdaddc4201f984"
+},
+{
+"venue": "gate",
+"asset": "MEETONE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0x49e033122c8300a6d5091acf667494466ee4a9d2"
 },
 {
 "venue": "gate",
@@ -63628,16 +63668,6 @@
 },
 {
 "venue": "gate",
-"asset": "ARIA",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x5d3a12c42e5372b2cc3264ab3cdcf660a1555238"
-},
-{
-"venue": "gate",
 "asset": "TRX5L",
 "chain": "ethereum",
 "units": null,
@@ -63645,6 +63675,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-trx5l-870379-380"
+},
+{
+"venue": "gate",
+"asset": "ARIA",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x5d3a12c42e5372b2cc3264ab3cdcf660a1555238"
 },
 {
 "venue": "gate",
@@ -63938,16 +63978,6 @@
 },
 {
 "venue": "gate",
-"asset": "ZBCN3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-zbcn3s-870424-380"
-},
-{
-"venue": "gate",
 "asset": "KONO",
 "chain": "ethereum",
 "units": null,
@@ -63955,6 +63985,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x850aab69f0e0171a9a49db8be3e71351c8247df4"
+},
+{
+"venue": "gate",
+"asset": "ZBCN3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-zbcn3s-870424-380"
 },
 {
 "venue": "gate",
@@ -64128,16 +64168,6 @@
 },
 {
 "venue": "gate",
-"asset": "KP3R",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x1ceb5cb57c4d4e2b2433641b95dd330a33185a44"
-},
-{
-"venue": "gate",
 "asset": "MAK",
 "chain": "ethereum",
 "units": null,
@@ -64145,6 +64175,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xc283c54df1d858570071a053057806ae73cb6a64"
+},
+{
+"venue": "gate",
+"asset": "KP3R",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x1ceb5cb57c4d4e2b2433641b95dd330a33185a44"
 },
 {
 "venue": "gate",
@@ -64338,16 +64378,6 @@
 },
 {
 "venue": "gate",
-"asset": "HIPPOP",
-"chain": "arbitrum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xa0995d43901551601060447f9abf93ebc277cec2"
-},
-{
-"venue": "gate",
 "asset": "VDR",
 "chain": "solana",
 "units": null,
@@ -64355,6 +64385,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "5a6ltlwdmjby2jdljw8b1w4jwfrdzszgf9w56zzrris1"
+},
+{
+"venue": "gate",
+"asset": "HIPPOP",
+"chain": "arbitrum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xa0995d43901551601060447f9abf93ebc277cec2"
 },
 {
 "venue": "gate",
@@ -64428,16 +64468,6 @@
 },
 {
 "venue": "gate",
-"asset": "GOLDENCAT",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x4f7ea8f6487a7007ca054f35c4a7b961f5b18961"
-},
-{
-"venue": "gate",
 "asset": "VGX",
 "chain": "ethereum",
 "units": null,
@@ -64445,6 +64475,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x3c4b6e6e1ea3d4863700d7f76b36b7f3d3f13e3d"
+},
+{
+"venue": "gate",
+"asset": "GOLDENCAT",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x4f7ea8f6487a7007ca054f35c4a7b961f5b18961"
 },
 {
 "venue": "gate",
@@ -64923,7 +64963,7 @@
 "units": null,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "contract": "0x8d7a1fcfaf626f8db3852c12d4cdc863d9441283"
 },
 {
@@ -65018,16 +65058,6 @@
 },
 {
 "venue": "gate",
-"asset": "RVN3L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-rvn3l-870473-380"
-},
-{
-"venue": "gate",
 "asset": "TON3L",
 "chain": "ethereum",
 "units": null,
@@ -65035,6 +65065,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-ton3l-8700557-380"
+},
+{
+"venue": "gate",
+"asset": "RVN3L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-rvn3l-870473-380"
 },
 {
 "venue": "gate",
@@ -65255,6 +65295,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "wzayqtorwyovxujkj2x8eqkegjps13z6ewe9z5aondo"
+},
+{
+"venue": "gate",
+"asset": "WBD",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-wbd-8701077-380"
 },
 {
 "venue": "gate",
@@ -65558,6 +65608,16 @@
 },
 {
 "venue": "gate",
+"asset": "BWET",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-bwet-8701079-380"
+},
+{
+"venue": "gate",
 "asset": "GDT3",
 "chain": "bsc",
 "units": null,
@@ -65608,16 +65668,6 @@
 },
 {
 "venue": "gate",
-"asset": "TON5L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-ton5l-8700559-380"
-},
-{
-"venue": "gate",
 "asset": "WKC",
 "chain": "bsc",
 "units": null,
@@ -65625,6 +65675,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x6ec90334d89dbdc89e08a133271be3d104128edb"
+},
+{
+"venue": "gate",
+"asset": "TON5L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-ton5l-8700559-380"
 },
 {
 "venue": "gate",
@@ -65828,16 +65888,6 @@
 },
 {
 "venue": "gate",
-"asset": "WAVES",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x1cf4592ebffd730c7dc92c1bdffdfc3b9efcf29a"
-},
-{
-"venue": "gate",
 "asset": "BWLD",
 "chain": "bsc",
 "units": null,
@@ -65845,6 +65895,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x067bd9825c92a4384f55b4cb8fcaeaefffcd490e"
+},
+{
+"venue": "gate",
+"asset": "WAVES",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x1cf4592ebffd730c7dc92c1bdffdfc3b9efcf29a"
 },
 {
 "venue": "gate",
@@ -66238,16 +66298,6 @@
 },
 {
 "venue": "gate",
-"asset": "WXT",
-"chain": "avalanche",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xfcde4a87b8b6fa58326bb462882f1778158b02f1"
-},
-{
-"venue": "gate",
 "asset": "ALLINU",
 "chain": "ethereum",
 "units": null,
@@ -66255,6 +66305,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-allinu-8701028-380"
+},
+{
+"venue": "gate",
+"asset": "WXT",
+"chain": "avalanche",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xfcde4a87b8b6fa58326bb462882f1778158b02f1"
 },
 {
 "venue": "gate",
@@ -66378,16 +66438,6 @@
 },
 {
 "venue": "gate",
-"asset": "COSTG",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-costg-8700733-380"
-},
-{
-"venue": "gate",
 "asset": "CZZ3",
 "chain": "ethereum",
 "units": null,
@@ -66395,6 +66445,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x20bf12a7bdb6d7b84069fb3b939892a301c981d1"
+},
+{
+"venue": "gate",
+"asset": "COSTG",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-costg-8700733-380"
 },
 {
 "venue": "gate",
@@ -66758,6 +66818,16 @@
 },
 {
 "venue": "gate",
+"asset": "XDP",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-xdp-8701080-380"
+},
+{
+"venue": "gate",
 "asset": "XED",
 "chain": "ethereum",
 "units": null,
@@ -66778,16 +66848,6 @@
 },
 {
 "venue": "gate",
-"asset": "RENA",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xa9d75cc3405f0450955050c520843f99aff8749d"
-},
-{
-"venue": "gate",
 "asset": "XEN",
 "chain": "ethereum",
 "units": null,
@@ -66795,6 +66855,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x06450dee7fd2fb8e39061434babcfc05599a6fb8"
+},
+{
+"venue": "gate",
+"asset": "RENA",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xa9d75cc3405f0450955050c520843f99aff8749d"
 },
 {
 "venue": "gate",
@@ -67028,16 +67098,6 @@
 },
 {
 "venue": "gate",
-"asset": "VRA0",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xdf1d6405df92d981a2fb3ce68f6a03bac6c0e41f"
-},
-{
-"venue": "gate",
 "asset": "XLV",
 "chain": "ethereum",
 "units": null,
@@ -67045,6 +67105,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-xlv-8700801-380"
+},
+{
+"venue": "gate",
+"asset": "VRA0",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xdf1d6405df92d981a2fb3ce68f6a03bac6c0e41f"
 },
 {
 "venue": "gate",
@@ -67368,16 +67438,6 @@
 },
 {
 "venue": "gate",
-"asset": "EMBER",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-ember-8701021-380"
-},
-{
-"venue": "gate",
 "asset": "Y8U",
 "chain": "bsc",
 "units": null,
@@ -67385,6 +67445,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x991b4ce57864060115700d6fc05c7780346a15ac"
+},
+{
+"venue": "gate",
+"asset": "EMBER",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-ember-8701021-380"
 },
 {
 "venue": "gate",
@@ -67498,16 +67568,6 @@
 },
 {
 "venue": "gate",
-"asset": "SPY3L",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-spy3l-8700203-380"
-},
-{
-"venue": "gate",
 "asset": "CAMBRICON",
 "chain": "ethereum",
 "units": null,
@@ -67515,6 +67575,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-cambricon-8700834-380"
+},
+{
+"venue": "gate",
+"asset": "SPY3L",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-spy3l-8700203-380"
 },
 {
 "venue": "gate",
@@ -67588,16 +67658,6 @@
 },
 {
 "venue": "gate",
-"asset": "UNITREE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-unitree-8700844-380"
-},
-{
-"venue": "gate",
 "asset": "TLM3",
 "chain": "bsc",
 "units": null,
@@ -67605,6 +67665,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x2222227e22102fe3322098e4cbfe18cfebd57c95"
+},
+{
+"venue": "gate",
+"asset": "UNITREE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-unitree-8700844-380"
 },
 {
 "venue": "gate",
@@ -67688,16 +67758,6 @@
 },
 {
 "venue": "gate",
-"asset": "SKILL",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x154a9f9cbd3449ad22fdae23044319d6ef2a1fab"
-},
-{
-"venue": "gate",
 "asset": "PIPPIN3L",
 "chain": "ethereum",
 "units": null,
@@ -67705,6 +67765,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-pippin3l-870358-380"
+},
+{
+"venue": "gate",
+"asset": "SKILL",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x154a9f9cbd3449ad22fdae23044319d6ef2a1fab"
 },
 {
 "venue": "gate",
@@ -67728,16 +67798,6 @@
 },
 {
 "venue": "gate",
-"asset": "PIPPIN3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-pippin3s-870359-380"
-},
-{
-"venue": "gate",
 "asset": "SKYAI3S",
 "chain": "ethereum",
 "units": null,
@@ -67745,6 +67805,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-skyai3s-8700477-380"
+},
+{
+"venue": "gate",
+"asset": "PIPPIN3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-pippin3s-870359-380"
 },
 {
 "venue": "gate",
@@ -69828,16 +69898,6 @@
 },
 {
 "venue": "gate",
-"asset": "ICONS",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x3f68e7b44e9bcb486c2feadb7a2289d9cdfc9088"
-},
-{
-"venue": "gate",
 "asset": "SKUU",
 "chain": "ethereum",
 "units": null,
@@ -69845,6 +69905,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-skuu-8700804-380"
+},
+{
+"venue": "gate",
+"asset": "ICONS",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x3f68e7b44e9bcb486c2feadb7a2289d9cdfc9088"
 },
 {
 "venue": "gate",
@@ -70328,16 +70398,6 @@
 },
 {
 "venue": "gate",
-"asset": "TOKE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x2e9d63788249371f1dfc918a52f8d799f4a38c94"
-},
-{
-"venue": "gate",
 "asset": "WXTM",
 "chain": "ethereum",
 "units": null,
@@ -70345,6 +70405,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xfd36fa88bb3fea8d1264fc89d70723b6a2b56958"
+},
+{
+"venue": "gate",
+"asset": "TOKE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x2e9d63788249371f1dfc918a52f8d799f4a38c94"
 },
 {
 "venue": "gate",
@@ -70388,16 +70458,6 @@
 },
 {
 "venue": "gate",
-"asset": "GIGADEV",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-gigadev-8700826-380"
-},
-{
-"venue": "gate",
 "asset": "VINE3L",
 "chain": "ethereum",
 "units": null,
@@ -70405,6 +70465,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-vine3l-870343-380"
+},
+{
+"venue": "gate",
+"asset": "GIGADEV",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-gigadev-8700826-380"
 },
 {
 "venue": "gate",
@@ -70898,16 +70968,6 @@
 },
 {
 "venue": "gate",
-"asset": "RITE",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x0808bf94d57c905f1236212654268ef82e1e594e"
-},
-{
-"venue": "gate",
 "asset": "PAI",
 "chain": "ethereum",
 "units": null,
@@ -70915,6 +70975,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0xb9bb08ab7e9fa0a1356bd4a39ec0ca267e03b0b3"
+},
+{
+"venue": "gate",
+"asset": "RITE",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x0808bf94d57c905f1236212654268ef82e1e594e"
 },
 {
 "venue": "gate",
@@ -71548,16 +71618,6 @@
 },
 {
 "venue": "gate",
-"asset": "LYXE",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0xa8b919680258d369114910511cc87595aec0be6d"
-},
-{
-"venue": "gate",
 "asset": "WMASS3",
 "chain": "bsc",
 "units": null,
@@ -71565,6 +71625,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x7e396bfc8a2f84748701167c2d622f041a1d7a17"
+},
+{
+"venue": "gate",
+"asset": "LYXE",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0xa8b919680258d369114910511cc87595aec0be6d"
 },
 {
 "venue": "gate",
@@ -71923,7 +71993,7 @@
 "units": null,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "contract": "0x787769d6fc857169f5243ef66d3f0a954149d3ba"
 },
 {
@@ -72848,16 +72918,6 @@
 },
 {
 "venue": "gate",
-"asset": "BICITY",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x6fa9c0ee8a1f237466bb9cac8466bfa2aa63a978"
-},
-{
-"venue": "gate",
 "asset": "INTWG",
 "chain": "ethereum",
 "units": null,
@@ -72865,6 +72925,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-intwg-8700777-380"
+},
+{
+"venue": "gate",
+"asset": "BICITY",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x6fa9c0ee8a1f237466bb9cac8466bfa2aa63a978"
 },
 {
 "venue": "gate",
@@ -73048,16 +73118,6 @@
 },
 {
 "venue": "gate",
-"asset": "GLDX",
-"chain": "solana",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "xsv9hrk1z5ystj9mhna7lq4vjsslwzl2nxrwmwtd3re"
-},
-{
-"venue": "gate",
 "asset": "SAROS",
 "chain": "solana",
 "units": null,
@@ -73065,6 +73125,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "sarosy6vscao718m4a778z4cgtvcwcgef5m9meh1lgl"
+},
+{
+"venue": "gate",
+"asset": "GLDX",
+"chain": "solana",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "xsv9hrk1z5ystj9mhna7lq4vjsslwzl2nxrwmwtd3re"
 },
 {
 "venue": "gate",
@@ -73139,12 +73209,12 @@
 {
 "venue": "gate",
 "asset": "CARDS",
-"chain": "ethereum",
+"chain": "solana",
 "units": null,
 "usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x3d6f0dea3ac3c607b3998e6ce14b6350721752d9"
+"deposit": true,
+"withdraw": false,
+"contract": "cardsccumfkoprzxt5vt3ksubxefecnz3h2pd3dkxyjp"
 },
 {
 "venue": "gate",
@@ -74203,7 +74273,7 @@
 "units": null,
 "usd": null,
 "deposit": true,
-"withdraw": false,
+"withdraw": true,
 "contract": "0xee69f45715bfa6a4cffe2bb7e0d71093b9d58705"
 },
 {
@@ -74438,26 +74508,6 @@
 },
 {
 "venue": "gate",
-"asset": "CAGA",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xbddc20ed7978b7d59ef190962f441cd18c14e19f"
-},
-{
-"venue": "gate",
-"asset": "EGL1",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xf4b385849f2e817e92bffbfb9aeb48f950ff4444"
-},
-{
-"venue": "gate",
 "asset": "SHILL",
 "chain": "bsc",
 "units": null,
@@ -74475,6 +74525,26 @@
 "deposit": false,
 "withdraw": false,
 "contract": "6cvgjuqo4nmvqpbgrdzwyfd6rwww5bfncams3m9n1fd"
+},
+{
+"venue": "gate",
+"asset": "CAGA",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xbddc20ed7978b7d59ef190962f441cd18c14e19f"
+},
+{
+"venue": "gate",
+"asset": "EGL1",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xf4b385849f2e817e92bffbfb9aeb48f950ff4444"
 },
 {
 "venue": "gate",
@@ -74718,16 +74788,6 @@
 },
 {
 "venue": "gate",
-"asset": "DDOS",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x7fbec0bb6a7152e77c30d005b5d49cbc08a602c3"
-},
-{
-"venue": "gate",
 "asset": "KZEN",
 "chain": "ethereum",
 "units": null,
@@ -74755,6 +74815,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "kzen3adxezcfadpe2vq6wcjrbs1hvgjucgcw4hiuysu"
+},
+{
+"venue": "gate",
+"asset": "DDOS",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x7fbec0bb6a7152e77c30d005b5d49cbc08a602c3"
 },
 {
 "venue": "gate",
@@ -74828,16 +74898,6 @@
 },
 {
 "venue": "gate",
-"asset": "CAPS",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x03be5c903c727ee2c8c4e9bc0acc860cca4715e2"
-},
-{
-"venue": "gate",
 "asset": "ECLIP",
 "chain": "arbitrum",
 "units": null,
@@ -74845,6 +74905,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x93ca0d85837ff83158cd14d65b169cdb223b1921"
+},
+{
+"venue": "gate",
+"asset": "CAPS",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x03be5c903c727ee2c8c4e9bc0acc860cca4715e2"
 },
 {
 "venue": "gate",
@@ -74898,16 +74968,6 @@
 },
 {
 "venue": "gate",
-"asset": "XPD3S",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-xpd3s-8700244-380"
-},
-{
-"venue": "gate",
 "asset": "ITEM",
 "chain": "bsc",
 "units": null,
@@ -74915,6 +74975,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x517396bd11d750e4417b82f2b0fcfa62a4f2bb96"
+},
+{
+"venue": "gate",
+"asset": "XPD3S",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-xpd3s-8700244-380"
 },
 {
 "venue": "gate",
@@ -75198,16 +75268,6 @@
 },
 {
 "venue": "gate",
-"asset": "GNGL",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x12652c6d93fdb6f4f37d48a8687783c782bb0d10"
-},
-{
-"venue": "gate",
 "asset": "FLASH",
 "chain": "ethereum",
 "units": null,
@@ -75215,6 +75275,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xca95a6b21a8101d8e34c153d31dc563ff897ebef"
+},
+{
+"venue": "gate",
+"asset": "GNGL",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x12652c6d93fdb6f4f37d48a8687783c782bb0d10"
 },
 {
 "venue": "gate",
@@ -75298,16 +75368,6 @@
 },
 {
 "venue": "gate",
-"asset": "DEAI",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x1495bc9e44af1f8bcb62278d2bec4540cf0c05ea"
-},
-{
-"venue": "gate",
 "asset": "MONTAGE",
 "chain": "ethereum",
 "units": null,
@@ -75315,6 +75375,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-montage-8700837-380"
+},
+{
+"venue": "gate",
+"asset": "DEAI",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x1495bc9e44af1f8bcb62278d2bec4540cf0c05ea"
 },
 {
 "venue": "gate",
@@ -75548,16 +75618,6 @@
 },
 {
 "venue": "gate",
-"asset": "GNRC",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-gnrc-8701052-380"
-},
-{
-"venue": "gate",
 "asset": "TEDDY",
 "chain": "bsc",
 "units": null,
@@ -75565,6 +75625,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0x10f6f2b97f3ab29583d9d38babf2994df7220c21"
+},
+{
+"venue": "gate",
+"asset": "GNRC",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-gnrc-8701052-380"
 },
 {
 "venue": "gate",
@@ -75728,16 +75798,6 @@
 },
 {
 "venue": "gate",
-"asset": "DENT",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x3597bfd533a99c9aa083587b074434e61eb0a258"
-},
-{
-"venue": "gate",
 "asset": "ZENT",
 "chain": "ethereum",
 "units": null,
@@ -75745,6 +75805,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xdbb7a34bf10169d6d2d0d02a6cbb436cf4381bfa"
+},
+{
+"venue": "gate",
+"asset": "DENT",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x3597bfd533a99c9aa083587b074434e61eb0a258"
 },
 {
 "venue": "gate",
@@ -75828,16 +75898,6 @@
 },
 {
 "venue": "gate",
-"asset": "DEPO",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xa5def515cfd373d17830e7c1de1639cb3530a112"
-},
-{
-"venue": "gate",
 "asset": "LAVAELYSIUM",
 "chain": "ethereum",
 "units": null,
@@ -75845,6 +75905,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-lavaelysium-869663-380"
+},
+{
+"venue": "gate",
+"asset": "DEPO",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xa5def515cfd373d17830e7c1de1639cb3530a112"
 },
 {
 "venue": "gate",
@@ -76608,16 +76678,6 @@
 },
 {
 "venue": "gate",
-"asset": "STRONG",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x990f341946a3fdb507ae7e52d17851b87168017c"
-},
-{
-"venue": "gate",
 "asset": "ROOK",
 "chain": "ethereum",
 "units": null,
@@ -76628,13 +76688,13 @@
 },
 {
 "venue": "gate",
-"asset": "ABBVG",
+"asset": "STRONG",
 "chain": "ethereum",
 "units": null,
 "usd": null,
 "deposit": false,
-"withdraw": false,
-"contract": "invalid-abbvg-8700716-380"
+"withdraw": true,
+"contract": "0x990f341946a3fdb507ae7e52d17851b87168017c"
 },
 {
 "venue": "gate",
@@ -76645,6 +76705,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "38pgzpjyu2hkiyvv8qepfakb8tuobpdgm2ffen7dpump"
+},
+{
+"venue": "gate",
+"asset": "ABBVG",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-abbvg-8700716-380"
 },
 {
 "venue": "gate",
@@ -76878,6 +76948,16 @@
 },
 {
 "venue": "gate",
+"asset": "CARDSOLD",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x3d6f0dea3ac3c607b3998e6ce14b6350721752d9"
+},
+{
+"venue": "gate",
 "asset": "CS",
 "chain": "ethereum",
 "units": null,
@@ -77048,16 +77128,6 @@
 },
 {
 "venue": "gate",
-"asset": "PORT3",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0xf6402bec11bd945bbd46be77e1fa5d477883f6c2"
-},
-{
-"venue": "gate",
 "asset": "WHYPAD",
 "chain": "bsc",
 "units": null,
@@ -77065,6 +77135,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x8ff417e9b7832b09e5717532dc7f251b346442ab"
+},
+{
+"venue": "gate",
+"asset": "PORT3",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0xf6402bec11bd945bbd46be77e1fa5d477883f6c2"
 },
 {
 "venue": "gate",
@@ -77648,16 +77728,6 @@
 },
 {
 "venue": "gate",
-"asset": "AGT",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-agt-870405-380"
-},
-{
-"venue": "gate",
 "asset": "OGGY",
 "chain": "bsc",
 "units": null,
@@ -77665,6 +77735,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x92ed61fb8955cc4e392781cb8b7cd04aadc43d0c"
+},
+{
+"venue": "gate",
+"asset": "AGT",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-agt-870405-380"
 },
 {
 "venue": "gate",
@@ -77928,6 +78008,16 @@
 },
 {
 "venue": "gate",
+"asset": "ALL",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-all-870650-380"
+},
+{
+"venue": "gate",
 "asset": "TRADE",
 "chain": "ethereum",
 "units": null,
@@ -77945,16 +78035,6 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0x6ba7a8f9063c712c1c8cabc776b1da7126805f3b"
-},
-{
-"venue": "gate",
-"asset": "ALL",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-all-870650-380"
 },
 {
 "venue": "gate",
@@ -78188,16 +78268,6 @@
 },
 {
 "venue": "gate",
-"asset": "BAKE",
-"chain": "bsc",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xe02df9e3e622debdd69fb838bb799e3f168902c5"
-},
-{
-"venue": "gate",
 "asset": "ANT",
 "chain": "ethereum",
 "units": null,
@@ -78205,6 +78275,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "0xa117000000f279d81a1d3cc75430faa017fa5a2e"
+},
+{
+"venue": "gate",
+"asset": "BAKE",
+"chain": "bsc",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xe02df9e3e622debdd69fb838bb799e3f168902c5"
 },
 {
 "venue": "gate",
@@ -78288,16 +78368,6 @@
 },
 {
 "venue": "gate",
-"asset": "APH",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "invalid-aph-8700422-380"
-},
-{
-"venue": "gate",
 "asset": "OGPU",
 "chain": "ethereum",
 "units": null,
@@ -78305,6 +78375,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x067def80d66fb69c276e53b641f37ff7525162f6"
+},
+{
+"venue": "gate",
+"asset": "APH",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "invalid-aph-8700422-380"
 },
 {
 "venue": "gate",
@@ -78498,16 +78578,6 @@
 },
 {
 "venue": "gate",
-"asset": "ARS",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0x58a6d42d91f5995c9f76884d56271fb97d0561e7"
-},
-{
-"venue": "gate",
 "asset": "B3S",
 "chain": "ethereum",
 "units": null,
@@ -78515,6 +78585,16 @@
 "deposit": false,
 "withdraw": false,
 "contract": "invalid-b3s-870431-380"
+},
+{
+"venue": "gate",
+"asset": "ARS",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0x58a6d42d91f5995c9f76884d56271fb97d0561e7"
 },
 {
 "venue": "gate",
@@ -78568,6 +78648,16 @@
 },
 {
 "venue": "gate",
+"asset": "ASD",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": true,
+"contract": "0xff742d05420b6aca4481f635ad8341f81a6300c2"
+},
+{
+"venue": "gate",
 "asset": "STBU",
 "chain": "ethereum",
 "units": null,
@@ -78588,16 +78678,6 @@
 },
 {
 "venue": "gate",
-"asset": "ASD",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": true,
-"contract": "0xff742d05420b6aca4481f635ad8341f81a6300c2"
-},
-{
-"venue": "gate",
 "asset": "ASM",
 "chain": "ethereum",
 "units": null,
@@ -78605,16 +78685,6 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0x2565ae0385659badcada1031db704442e1b69982"
-},
-{
-"venue": "gate",
-"asset": "BAO0",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": true,
-"withdraw": true,
-"contract": "0x7afa76ac19480783869ddc041f986fbe064ecf4c"
 },
 {
 "venue": "gate",
@@ -78635,6 +78705,16 @@
 "deposit": true,
 "withdraw": true,
 "contract": "0xad8c787992428cd158e451aab109f724b6bc36de"
+},
+{
+"venue": "gate",
+"asset": "BAO0",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": true,
+"withdraw": true,
+"contract": "0x7afa76ac19480783869ddc041f986fbe064ecf4c"
 },
 {
 "venue": "gate",
@@ -79278,13 +79358,13 @@
 },
 {
 "venue": "gate",
-"asset": "OBOL3S",
+"asset": "BAD",
 "chain": "ethereum",
 "units": null,
 "usd": null,
 "deposit": false,
-"withdraw": false,
-"contract": "invalid-obol3s-870330-380"
+"withdraw": true,
+"contract": "0x32b86b99441480a7e5bd3a26c124ec2373e3f015"
 },
 {
 "venue": "gate",
@@ -79298,13 +79378,13 @@
 },
 {
 "venue": "gate",
-"asset": "BAD",
+"asset": "OBOL3S",
 "chain": "ethereum",
 "units": null,
 "usd": null,
 "deposit": false,
-"withdraw": true,
-"contract": "0x32b86b99441480a7e5bd3a26c124ec2373e3f015"
+"withdraw": false,
+"contract": "invalid-obol3s-870330-380"
 },
 {
 "venue": "gate",
@@ -79318,16 +79398,6 @@
 },
 {
 "venue": "gate",
-"asset": "BAI",
-"chain": "ethereum",
-"units": null,
-"usd": null,
-"deposit": false,
-"withdraw": false,
-"contract": "0x14d9779b6585f3a7d4f768383b3cb030705dad2e"
-},
-{
-"venue": "gate",
 "asset": "STMX",
 "chain": "ethereum",
 "units": null,
@@ -79335,6 +79405,16 @@
 "deposit": false,
 "withdraw": true,
 "contract": "0xa62cc35625b0c8dc1faea39d33625bb4c15bd71c"
+},
+{
+"venue": "gate",
+"asset": "BAI",
+"chain": "ethereum",
+"units": null,
+"usd": null,
+"deposit": false,
+"withdraw": false,
+"contract": "0x14d9779b6585f3a7d4f768383b3cb030705dad2e"
 },
 {
 "venue": "gate",

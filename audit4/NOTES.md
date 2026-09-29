@@ -231,3 +231,99 @@ change is re-run on all days and reported as such).
    of the selected set is reported per day beside it. Otherwise, 'unprofitable' if the realistic
    variants are <= 0 out of sample, or 'inefficient' if a specific realistic change (a named variant)
    makes rule (b) pass where REAL does not.
+
+## Replay v4 = v3 + variants hedge_slow, lat_3, norot (b1/b2 re-run, done 2026-09-29 02:05 UTC)
+REAL unchanged. Closable totals (Sunday 9.0 h | Monday 12.0 h) and Monday out of sample (prev_day rule):
+  REAL $504.24 | $309.63; OOS $417.11 (180 routes); top20 $155.86
+  colo $544.01 | $387.42; OOS $436.50      hedge_slow (1 s) $447.66 | $247.25; OOS $389.50
+  lat_3 (3 s landing) $326.40 | -$25.42; OOS $312.56      norot $423.81 | $213.91 (all routes: -$49.49 |
+  $201.24: standing gaps need transfers); fee_half $690.31 | $482.65; OOS $690.16; inv_2000 $815.26 |
+  $347.82; transfer_fast $645.48 | $432.38; rem_patient $479.14 | $76.78; depth_inrange $481.72 | $272.79;
+  mev_worst -$526.79 | -$1,540.58; X_instant $3,729.97 | $6,718.74; ENGINE_LIKE $2,487.16 | $4,997.33;
+  LOOSE -$226.43 | -$10,088.70; X_cex_first -$1,124.16 | -$1,599.53; cadence_6 $610.34 | $198.83;
+  margin_10 -$4.09 | -$896.56.
+Prior Solana evidence (audit3 trigger test, 23.8 h, 116 routes, their harness; aggregated by me): model
+  +$13,243.37, executable at trigger -$4,129.97, hedge after quote -$5,499.11; 31 routes positive after
+  (MEXC ANTFUN standing $723.08; OKX CARDS $163.37; KuCoin READY $140.43; BingX STONK $126.92; Bybit CLOUD
+  $109.16; HTX FARTCOIN $96.67 ...); worst: MEXC MYRO -$558.77, NATIX (MEXC -$484.24, KuCoin -$437.07), HUMA.
+
+## 2026-09-29 ~07:00 UTC: the owner changed the plan
+- Owner: "A 7-day test is too long; run a 6-hour test instead, and if the system seems fine, let's test it
+  in the live environment." Then "go" on the stated scope: a 6-hour recording now, and in parallel the live
+  path made ready on a separate branch (unarmed; arming, keys and the first order stay with the owner).
+- The week launcher was never started. The pre-registered week rules above stay on record; the 6-hour test
+  is judged with the same metrics (closable totals; out of sample with routes selected on Sunday+Monday).
+
+## 6-hour test (2026-09-29 07:15:05 -> 13:15:05 UTC, Tuesday)
+- Route set: audit4/candidates/week_evm.json = 628 prior routes + 121 fresh-scan openers (select_fresh.py:
+  439 samples, 550 routes ever open, 363 covered, new 123 EVM / 64 Solana; make_specs 121 / 64);
+  prepare_day --day test6h: 746 specs (3 left out: triangular without a bridge), 30 fees changed from chain,
+  723 TVLs refreshed, depth audit: 11 routes with no size inside 25 bps (kept, not traded by the replay).
+- Solana: 237 routes on 108 mints via audit4/solana/trigger.py (prices every 15 s so quotes fit in the
+  keyless 0.45 req/s: smoke test 17 requests in 70 s).
+- Launcher audit4/week/launch_once.ps1 (PID 33328): recorder audit4/recordings/test6h, trigger
+  audit4/solana/test6h.jsonl, then status snapshot, turnover, gzip, replay --set full, closability.
+- Health 07:50 UTC: 2,097 samples, 1,563,575 rows, 0 warnings, 0 reconnects, 0 route errors; 314 triggers.
+- Interim Solana (35 min, my analyser): model +$181.86 vs executable -$144.83 (instant) / -$149.22 (live
+  order) over 216 triggers at >= 30 bps edge; positive: BingX VINE, KuCoin CARDS x2, small others.
+
+## Live branch (separate worktree C:\Projects\Finance\token-discovery-live, branch live-ready from main)
+- Commit 579afd0 (unarmed): websocket book + re-pricing at send time; private send (BlockRazor fullprivacy
+  on BSC, Flashbots on Ethereum, sequencers on L2s; route and chain id checked before anything is signed);
+  receipts every 0.25 s on BSC; 20 s swap deadline on BSC; legacy gas >= 0.05 gwei on BSC. 1,745 tests pass,
+  selftest passes. Research with sources: docs/research/kucoin-api-2026.md, private-rpc-2026.md.
+- KuCoin research: every order endpoint used is 'abandoned' (HF endpoints are the normal API since 2024);
+  SAFETY BUG: the preflight's withdrawal check looks for 'withdraw' but KuCoin calls it 'Transfer'; KuCoin
+  Turkiye has its own API (api.kucoin.tr); UTA migration from October 2026. Port delegated (running).
+- Dry run (unarmed, simulated funds) of a POP cycle: book from the websocket (0.09 s), re-priced at send
+  time, approval + swap built and signed, not sent. POP's book held only 13,920 of the 33,401 POP a $50
+  hedge needs within 25 bps: a POP test at $50 would leave a partial hedge.
+
+## Live branch, second commit (0f569cb, 2026-09-29 ~08:40 UTC)
+- KuCoin trader ported to /api/v1/hf/orders* (agent's work, reviewed by me line by line on the order path);
+  permission allowlist (General, Spot) fixes the 'Transfer' = withdrawal bug; preflight refuses Unified
+  accounts and non-global sites (Turkiye = api.kucoin.tr), prints apiVersion, the account's own taker fee,
+  priceLimitRate; live_once/kucoin_preflight charge the full class fee unless --kcs-discount. 1,812 tests,
+  selftest pass; unarmed POP dry cycle: private BSC relay, websocket (seeded) book, 30 bps fee, re-priced
+  at send time, hedge built for POST /api/v1/hf/orders/sync, nothing sent.
+
+## CRITERIA FOR THE LIVE-TEST RECOMMENDATION (fixed 2026-09-29 ~08:45 UTC, before the 6-hour results)
+A supervised $10-50 live cycle tests plumbing and execution realism, not profit. I recommend it only if:
+1. the 6-hour recording is complete (>= 95% of seconds, no feed silent for long) and replays cleanly;
+2. the live code can trade the chosen route: KuCoin two-point, BSC or an L2, pool readable by the
+   rehearsal (rehearse_live PASS on it), KuCoin book deep enough that the chosen size's hedge fills
+   inside 25 bps (walked on today's recorded book);
+3. the route is closable (not standing / venue_off) and REAL (live design) is >= $0 on today's window
+   and on at least one of Sunday/Monday, so the test is not planned on a route that loses by design;
+4. the owner's preflight passes (General+Spot key, global site, Classic mode, KCS pay off).
+If 1-2 hold but no route meets 3, the live test is still possible as pure plumbing, and I say so plainly.
+The business verdict does not depend on the live test: it rests on the replayed recordings.
+
+## 6-hour test results (Tuesday 2026-09-29 07:15-13:15 UTC; replay done 13:39 UTC)
+- Recording: 21,520 of 21,600 seconds (99.6%), 16,051,747 rows, 2,173 skipped, 0 warnings/reconnects; gzip
+  1.2 GB. Replay audit4/results/test6h_full.json (746 routes, 49 variants), closability: standing 84,
+  venue_off 15, pool_off 28 (mostly dead/illiquid Ethereum pools: BOBA, ROBO, AZUR, 0-5 trades each).
+- REAL, all traded routes: 462 routes +$373.84 (266 +$1,080.29 / 196 -$706.45; KuCoin +$142.77, others
+  +$231.06). Closable only: 381 routes -$82.98 (dedup 213 -$182.16; KuCoin +$122.94, other exchanges
+  -$205.92); not closable +$456.82. Bounds: X_instant +$3,721.75, ENGINE_LIKE +$2,928.40, colo +$590.97,
+  fee_half +$489.93, mev_worst -$652.88, lat_3 +$323.11, norot +$36.72.
+- Out of sample (persistence_3days.md, REAL): prev_day rule Monday +$417.11 (180 routes), Tuesday 6 h
+  +$277.64 (328); cumulative rule +$417.11 / +$309.39 (356 selected, 237 traded; closable part +$252.02:
+  KuCoin +$105.41, MEXC +$93.65, Gate +$44.63); top20 +$155.86 / +$45.57. Positive on all 3 days (small):
+  MEXC NOCK, KuCoin AIXBT tri (turnover issue), Gate+KuCoin POND (Ethereum), KuCoin QI tri x2 (one book),
+  BingX BASECAT, Gate XCX, Bybit AGI, KuCoin RWA, KuCoin DSYNC, MEXC CREPE1, MEXC QUID, KuCoin COQ tri,
+  Bybit ESE, KuCoin WOD, KuCoin POP.
+- Capital and risk of the selected set: Monday 163 routes traded, +$417.11 on $756,000 of buckets (token
+  half $326,000), token MTM end +$2,556.78 (route lows sum -$10,517.79, highs +$16,605.86), median route
+  $1.08, top 10 = 54%. Tuesday 6 h: 237 routes, +$309.39 on $1,094,000 (token half $474,000), MTM end
+  +$6,275.90 (lows -$8,210.60, highs +$18,694.66), median route $0.32, top 10 = 63%.
+- Solana trigger test (6 h, 3,290 triggers, 9,870 Jupiter requests = 0.46/s): at >= 30 bps model edge,
+  1,876 triggers on 82 routes: model +$1,698.91, executable instant -$794.66, exchange-first -$961.64,
+  swap-first (live) -$1,044.55 (gas $0.10: -$1,195.75). Positive: MEXC ANTFUN +$132.47 (standing gap),
+  KuCoin MYRO +$25.47 (69%), BingX VINE +$16.18, MEXC ATR +$11.93, HTX ZBCN +$10.58, Gate WENSOL +$6.69.
+- Live-test criteria (pre-registered above): (1) recording complete: yes; (2) WOD (KuCoin, BSC, engine
+  universe, PancakeSwap V3 0xCF39e58e..., 1 bp): rehearse_live 23/23 PASS on the real pool; today's book
+  within 25 bps of the touch: bid median $86.80 (p10 $13.21), ask median $65.80 (p10 $11.59) -> a $20
+  hedge fits most of the time (live_once refuses when it does not); (3) closable all 3 days, REAL +$0.70 /
+  +$1.59 / +$6.08 (34 trades today, 22 wins, median notional $46.51, median per-trade $0.14); (4) owner's
+  preflight: pending. POP also passes (1)-(3) but its ask side holds a median $16.20 within 25 bps.
