@@ -100,13 +100,10 @@ and a tenth of a cent of KCS. It does not test a source of profit.
      accepts either reading of the fill and prints which one matched, but
      none of this has been seen on a real fill, so the test should not
      depend on it.
-   - `holds_kcs: false` makes the decision price POP's class-3 fee at 30
-     bps instead of 24. **It does not reach `live_once` today**: `live_once`
-     builds its configuration from the code's defaults (`Config()`), not
-     from `config.yaml`, and the default applies the discount. Until that is
-     changed (one line in `live_once`, left to the lead engineer), the
-     decision is 6 bps optimistic with KCS pay off, about 3 cents on $50.
-     For a plumbing test that is acceptable; write it down.
+   - `live_once` decides with the full class fee (POP's class 3: 30 bps,
+     not 24) unless it is run with `--kcs-discount`; it sets `holds_kcs`
+     from that option, not from `config.yaml` (changed 2026-09-29, `0f569cb`).
+     With KCS pay off, as above, leave the option out.
    - The preflight reads the account's actual taker fee on the symbol
      (`GET /api/v1/trade-fees`) and prints it beside the class fee the
      engine reads from the ticker and the fee `live_once` decides with,
@@ -530,9 +527,10 @@ Before a first armed run, these items are still open:
 - **Fee-on-transfer tokens.** A token that takes a cut is caught after the
   swap (the delivery falls below the minimum and the bot halts), not avoided
   before it.
-- **`live_once` ignores `holds_kcs: false`** (precondition 4): it builds
-  `Config()` from the code's defaults. One line to change before the test,
-  or accept a decision 6 bps optimistic.
+- **One check per run.** `live_once` reads the market once and exits on
+  `NO TRADE`; on a quiet route most runs end there. A read-only wait for
+  the trade condition, followed by the same typed confirmation, would make
+  a test practical; it belongs in the authorising session with the flag.
 
 ## Changes of 2026-09-29
 
