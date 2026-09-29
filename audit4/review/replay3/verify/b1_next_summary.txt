@@ -1,0 +1,8 @@
+b1: 428 routes re-run; orig vs audit3 results mismatches > $0.01: 0 []
+patched copy with flags off differs from replay3 on 0 routes
+variant            sum all routes      sum net>0 routes net>0 PROFITABLE n  PROFITABLE net  dedup n    dedup net  reverts   halts
+fair_next               $2,338.93      $2,913.10          256           52       $1,001.41       43      $868.95     1657     904
+fair_touch              $2,567.60      $3,086.46          265           52       $1,041.12       43      $903.15     1660     911
+next                      $361.93      $1,657.27          222           51         $761.35       43      $658.18        0    1105
+orig                     -$230.73      $1,518.79          205           47         $687.60       39      $591.19        0    1070
+touch                     $627.04      $1,794.66          233           51         $816.44       43      $708.37        0    1107

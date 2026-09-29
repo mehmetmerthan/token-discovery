@@ -1,0 +1,16 @@
+mexc:SMARSUSDT:bsc
+mexc:WMTXUSDT:bsc
+mexc:CELLUSDT:ethereum
+mexc:BIOFIUSDT:bsc
+mexc:CORNUSDT:arbitrum
+bybit:CORNUSDT:arbitrum
+bingx:XPIN-USDT:bsc
+gate:FLOKI_USDT:bsc
+mexc:AIDOGEUSDT:arbitrum
+gate:WKC_USDT:bsc
+htx:老子usdt:bsc
+gate:ATA_USDT:bsc
+gate:OGPU_USDT:ethereum
+kucoin:GTAI-USDT:bsc
+kucoin:LIGHT-USDT:bsc
+bingx:ASTER-USDT:bsc

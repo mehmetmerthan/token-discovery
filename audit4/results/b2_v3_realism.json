@@ -1,0 +1,2815 @@
+[
+{
+"route": "mexc:SIRENUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 149,
+"net": 861.4992274820592,
+"decided": 883.0316585001952,
+"best10": 0.07793548703378836,
+"unfilled": 21,
+"reverted": 0,
+"turnover_share": 0.6742770234741219,
+"venue_turnover": 30080.322900000003,
+"notional": 20282.47059015247,
+"mtm": [
+-6.64865987949338,
+91.41907334302982,
+67.73322252233515
+],
+"classes": [
+"standing",
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "bingx:BLUAI-USDT:bsc",
+"venue": "bingx",
+"chain": "bsc",
+"trades": 476,
+"net": 102.64106308148597,
+"decided": 114.57416948257016,
+"best10": 0.10279105930568666,
+"unfilled": 42,
+"reverted": 3,
+"turnover_share": 0.3617423615337295,
+"venue_turnover": 27649.70999999996,
+"notional": 10002.071391122761,
+"mtm": [
+-34.35865444598744,
+127.26138490330823,
+4.126877489326716
+],
+"classes": [
+"standing",
+"venue_off"
+],
+"transfers": null,
+"shared": [
+"BLUAI|two_point|bsc:pancakeswap:0xBA20Fe95|BLUAI-USDT"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:TEVA_USDT:base",
+"venue": "gate",
+"chain": "base",
+"trades": 304,
+"net": 86.80616731072742,
+"decided": 332.80324471670167,
+"best10": 0.319690663260137,
+"unfilled": 75,
+"reverted": 113,
+"turnover_share": 0.1216090310124736,
+"venue_turnover": 183342.9866932,
+"notional": 22296.162954692893,
+"mtm": [
+-568.7540548055235,
+810.8993172479843,
+416.3860483796227
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995282222165002
+},
+{
+"route": "htx:btwusdt:bsc",
+"venue": "htx",
+"chain": "bsc",
+"trades": 115,
+"net": 76.0706689518547,
+"decided": 117.68434071738636,
+"best10": 1.129838368906593,
+"unfilled": 52,
+"reverted": 18,
+"turnover_share": 0.005991477031513033,
+"venue_turnover": 1079320.6612801417,
+"notional": 6466.724951697427,
+"mtm": [
+-670.1397681830431,
+56.580106536871426,
+-454.4205333941595
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"gate:BTW_USDT:bsc",
+"mexc:BTWUSDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:SUEUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 94,
+"net": 53.13451711303815,
+"decided": 107.02630154784435,
+"best10": 0.896827702140922,
+"unfilled": 39,
+"reverted": 4,
+"turnover_share": 0.1168301553433306,
+"venue_turnover": 54816.738683100004,
+"notional": 6404.248095761333,
+"mtm": [
+-153.0539264768979,
+1215.2767844371351,
+626.9966146950856
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:WKCUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 66,
+"net": 48.71634631937489,
+"decided": 59.457104079168865,
+"best10": 0.3107643899471112,
+"unfilled": 22,
+"reverted": 0,
+"turnover_share": 0.18511624849175032,
+"venue_turnover": 36387.17129013976,
+"notional": 6735.8566424573955,
+"mtm": [
+-35.46210575866985,
+37.18813745488819,
+-1.25529577906741
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "AIXBT|triangular|base:uniswap:0x7464850C|AIXBT-USDT+VIRTUAL-USDT",
+"venue": "kucoin",
+"chain": "base",
+"trades": 120,
+"net": 36.912602892320635,
+"decided": 41.432904294067775,
+"best10": 0.16685790414632554,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 6.739576479525568,
+"venue_turnover": 1620.6057500000004,
+"notional": 10922.196395283896,
+"mtm": [
+-66.69535283993173,
+62.392426850257834,
+-40.87779690189291
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"AIXBT|two_point|base:uniswap:0xf1Fdc83c|AIXBT-USDT"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:XENUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 17,
+"net": 35.37017693859734,
+"decided": 45.05541888082644,
+"best10": 0.836420850564127,
+"unfilled": 6,
+"reverted": 1,
+"turnover_share": 0.049739025412807024,
+"venue_turnover": 37782.32058142312,
+"notional": 1879.2558035542263,
+"mtm": [
+0.0,
+763.6986301369866,
+414.8727984344423
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:BZZUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 17,
+"net": 33.63810561513432,
+"decided": 102.81197432554094,
+"best10": 1.0924732519056086,
+"unfilled": 2,
+"reverted": 9,
+"turnover_share": 0.07188410818863342,
+"venue_turnover": 30854.80466,
+"notional": 2217.9701163185905,
+"mtm": [
+-183.67901458201254,
+63.94348338012833,
+-100.35322887419647
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:BZZ_USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:APU_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 8,
+"net": 32.20313956230536,
+"decided": 54.203667924591365,
+"best10": 1.080342892229245,
+"unfilled": 2,
+"reverted": 1,
+"turnover_share": 0.1123123583352843,
+"venue_turnover": 15071.80642468001,
+"notional": 1692.7501239287014,
+"mtm": [
+-4.985976939856528,
+296.04238080398864,
+173.88594577750064
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [],
+"hours": 11.995282222165002
+},
+{
+"route": "mexc:VISTAUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 11,
+"net": 27.370439293934268,
+"decided": 32.036007070468,
+"best10": 0.8576924365111632,
+"unfilled": 4,
+"reverted": 0,
+"turnover_share": 0.055593708698519484,
+"venue_turnover": 27863.91660000003,
+"notional": 1549.058462660243,
+"mtm": [
+-19.615535504119634,
+37.66182816790911,
+-14.319340918007128
+],
+"classes": [
+"standing",
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:PEIPEIUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 89,
+"net": 27.314286469954403,
+"decided": 34.19179771020845,
+"best10": 0.3479065375049762,
+"unfilled": 12,
+"reverted": 0,
+"turnover_share": 0.16875307719832408,
+"venue_turnover": 21505.550267559353,
+"notional": 3629.1277844938827,
+"mtm": [
+-125.3045596936995,
+0.0,
+-114.86251305255792
+],
+"classes": [
+"standing"
+],
+"transfers": null,
+"shared": [
+"gate:PEIPEI_USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:GAMESTOPUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 4,
+"net": 26.573660643958227,
+"decided": 23.570372310615788,
+"best10": 1.0448435074853315,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 0.15715360109863102,
+"venue_turnover": 5791.59289082,
+"notional": 910.1696788895936,
+"mtm": [
+-18.611309949892757,
+206.15604867573302,
+11.45311381531792
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:OLASUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 27,
+"net": 25.961663216903368,
+"decided": 47.11653835921079,
+"best10": 0.4550731882656347,
+"unfilled": 7,
+"reverted": 1,
+"turnover_share": 0.07872461227360297,
+"venue_turnover": 67334.16533999996,
+"notional": 5300.856059158173,
+"mtm": [
+-12.984293193717349,
+178.0104712041889,
+49.633507853403444
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:BZZ_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 25,
+"net": 24.7312122885254,
+"decided": 62.35046235142314,
+"best10": 1.046537767197785,
+"unfilled": 5,
+"reverted": 8,
+"turnover_share": 0.192874424487221,
+"venue_turnover": 13653.785190000004,
+"notional": 2633.465960593392,
+"mtm": [
+-200.70581847796598,
+77.2780743824087,
+-117.45543389738532
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:BZZUSDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "gate:FLIP_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 14,
+"net": 24.417939504812523,
+"decided": 60.82999603867338,
+"best10": 0.8388658707422882,
+"unfilled": 1,
+"reverted": 7,
+"turnover_share": 0.049156571821820615,
+"venue_turnover": 71500.76737399999,
+"notional": 3514.7326067353188,
+"mtm": [
+-13.51974189583666,
+88.18558918420649,
+38.40835765862653
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [],
+"hours": 11.995282222165002
+},
+{
+"route": "mexc:RAILUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 28,
+"net": 24.07950997182134,
+"decided": 28.610984719607895,
+"best10": 0.47724547173163906,
+"unfilled": 5,
+"reverted": 0,
+"turnover_share": 0.0742444859275618,
+"venue_turnover": 33617.416099999995,
+"notional": 2495.9077765574393,
+"mtm": [
+-58.82127968791838,
+135.80907943549937,
+12.047271197460304
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:PEIPEI_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 15,
+"net": 24.02077911080567,
+"decided": 26.816186821648447,
+"best10": 0.708011886192632,
+"unfilled": 4,
+"reverted": 0,
+"turnover_share": 0.174797679742559,
+"venue_turnover": 15156.966832269998,
+"notional": 2649.40263421572,
+"mtm": [
+-136.08000683819137,
+97.44422600222242,
+-125.82271989058904
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:PEIPEIUSDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "QI|triangular|avalanche:pangolin:0xE530dC20|QI-USDT+AVAX-USDT",
+"venue": "kucoin",
+"chain": "avalanche",
+"trades": 127,
+"net": 21.95170343960496,
+"decided": 42.51746738549518,
+"best10": 0.27259751498512313,
+"unfilled": 19,
+"reverted": 15,
+"turnover_share": 0.0728278467989788,
+"venue_turnover": 121082.24591927421,
+"notional": 8818.159255885179,
+"mtm": [
+-68.46543001686314,
+275.2107925801015,
+151.4333895446889
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"QI|triangular|avalanche:traderjoe:0x27745168|QI-USDT+AVAX-USDT"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bybit:FLOCKUSDT:base",
+"venue": "bybit",
+"chain": "base",
+"trades": 90,
+"net": 20.602573329960315,
+"decided": 70.87857292134767,
+"best10": 0.41213580101225755,
+"unfilled": 7,
+"reverted": 20,
+"turnover_share": 0.0011847632053391818,
+"venue_turnover": 11928241.854378007,
+"notional": 14132.142053453874,
+"mtm": [
+-165.9186116098149,
+76.1520047875515,
+-80.9395571514076
+],
+"classes": [],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:XCX_USDT:bsc",
+"venue": "gate",
+"chain": "bsc",
+"trades": 41,
+"net": 20.266999990665166,
+"decided": 26.892100495561124,
+"best10": 0.8497893571217588,
+"unfilled": 1,
+"reverted": 9,
+"turnover_share": 0.13999247749956478,
+"venue_turnover": 9661.498296100006,
+"notional": 1352.5370828288635,
+"mtm": [
+-283.87852057554346,
+45.22127387321166,
+-258.7767659029962
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:XCXUSDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bybit:AGIUSDT:bsc",
+"venue": "bybit",
+"chain": "bsc",
+"trades": 49,
+"net": 18.656634501262815,
+"decided": 21.030329776906672,
+"best10": 0.4374331250206491,
+"unfilled": 2,
+"reverted": 3,
+"turnover_share": 0.04206805727445207,
+"venue_turnover": 84478.14008811,
+"notional": 3553.831235665797,
+"mtm": [
+-63.303812090874544,
+188.98729303041955,
+95.95687331536328
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:AGI_USDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:OVPPUSDT:base",
+"venue": "mexc",
+"chain": "base",
+"trades": 119,
+"net": 16.521254169721168,
+"decided": 29.158606967454787,
+"best10": 0.26627148870153505,
+"unfilled": 20,
+"reverted": 0,
+"turnover_share": 0.17119087567692434,
+"venue_turnover": 35893.93240099997,
+"notional": 6144.713719215512,
+"mtm": [
+-59.54123962908716,
+25.866276232308564,
+-48.31625183016058
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "bybit:BOBAUSDT:ethereum",
+"venue": "bybit",
+"chain": "ethereum",
+"trades": 11,
+"net": 15.18281512224042,
+"decided": 16.642895174254836,
+"best10": 1.0445254952652259,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 0.04707425359787687,
+"venue_turnover": 17086.7699262,
+"notional": 804.3469406745146,
+"mtm": [
+-52.59348612786448,
+23.160434258142686,
+13.99276236429455
+],
+"classes": [
+"standing",
+"pool_off"
+],
+"transfers": null,
+"shared": [
+"gate:BOBA_USDT:ethereum",
+"htx:bobausdt:ethereum",
+"mexc:BOBAUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "QI|triangular|avalanche:traderjoe:0x27745168|QI-USDT+AVAX-USDT",
+"venue": "kucoin",
+"chain": "avalanche",
+"trades": 122,
+"net": 14.959396661927151,
+"decided": 41.7273126772507,
+"best10": 0.30415933634850517,
+"unfilled": 25,
+"reverted": 17,
+"turnover_share": 0.07023842757530072,
+"venue_turnover": 121082.24591927421,
+"notional": 8504.626560655692,
+"mtm": [
+-68.46543001686314,
+275.21079258010195,
+151.433389544688
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"QI|triangular|avalanche:pangolin:0xE530dC20|QI-USDT+AVAX-USDT"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:NPCUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 25,
+"net": 12.954527936033601,
+"decided": 31.145779378381828,
+"best10": 0.5251679145357007,
+"unfilled": 7,
+"reverted": 1,
+"turnover_share": 0.02393798373756484,
+"venue_turnover": 275197.1307599999,
+"notional": 6587.664440757382,
+"mtm": [
+-36.71639666990836,
+163.04167358459244,
+135.86015511966025
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC-USDT+ETH-USDT",
+"gate:NPC_USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:BOBA_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 11,
+"net": 12.88358504333605,
+"decided": 14.179833183530802,
+"best10": 1.002165773758044,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.04083642956233208,
+"venue_turnover": 20882.7958753,
+"notional": 852.7788228262473,
+"mtm": [
+-63.97306397306397,
+12.025012025012074,
+7.2150072150075175
+],
+"classes": [
+"standing",
+"pool_off"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"bybit:BOBAUSDT:ethereum",
+"htx:bobausdt:ethereum",
+"mexc:BOBAUSDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "mexc:BOBAUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 11,
+"net": 12.811503434012657,
+"decided": 14.208694683338873,
+"best10": 1.0400441230632314,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 0.025632998360330065,
+"venue_turnover": 32464.248330000035,
+"notional": 832.1560242122389,
+"mtm": [
+-57.252826557613616,
+18.763531392831283,
+11.546788549434723
+],
+"classes": [
+"standing",
+"pool_off"
+],
+"transfers": null,
+"shared": [
+"bybit:BOBAUSDT:ethereum",
+"gate:BOBA_USDT:ethereum",
+"htx:bobausdt:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:SOCKUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 23,
+"net": 12.698115773150162,
+"decided": 29.628070365545998,
+"best10": 0.9247759465434744,
+"unfilled": 9,
+"reverted": 6,
+"turnover_share": 0.029729781273123132,
+"venue_turnover": 44467.700882699995,
+"notional": 1322.0150209613353,
+"mtm": [
+-21.167048054919633,
+605.8352402745998,
+316.3615560640735
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "bingx:GTAI-USDT:bsc",
+"venue": "bingx",
+"chain": "bsc",
+"trades": 24,
+"net": 12.163048517498044,
+"decided": 13.326076847725762,
+"best10": 0.47617113596055916,
+"unfilled": 3,
+"reverted": 2,
+"turnover_share": 0.04605429260148956,
+"venue_turnover": 18492.920000000002,
+"notional": 851.6783487359385,
+"mtm": [
+-431.44475920679906,
+6.798866855524011,
+-356.23229461756387
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"htx:gtaiusdt:bsc",
+"mexc:GTAIUSDT:bsc"
+],
+"hours": 11.994719722204739
+},
+{
+"route": "gate:BTW_USDT:bsc",
+"venue": "gate",
+"chain": "bsc",
+"trades": 76,
+"net": 12.042504107483254,
+"decided": 104.71978759142884,
+"best10": 1.0102512898395672,
+"unfilled": 1,
+"reverted": 70,
+"turnover_share": 0.0012763053747983106,
+"venue_turnover": 5440168.161549999,
+"notional": 6943.315864392908,
+"mtm": [
+-699.8062794692787,
+59.87060930589587,
+-470.11952191235036
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"htx:btwusdt:bsc",
+"mexc:BTWUSDT:bsc"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "mexc:ACNUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 24,
+"net": 11.676549101366955,
+"decided": 27.1539871030593,
+"best10": 0.4863698153930956,
+"unfilled": 12,
+"reverted": 3,
+"turnover_share": 0.055115973354158444,
+"venue_turnover": 82894.73681200006,
+"notional": 4568.824105330173,
+"mtm": [
+-101.8642622151824,
+32.16766175216276,
+-50.93213110759143
+],
+"classes": [
+"standing"
+],
+"transfers": null,
+"shared": [
+"ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT",
+"bingx:ACN-USDT:ethereum",
+"gate:ACN1_USDT:ethereum",
+"htx:acnusdt:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "4STOCK|two_point|bsc:pancakeswap:0x2Fe13112|4STOCK-USDT",
+"venue": "kucoin",
+"chain": "bsc",
+"trades": 18,
+"net": 11.46860050151273,
+"decided": 33.63668931381642,
+"best10": 1.3127038099402626,
+"unfilled": 4,
+"reverted": 11,
+"turnover_share": 0.07307163987922313,
+"venue_turnover": 43112.23899799998,
+"notional": 3150.2820024488537,
+"mtm": [
+-158.22479498311554,
+59.81669078630057,
+-137.96430294259494
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"4STOCK|two_point|bsc:pancakeswap:0x90c3c770|4STOCK-USDT",
+"htx:4stockusdt:bsc",
+"mexc:4STOCKUSDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "kucoin:ANOME-USDT:bsc",
+"venue": "kucoin",
+"chain": "bsc",
+"trades": 11,
+"net": 11.44525457168223,
+"decided": 22.09875601950735,
+"best10": 0.9538219392776842,
+"unfilled": 0,
+"reverted": 2,
+"turnover_share": 0.08636227388111524,
+"venue_turnover": 7639.743255150007,
+"notional": 659.7855993826678,
+"mtm": [
+-0.007916324450889078,
+182.81959686117693,
+14.756028775839013
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:ELFUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 64,
+"net": 10.804280085543006,
+"decided": 45.97177026194679,
+"best10": 1.1761663417335162,
+"unfilled": 48,
+"reverted": 0,
+"turnover_share": 0.052801209317153396,
+"venue_turnover": 27379.734879999975,
+"notional": 1445.6831124470446,
+"mtm": [
+-4.795573316937862,
+8.484475868429172,
+7.992622194896967
+],
+"classes": [
+"standing"
+],
+"transfers": null,
+"shared": [
+"okx:ELF-USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:OVRUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 9,
+"net": 10.434758987695005,
+"decided": 14.42373145850415,
+"best10": 0.9475032527336651,
+"unfilled": 1,
+"reverted": 1,
+"turnover_share": 0.0241190775927502,
+"venue_turnover": 103390.1146,
+"notional": 2493.674196360735,
+"mtm": [
+-127.49636291495881,
+4.7612749636286935,
+-85.96746462108194
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:QUIDUSDT:base",
+"venue": "mexc",
+"chain": "base",
+"trades": 40,
+"net": 10.314425328686,
+"decided": 20.170200943747506,
+"best10": 0.3458844579151126,
+"unfilled": 5,
+"reverted": 0,
+"turnover_share": 0.1119141169800859,
+"venue_turnover": 48176.04692000004,
+"notional": 5391.579750642991,
+"mtm": [
+-25.72689907139602,
+102.75536611356347,
+48.10473435834956
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "POND|two_point|ethereum:uniswap:0xd18748B9|POND-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 22,
+"net": 9.341986306169606,
+"decided": 14.313574885207387,
+"best10": 0.34255485015618087,
+"unfilled": 7,
+"reverted": 1,
+"turnover_share": 0.07971556864852263,
+"venue_turnover": 43128.220682194726,
+"notional": 3437.990636480127,
+"mtm": [
+-50.22992571630721,
+96.92253272019843,
+48.10753448885771
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"gate:POND_USDT:ethereum",
+"mexc:PONDUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:WILDUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 6,
+"net": 8.916907884199494,
+"decided": 8.383784717352565,
+"best10": 1.0677609753298087,
+"unfilled": 2,
+"reverted": 1,
+"turnover_share": 0.011810314567723556,
+"venue_turnover": 33169.53796,
+"notional": 391.7426773736475,
+"mtm": [
+-8.371119637251695,
+618.7652598535049,
+100.45343564701693
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:WILD_USDT:ethereum",
+"kucoin:WILD-USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "TEL|triangular|ethereum:uniswap:0xf359492d|TEL-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 14,
+"net": 8.764347948027153,
+"decided": 38.26224295507924,
+"best10": 1.0543042610258906,
+"unfilled": 1,
+"reverted": 7,
+"turnover_share": 0.006361534961508239,
+"venue_turnover": 528672.400903,
+"notional": 3363.1679615289345,
+"mtm": [
+-26.80815414688618,
+570.2317788327287,
+538.9555989946939
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"bingx:TEL-USDT:ethereum",
+"bybit:TELUSDT:ethereum",
+"mexc:TELUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:KISHUUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 27,
+"net": 8.020340633115131,
+"decided": 10.227671895873748,
+"best10": 0.2173675130069971,
+"unfilled": 12,
+"reverted": 0,
+"turnover_share": 0.07268526403677263,
+"venue_turnover": 28658.596428114844,
+"notional": 2083.0576483008363,
+"mtm": [
+-89.55068464622195,
+14.68214713385828,
+-82.6781902431394
+],
+"classes": [
+"standing",
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:LINEAUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 9,
+"net": 7.972895182945757,
+"decided": 8.186559733976162,
+"best10": 0.8292829260464027,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.012494714709428732,
+"venue_turnover": 77122.51766499996,
+"notional": 963.6238558970523,
+"mtm": [
+-26.979677645409765,
+185.70427470217282,
+67.27400140154214
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"bingx:LINEA-USDT:ethereum",
+"bybit:LINEAUSDT:ethereum",
+"okx:LINEA-USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:TORNUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 16,
+"net": 7.861189274787931,
+"decided": 11.6110674566497,
+"best10": 0.7782548228011946,
+"unfilled": 1,
+"reverted": 1,
+"turnover_share": 0.03326959022775232,
+"venue_turnover": 29725.621000000006,
+"notional": 988.9592299354694,
+"mtm": [
+-55.18140343254436,
+45.9120863205153,
+-37.65660076761583
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"htx:tornusdt:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:XCXUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 19,
+"net": 7.63039476304691,
+"decided": 14.10778582447603,
+"best10": 0.7963250375797265,
+"unfilled": 2,
+"reverted": 5,
+"turnover_share": 0.022245193911224877,
+"venue_turnover": 32543.020041499993,
+"notional": 723.9257912800448,
+"mtm": [
+-310.87105855097434,
+17.994962488046212,
+-263.1628571043734
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:XCX_USDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bybit:LINEAUSDT:ethereum",
+"venue": "bybit",
+"chain": "ethereum",
+"trades": 7,
+"net": 7.56430608538817,
+"decided": 7.429546441836651,
+"best10": 0.8605182712981542,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.0024057993741871046,
+"venue_turnover": 327661.4780640003,
+"notional": 788.2877788715937,
+"mtm": [
+-26.99859747545611,
+186.18513323983143,
+68.02244039270681
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"bingx:LINEA-USDT:ethereum",
+"mexc:LINEAUSDT:ethereum",
+"okx:LINEA-USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "okx:LINEA-USDT:ethereum",
+"venue": "okx",
+"chain": "ethereum",
+"trades": 7,
+"net": 7.500000983294358,
+"decided": 7.294159390332782,
+"best10": 0.8464614796019104,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.0017179127139738013,
+"venue_turnover": 453951.43534489995,
+"notional": 779.8489423056596,
+"mtm": [
+-26.98913424465468,
+185.7693655800913,
+67.99859796705232
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"bingx:LINEA-USDT:ethereum",
+"bybit:LINEAUSDT:ethereum",
+"mexc:LINEAUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:BTCMTUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 12,
+"net": 7.479160942831695,
+"decided": 9.483189792831638,
+"best10": 0.3617162869986904,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.03298929034639837,
+"venue_turnover": 69087.1848,
+"notional": 2279.1371985824803,
+"mtm": [
+-1.6966144829182213,
+18.816996992365603,
+12.493252101488679
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:HIGH_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 25,
+"net": 7.267505640496877,
+"decided": 13.267834514269074,
+"best10": 0.6393496433637961,
+"unfilled": 4,
+"reverted": 4,
+"turnover_share": 0.10692086136945148,
+"venue_turnover": 21134.05592999999,
+"notional": 2259.671464265763,
+"mtm": [
+-257.2557569151111,
+16.623518190488994,
+-84.75269110232989
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"bingx:HIGH-USDT:ethereum",
+"kucoin:HIGH-USDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "bingx:LINEA-USDT:ethereum",
+"venue": "bingx",
+"chain": "ethereum",
+"trades": 7,
+"net": 6.947830640804626,
+"decided": 7.546055478293597,
+"best10": 0.8971663935047957,
+"unfilled": 0,
+"reverted": 1,
+"turnover_share": 0.010334327283948999,
+"venue_turnover": 79323.15000000002,
+"notional": 819.7513932937793,
+"mtm": [
+-26.62462778069721,
+186.72271851462574,
+66.91189350148943
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"bybit:LINEAUSDT:ethereum",
+"mexc:LINEAUSDT:ethereum",
+"okx:LINEA-USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:AGRSUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 27,
+"net": 6.930590696386519,
+"decided": 7.143340268730913,
+"best10": 0.6645115739972678,
+"unfilled": 3,
+"reverted": 0,
+"turnover_share": 0.04079047006121602,
+"venue_turnover": 6626.8287999999975,
+"notional": 270.311461767204,
+"mtm": [
+-93.6152740710329,
+254.15725723670676,
+250.05132416341576
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "bingx:BASECAT-USDT:base",
+"venue": "bingx",
+"chain": "base",
+"trades": 15,
+"net": 6.75478280170251,
+"decided": 13.778068441654689,
+"best10": 0.536689765263241,
+"unfilled": 3,
+"reverted": 1,
+"turnover_share": 0.04323232019059982,
+"venue_turnover": 29127.99000000003,
+"notional": 1259.2705901885909,
+"mtm": [
+-197.07802300279786,
+19.272614236866048,
+-134.28660242461956
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "kucoin:LINGO-USDT:base",
+"venue": "kucoin",
+"chain": "base",
+"trades": 25,
+"net": 6.658526670368117,
+"decided": 9.303895430294014,
+"best10": 0.48605458161133874,
+"unfilled": 3,
+"reverted": 2,
+"turnover_share": 0.11505175564563783,
+"venue_turnover": 6393.366270000002,
+"notional": 735.5680138491032,
+"mtm": [
+0.0,
+239.21710764769864,
+182.67488220369728
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:LINGOUSDT:base"
+],
+"hours": 11.994399444394642
+},
+{
+"route": "NPC|triangular|ethereum:uniswap:0x69C7bd26|NPC-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 12,
+"net": 6.496196143017064,
+"decided": 12.812570479345297,
+"best10": 0.28492571716337833,
+"unfilled": 1,
+"reverted": 1,
+"turnover_share": 0.013209126630775857,
+"venue_turnover": 217902.69282799985,
+"notional": 2878.304262752104,
+"mtm": [
+-37.045832343860866,
+177.63001662313036,
+137.7345048682023
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"gate:NPC_USDT:ethereum",
+"mexc:NPCUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "kucoin:XAUM-USDT:ethereum",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 4,
+"net": 6.367006935233673,
+"decided": 5.561344952930807,
+"best10": 0.8262637172066912,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.012719645203054653,
+"venue_turnover": 58202.43036500001,
+"notional": 740.3142641982948,
+"mtm": [
+-18.596981425921513,
+10.315852154720687,
+-16.06563186703943
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"kucoin:XAUM-USDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "PAAL|triangular|ethereum:uniswap:0x2a6c340b|PAAL-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 15,
+"net": 6.3156701281402245,
+"decided": 9.41895896213289,
+"best10": 0.590419936480726,
+"unfilled": 6,
+"reverted": 0,
+"turnover_share": 0.1489214136941654,
+"venue_turnover": 15978.221679,
+"notional": 2379.499360755441,
+"mtm": [
+-4.160166406656117,
+156.00624024960962,
+113.36453458138294
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"gate:PAAL_USDT:ethereum",
+"mexc:PAALUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:FARM_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 34,
+"net": 6.307196646318882,
+"decided": 23.932046439036625,
+"best10": 0.7177732124810653,
+"unfilled": 14,
+"reverted": 7,
+"turnover_share": 0.08357828011709834,
+"venue_turnover": 43379.97456000004,
+"notional": 3625.6236652482826,
+"mtm": [
+-39.09367602299562,
+220.08792695299258,
+133.64896854920448
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [],
+"hours": 11.995282222165002
+},
+{
+"route": "bingx:AMP-USDT:ethereum",
+"venue": "bingx",
+"chain": "ethereum",
+"trades": 27,
+"net": 6.274099504916954,
+"decided": 33.50266521919045,
+"best10": 0.3614338504541303,
+"unfilled": 2,
+"reverted": 12,
+"turnover_share": 0.03831122387897171,
+"venue_turnover": 114710.61000000009,
+"notional": 4394.703861003415,
+"mtm": [
+-87.64940239043813,
+250.199203187251,
+17.52988047808776
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:AMP_USDT:ethereum",
+"htx:ampusdt:ethereum",
+"kucoin:AMP-USDT:ethereum",
+"mexc:AMPUSDT:ethereum"
+],
+"hours": 11.995001944435968
+},
+{
+"route": "bingx:HIGH-USDT:ethereum",
+"venue": "bingx",
+"chain": "ethereum",
+"trades": 3,
+"net": 6.262781885262004,
+"decided": 6.637630924295737,
+"best10": 1.0,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.0214066872383607,
+"venue_turnover": 29843.979999999985,
+"notional": 638.8607458078916,
+"mtm": [
+-143.7010578376146,
+57.42547053166663,
+-69.24028025827715
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:HIGH_USDT:ethereum",
+"kucoin:HIGH-USDT:ethereum"
+],
+"hours": 11.995001944435968
+},
+{
+"route": "mexc:METISUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 13,
+"net": 6.118741069641609,
+"decided": 14.83284049069615,
+"best10": 0.4796260070443429,
+"unfilled": 6,
+"reverted": 0,
+"turnover_share": 0.09314681882222729,
+"venue_turnover": 39231.16999999998,
+"notional": 3654.2586841739962,
+"mtm": [
+-100.96760622633542,
+14.584209788248472,
+-56.37358014303754
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:METIS_USDT:ethereum",
+"okx:METIS-USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:VRAUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 13,
+"net": 6.094391762957667,
+"decided": 34.30932908236814,
+"best10": 0.8833525182541511,
+"unfilled": 3,
+"reverted": 4,
+"turnover_share": 0.044267386343515146,
+"venue_turnover": 35915.94788470604,
+"notional": 1589.9051409058377,
+"mtm": [
+-84.10387866581232,
+57.0661295736827,
+-78.24468247428922
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:AURORA_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 33,
+"net": 6.085339486434551,
+"decided": 41.53180587193321,
+"best10": 0.6776237700106291,
+"unfilled": 0,
+"reverted": 19,
+"turnover_share": 0.043102047446251616,
+"venue_turnover": 162635.03252779995,
+"notional": 7009.902888435909,
+"mtm": [
+-277.7077618800504,
+2.520572318185259,
+-111.94306471940081
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"bybit:AURORAUSDT:ethereum",
+"htx:aurorausdt:ethereum",
+"mexc:AURORAUSDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "bybit:TELUSDT:ethereum",
+"venue": "bybit",
+"chain": "ethereum",
+"trades": 19,
+"net": 5.836823483850556,
+"decided": 41.91765347705573,
+"best10": 1.0079118019622908,
+"unfilled": 2,
+"reverted": 10,
+"turnover_share": 0.017754868211589246,
+"venue_turnover": 264272.0785872002,
+"notional": 4692.115927318496,
+"mtm": [
+-21.87938288920077,
+560.4488078541376,
+553.1556802244036
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"TEL|triangular|ethereum:uniswap:0xf359492d|TEL-USDT+ETH-USDT",
+"bingx:TEL-USDT:ethereum",
+"mexc:TELUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "kucoin:VAI-USDT:ethereum",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 17,
+"net": 5.800230266740096,
+"decided": 9.519775331012996,
+"best10": 0.6883398037865378,
+"unfilled": 1,
+"reverted": 3,
+"turnover_share": 0.11631012417829201,
+"venue_turnover": 6362.446181000001,
+"notional": 740.0169053898098,
+"mtm": [
+-207.3394495412847,
+0.0,
+-108.25688073394508
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"gate:VAI_USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "htx:gtaiusdt:bsc",
+"venue": "htx",
+"chain": "bsc",
+"trades": 32,
+"net": 5.731508277745042,
+"decided": 12.240805944320591,
+"best10": 1.0985002576480882,
+"unfilled": 7,
+"reverted": 1,
+"turnover_share": 0.03250301179725561,
+"venue_turnover": 27048.839166050973,
+"notional": 879.1687385162244,
+"mtm": [
+-530.3788420300218,
+5.718370264474743,
+-378.842030021445
+],
+"classes": [
+"standing"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"bingx:GTAI-USDT:bsc",
+"mexc:GTAIUSDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:POND_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 22,
+"net": 5.663371219475737,
+"decided": 14.259449583566363,
+"best10": 0.6777326152227855,
+"unfilled": 8,
+"reverted": 4,
+"turnover_share": 0.09015212413281143,
+"venue_turnover": 38761.53862810002,
+"notional": 3494.435041979238,
+"mtm": [
+-50.61593307684166,
+105.60869718682716,
+42.56821149977077
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"POND|two_point|ethereum:uniswap:0xd18748B9|POND-USDT",
+"mexc:PONDUSDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "mexc:TETUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 22,
+"net": 5.6106522986019485,
+"decided": 54.78271055336842,
+"best10": 1.9326565564349478,
+"unfilled": 4,
+"reverted": 5,
+"turnover_share": 0.0796599157387569,
+"venue_turnover": 40849.396700000034,
+"notional": 3254.0594991010566,
+"mtm": [
+-26.703318279992345,
+517.9658354604362,
+408.0109954839977
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:TET_USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "DEUS|triangular|base:aerodrome:0x3E97c5EC|DEUS-USDT+VIRTUAL-USDT",
+"venue": "kucoin",
+"chain": "base",
+"trades": 23,
+"net": 5.600589764873099,
+"decided": 10.258234225343555,
+"best10": 0.6067415180066341,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 0.3657753736362263,
+"venue_turnover": 7692.935618000001,
+"notional": 2813.8864000333842,
+"mtm": [
+-78.8561525129985,
+0.0,
+-38.56152512998233
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"kucoin:DEUS-USDT:base"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "htx:acnusdt:ethereum",
+"venue": "htx",
+"chain": "ethereum",
+"trades": 19,
+"net": 5.164733267361197,
+"decided": 9.508308350409171,
+"best10": 0.618342651224516,
+"unfilled": 11,
+"reverted": 1,
+"turnover_share": 0.025225203011839257,
+"venue_turnover": 48291.98039910583,
+"notional": 1218.1750094112067,
+"mtm": [
+-114.8290804044284,
+4.547473508864641e-13,
+-76.5527202696187
+],
+"classes": [
+"standing"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT",
+"bingx:ACN-USDT:ethereum",
+"gate:ACN1_USDT:ethereum",
+"mexc:ACNUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:NOCKUSDT:base",
+"venue": "mexc",
+"chain": "base",
+"trades": 52,
+"net": 5.060290651469588,
+"decided": 76.77324838615019,
+"best10": 1.9538102512021676,
+"unfilled": 27,
+"reverted": 7,
+"turnover_share": 0.048380771807288614,
+"venue_turnover": 143399.23405199993,
+"notional": 6937.76562000978,
+"mtm": [
+-34.381048944603435,
+380.1732878606317,
+165.54521154023405
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:ANYONEUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 9,
+"net": 5.0327182071845,
+"decided": 12.996594311374064,
+"best10": 1.2763302777614525,
+"unfilled": 2,
+"reverted": 1,
+"turnover_share": 0.03681986468810487,
+"venue_turnover": 44864.968400000005,
+"notional": 1651.9220657241012,
+"mtm": [
+-20.06920415224954,
+75.08650519031107,
+-7.958477508650958
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+ETH-USDT"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:KGENUSDT:base",
+"venue": "mexc",
+"chain": "base",
+"trades": 25,
+"net": 4.886060945477931,
+"decided": 5.506754641605694,
+"best10": 0.32474450144813305,
+"unfilled": 1,
+"reverted": 2,
+"turnover_share": 0.04415174345969616,
+"venue_turnover": 33629.37800000002,
+"notional": 1484.7956701651508,
+"mtm": [
+-59.350850077280256,
+40.185471406491615,
+-2.472952086554187
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "kucoin:RWA-USDT:base",
+"venue": "kucoin",
+"chain": "base",
+"trades": 23,
+"net": 4.835150043424942,
+"decided": 7.431367986256497,
+"best10": 0.8628978684682684,
+"unfilled": 3,
+"reverted": 3,
+"turnover_share": 0.10979005162578719,
+"venue_turnover": 13139.060070999994,
+"notional": 1442.5380835094084,
+"mtm": [
+-66.58496732026174,
+76.38888888888891,
+42.892156862745196
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"gate:RWAINC_USDT:base",
+"mexc:RWAINCUSDT:base"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bingx:CHECK-USDT:base",
+"venue": "bingx",
+"chain": "base",
+"trades": 17,
+"net": 4.826606464854734,
+"decided": 5.893148912142756,
+"best10": 0.9292803466378172,
+"unfilled": 3,
+"reverted": 0,
+"turnover_share": 0.05474477565347213,
+"venue_turnover": 22150.419999999976,
+"notional": 1212.619773530181,
+"mtm": [
+-5.899207820664287,
+25.787965616045767,
+16.854879487611242
+],
+"classes": [
+"standing"
+],
+"transfers": null,
+"shared": [
+"htx:checkusdt:base",
+"mexc:CHECKUSDT:base"
+],
+"hours": 11.994719722204739
+},
+{
+"route": "mexc:DMTRUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 26,
+"net": 4.582397393810448,
+"decided": 25.545271735219316,
+"best10": 0.27660659925926095,
+"unfilled": 4,
+"reverted": 9,
+"turnover_share": 0.06338456146361865,
+"venue_turnover": 45562.86524,
+"notional": 2887.9822322633536,
+"mtm": [
+-190.95083435995025,
+35.27830664128146,
+-26.654720573412305
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"DMTR|triangular|ethereum:uniswap:0xCf3F7d85|DMTR-USDT+ETH-USDT"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:PROPCUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 4,
+"net": 4.546719927384345,
+"decided": 4.338938275148649,
+"best10": 0.46778284437995254,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.025716206563946235,
+"venue_turnover": 29653.932739999997,
+"notional": 762.5866597752081,
+"mtm": [
+-14.20862611126222,
+29.97010753523068,
+-12.267556970379246
+],
+"classes": [
+"standing"
+],
+"transfers": null,
+"shared": [
+"gate:PROPC_USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bybit:NYMUSDT:ethereum",
+"venue": "bybit",
+"chain": "ethereum",
+"trades": 13,
+"net": 4.533382925097194,
+"decided": 5.868621463542227,
+"best10": 0.39299596500201006,
+"unfilled": 2,
+"reverted": 0,
+"turnover_share": 0.04333952021500805,
+"venue_turnover": 39812.57492600004,
+"notional": 1725.4578958169013,
+"mtm": [
+-91.11470113085647,
+28.75605815832023,
+-89.49919224555742
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"NYM|triangular|ethereum:uniswap:0x968510ce|NYM-USDT+ETH-USDT",
+"gate:NYM_USDT:ethereum",
+"htx:nymusdt:ethereum",
+"mexc:NYMUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "okx:CP-USDT:base",
+"venue": "okx",
+"chain": "base",
+"trades": 16,
+"net": 4.311231881302055,
+"decided": 8.877609629193536,
+"best10": 0.43332609983992393,
+"unfilled": 0,
+"reverted": 2,
+"turnover_share": 0.002004935898236404,
+"venue_turnover": 912444.8957659998,
+"notional": 1829.3935266838266,
+"mtm": [
+-64.69428007889542,
+11.045364891518602,
+-12.623274161735708
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:CP_USDT:base"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bingx:TEL-USDT:ethereum",
+"venue": "bingx",
+"chain": "ethereum",
+"trades": 13,
+"net": 4.268004604681492,
+"decided": 43.77770607168265,
+"best10": 1.6353628351683451,
+"unfilled": 2,
+"reverted": 10,
+"turnover_share": 0.08809283127619033,
+"venue_turnover": 40416.70999999994,
+"notional": 3560.422414768709,
+"mtm": [
+-26.80815414688641,
+574.1413013124829,
+538.9555989946939
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"TEL|triangular|ethereum:uniswap:0xf359492d|TEL-USDT+ETH-USDT",
+"bybit:TELUSDT:ethereum",
+"mexc:TELUSDT:ethereum"
+],
+"hours": 11.994399444394642
+},
+{
+"route": "bingx:ESE-USDT:bsc",
+"venue": "bingx",
+"chain": "bsc",
+"trades": 7,
+"net": 4.1491782474295436,
+"decided": 4.275959641654112,
+"best10": 0.9753276564854687,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.04958515285555868,
+"venue_turnover": 10516.740000000005,
+"notional": 521.4741604421685,
+"mtm": [
+-12.554927809165065,
+62.774639045825325,
+2.2737367544323206e-13
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"bybit:ESEUSDT:bsc",
+"gate:ESE_USDT:bsc",
+"kucoin:ESE-USDT:bsc",
+"mexc:ESEUSDT:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:ZIGUSDT:ethereum",
+"venue": "mexc",
+"chain": "ethereum",
+"trades": 20,
+"net": 4.084449155477122,
+"decided": 36.789478093702556,
+"best10": 0.40665333431290157,
+"unfilled": 0,
+"reverted": 10,
+"turnover_share": 0.02690261785298232,
+"venue_turnover": 165024.47980100004,
+"notional": 4439.590516473504,
+"mtm": [
+-73.88041454285553,
+6.545413508378942,
+-72.24406116576074
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"bybit:ZIGUSDT:ethereum",
+"gate:ZIG_USDT:ethereum",
+"htx:zigusdt:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "DMTR|triangular|ethereum:uniswap:0xCf3F7d85|DMTR-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 32,
+"net": 4.055412608647526,
+"decided": 42.332669575473545,
+"best10": 0.9770933102039525,
+"unfilled": 0,
+"reverted": 13,
+"turnover_share": 0.10830519613536685,
+"venue_turnover": 49046.68258800002,
+"notional": 5312.010577482424,
+"mtm": [
+-222.5913621262457,
+14.396456256920828,
+-39.86710963455175
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:DMTRUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bybit:ZIGUSDT:ethereum",
+"venue": "bybit",
+"chain": "ethereum",
+"trades": 20,
+"net": 4.026525192096951,
+"decided": 33.511618318749115,
+"best10": 0.49902202062200485,
+"unfilled": 0,
+"reverted": 11,
+"turnover_share": 0.007174714252606323,
+"venue_turnover": 633643.1684275006,
+"notional": 4546.2086715834175,
+"mtm": [
+-70.47960048996492,
+13.191369075662124,
+-70.47960048996492
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:ZIG_USDT:ethereum",
+"htx:zigusdt:ethereum",
+"mexc:ZIGUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "APE|triangular|ethereum:uniswap:0x9ecc2b9b|APE-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 4,
+"net": 4.014701662175727,
+"decided": 8.012807972931776,
+"best10": 1.3003201362032428,
+"unfilled": 1,
+"reverted": 1,
+"turnover_share": 0.034804483447986236,
+"venue_turnover": 33173.75937264999,
+"notional": 1154.5955589928749,
+"mtm": [
+-150.12722646310453,
+0.0,
+-121.5012722646311
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "okx:OFC-USDT:base",
+"venue": "okx",
+"chain": "base",
+"trades": 22,
+"net": 3.8995322007475037,
+"decided": 13.007595331026502,
+"best10": 1.007802070007263,
+"unfilled": 1,
+"reverted": 11,
+"turnover_share": 0.0064358122351877,
+"venue_turnover": 350599.3093311999,
+"notional": 2256.3913246420934,
+"mtm": [
+-190.1113795745182,
+5.185927279156431,
+-96.41110259885681
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"mexc:OFCUSDT:base"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "bingx:TOWER-USDT:base",
+"venue": "bingx",
+"chain": "base",
+"trades": 8,
+"net": 3.8151390882632352,
+"decided": 3.8622784077572287,
+"best10": 0.4401969245127913,
+"unfilled": 4,
+"reverted": 0,
+"turnover_share": 0.0030389670320591384,
+"venue_turnover": 38346.5,
+"notional": 116.53374929485575,
+"mtm": [
+-8.917197452229175,
+96.17834394904457,
+53.50318471337596
+],
+"classes": [
+"standing",
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.99555944442749
+},
+{
+"route": "mexc:RWAINCUSDT:base",
+"venue": "mexc",
+"chain": "base",
+"trades": 29,
+"net": 3.8116759057478498,
+"decided": 8.933917912580526,
+"best10": 0.5765030427699139,
+"unfilled": 5,
+"reverted": 0,
+"turnover_share": 0.14600075456691536,
+"venue_turnover": 11580.187294000001,
+"notional": 1690.7160829502059,
+"mtm": [
+-64.34426229508222,
+90.98360655737724,
+64.75409836065546
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:RWAINC_USDT:base",
+"kucoin:RWA-USDT:base"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "SYRUP|triangular|ethereum:uniswap:0x27941A23|SYRUP-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 4,
+"net": 3.7937494981937774,
+"decided": 4.04052928345503,
+"best10": 1.0676615707289614,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.023505862840168985,
+"venue_turnover": 42112.92759499998,
+"notional": 989.900699846037,
+"mtm": [
+-26.442307692308077,
+141.82692307692264,
+141.82692307692264
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"SYRUP|triangular|ethereum:uniswap:0x29dfcb94|SYRUP-USDT+ETH-USDT",
+"bingx:SYRUP-USDT:ethereum",
+"gate:SYRUP_USDT:ethereum",
+"mexc:SYRUPUSDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "mexc:4STOCKUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 16,
+"net": 3.7792398411444745,
+"decided": 16.684305331144557,
+"best10": 1.0466263327419862,
+"unfilled": 2,
+"reverted": 9,
+"turnover_share": 0.03377665045233939,
+"venue_turnover": 59752.83291699997,
+"notional": 2018.2505509745472,
+"mtm": [
+-156.53855450809783,
+72.70969301426157,
+-133.23664491177215
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"4STOCK|two_point|bsc:pancakeswap:0x2Fe13112|4STOCK-USDT",
+"htx:4stockusdt:bsc"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:EDELUSDT:base",
+"venue": "mexc",
+"chain": "base",
+"trades": 11,
+"net": 3.7498247312631507,
+"decided": 5.808815367590083,
+"best10": 0.4778472273429145,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 0.017427316844081296,
+"venue_turnover": 70967.50031999996,
+"notional": 1236.7731137090802,
+"mtm": [
+0.0,
+431.5999999999999,
+307.5999999999999
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 7,
+"net": 3.727801273744935,
+"decided": 12.791129898262838,
+"best10": 0.5181935205257386,
+"unfilled": 1,
+"reverted": 1,
+"turnover_share": 0.04928312571828686,
+"venue_turnover": 24220.962146,
+"notional": 1193.6847224591852,
+"mtm": [
+-18.63032603070542,
+69.00120752113116,
+1.3800241504227415
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:ANYONEUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "mexc:BIDUSDT:base",
+"venue": "mexc",
+"chain": "base",
+"trades": 22,
+"net": 3.703440494274486,
+"decided": 3.5955042487174262,
+"best10": 0.28009150416322987,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.027868283942222304,
+"venue_turnover": 32766.300492,
+"notional": 913.1405658472344,
+"mtm": [
+-24.26512498982197,
+5.048448823385343,
+2.768504193469198
+],
+"classes": [
+"standing",
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:NETX_USDT:bsc",
+"venue": "gate",
+"chain": "bsc",
+"trades": 11,
+"net": 3.556545563572235,
+"decided": 4.92151413975166,
+"best10": 1.0432273485547332,
+"unfilled": 0,
+"reverted": 1,
+"turnover_share": 0.03108072489369246,
+"venue_turnover": 24675.79033999999,
+"notional": 766.9414510919736,
+"mtm": [
+-197.89939192924317,
+4.975124378109513,
+-182.97401879491463
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:NETXUSDT:bsc"
+],
+"hours": 11.97583888888359
+},
+{
+"route": "gate:AMP_USDT:ethereum",
+"venue": "gate",
+"chain": "ethereum",
+"trades": 23,
+"net": 3.366342504117891,
+"decided": 32.277021913778945,
+"best10": 1.0904708852422342,
+"unfilled": 1,
+"reverted": 13,
+"turnover_share": 0.0478729411889269,
+"venue_turnover": 74499.64840400004,
+"notional": 3566.5172866404255,
+"mtm": [
+-83.91831525207408,
+236.2795149968092,
+21.697511167836637
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"bingx:AMP-USDT:ethereum",
+"htx:ampusdt:ethereum",
+"kucoin:AMP-USDT:ethereum",
+"mexc:AMPUSDT:ethereum"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "gate:GOATED_USDT:bsc",
+"venue": "gate",
+"chain": "bsc",
+"trades": 35,
+"net": 3.3524708413247524,
+"decided": 9.448372929444362,
+"best10": 0.47991302687050513,
+"unfilled": 13,
+"reverted": 1,
+"turnover_share": 0.04632379292051289,
+"venue_turnover": 22727.777766000043,
+"notional": 1052.836870775623,
+"mtm": [
+-52.465143021417134,
+439.05419002443546,
+44.2719563030048
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:GOATEDUSDT:bsc"
+],
+"hours": 11.99028138882584
+},
+{
+"route": "BLZ|triangular|ethereum:uniswap:0xCf4236DB|BLZ-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 8,
+"net": 3.3268672078416,
+"decided": 2.6122123148754337,
+"best10": 0.46727730422371455,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 0.48834347625378727,
+"venue_turnover": 1455.0730263700002,
+"notional": 710.5754199006445,
+"mtm": [
+-75.31380753138069,
+0.0,
+-35.332403533240495
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"BLZ|two_point|ethereum:uniswap:0x5fa9569B|BLZ-USDT",
+"bingx:BLZ-USDT:ethereum",
+"gate:BLZ_USDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "kucoin:AMP-USDT:ethereum",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 20,
+"net": 3.296513857347069,
+"decided": 25.815043747657697,
+"best10": 0.7936099444280417,
+"unfilled": 1,
+"reverted": 10,
+"turnover_share": 0.0778035598064751,
+"venue_turnover": 33734.702663503194,
+"notional": 2624.679956233526,
+"mtm": [
+-79.80845969672782,
+245.81005586592164,
+22.3463687150836
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"bingx:AMP-USDT:ethereum",
+"gate:AMP_USDT:ethereum",
+"htx:ampusdt:ethereum",
+"mexc:AMPUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "DUSK|two_point|ethereum:uniswap:0xFf29D3E5|DUSK-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 4,
+"net": 3.2863841014310715,
+"decided": 3.5044514431213662,
+"best10": 0.9528807610921219,
+"unfilled": 0,
+"reverted": 0,
+"turnover_share": 0.14054343026433494,
+"venue_turnover": 7018.957468975999,
+"notional": 986.4683595693612,
+"mtm": [
+-61.161724598154706,
+62.902570649335985,
+-36.789879881622255
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"mexc:DUSKUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "okx:ELF-USDT:ethereum",
+"venue": "okx",
+"chain": "ethereum",
+"trades": 5,
+"net": 3.2743473744590177,
+"decided": 3.3126579863417462,
+"best10": 0.46444508877768104,
+"unfilled": 2,
+"reverted": 0,
+"turnover_share": 0.04058602894242322,
+"venue_turnover": 4356.574261936179,
+"notional": 176.81604908475782,
+"mtm": [
+-35.84745208346999,
+7.326486557205499,
+-21.456139203244675
+],
+"classes": [
+"standing"
+],
+"transfers": null,
+"shared": [
+"mexc:ELFUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "okx:METIS-USDT:ethereum",
+"venue": "okx",
+"chain": "ethereum",
+"trades": 12,
+"net": 3.23889356218753,
+"decided": 11.403907959520396,
+"best10": 0.9271102916381023,
+"unfilled": 2,
+"reverted": 0,
+"turnover_share": 0.039198606285072976,
+"venue_turnover": 82480.294607582,
+"notional": 3233.112594599434,
+"mtm": [
+-105.91202017371802,
+13.16895488932505,
+-57.71924908938058
+],
+"classes": [],
+"transfers": null,
+"shared": [
+"gate:METIS_USDT:ethereum",
+"mexc:METISUSDT:ethereum"
+],
+"hours": 11.995713333288828
+},
+{
+"route": "CRO|triangular|ethereum:defiswap:0x9EF7e917|CRO-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 9,
+"net": 3.2269263300272186,
+"decided": 20.876526563939215,
+"best10": 0.6842639595446818,
+"unfilled": 0,
+"reverted": 5,
+"turnover_share": 0.008277076387138954,
+"venue_turnover": 287254.8008002833,
+"notional": 2377.629928796329,
+"mtm": [
+-28.49135917795411,
+185.42737038766882,
+184.8046084384241
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "SYRUP|triangular|ethereum:uniswap:0x29dfcb94|SYRUP-USDT+ETH-USDT",
+"venue": "kucoin",
+"chain": "ethereum",
+"trades": 4,
+"net": 3.140890241289769,
+"decided": 3.5131106024677345,
+"best10": 1.1625773723055333,
+"unfilled": 1,
+"reverted": 0,
+"turnover_share": 0.023507663194425012,
+"venue_turnover": 42112.92759499998,
+"notional": 989.9765180344665,
+"mtm": [
+-26.442307692308077,
+141.82692307692264,
+141.82692307692264
+],
+"classes": [],
+"transfers": [
+true,
+true
+],
+"shared": [
+"SYRUP|triangular|ethereum:uniswap:0x27941A23|SYRUP-USDT+ETH-USDT"
+],
+"hours": 11.995282222165002
+},
+{
+"route": "mexc:RICEUSDT:bsc",
+"venue": "mexc",
+"chain": "bsc",
+"trades": 31,
+"net": 3.0454816778551947,
+"decided": 29.464330031264474,
+"best10": 0.24264269091604387,
+"unfilled": 6,
+"reverted": 7,
+"turnover_share": 0.05724136070517553,
+"venue_turnover": 55483.87219799994,
+"notional": 3175.9723418055746,
+"mtm": [
+-213.52313167259808,
+0.9581166164796286,
+-99.37038050917067
+],
+"classes": [
+"no_reference"
+],
+"transfers": null,
+"shared": [],
+"hours": 11.995713333288828
+},
+{
+"route": "gate:QANX_USDT:bsc",
+"venue": "gate",
+"chain": "bsc",
+"trades": 17,
+"net": 3.0068804704738925,
+"decided": 5.382433642370264,
+"best10": 0.8141810909833944,
+"unfilled": 4,
+"reverted": 0,
+"turnover_share": 0.06102736036503783,
+"venue_turnover": 17722.130816000004,
+"notional": 1081.5348637443742,
+"mtm": [
+-56.75266794782692,
+14.965040683648795,
+-40.39743222799211
+],
+"classes": [
+"no_reference"
+],
+"transfers": [
+true,
+true
+],
+"shared": [
+"gate:QANX_USDT:ethereum"
+],
+"hours": 11.994719722204739
+}
+]

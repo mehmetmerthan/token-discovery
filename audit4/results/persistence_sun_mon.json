@@ -1,0 +1,482 @@
+{
+ "REAL": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 608.7717494014224,
+    "closable": 504.23973241856316,
+    "closable_dedup": 439.84094499230275,
+    "not_closable": 104.53201698285926
+   },
+   {
+    "label": "mon",
+    "all": 1223.1234490003292,
+    "closable": 309.6305754587537,
+    "closable_dedup": 279.0770589197692,
+    "not_closable": 913.4928735415756
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 417.10898248772395,
+    "route_days": 180,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 417.10898248772395,
+    "route_days": 180,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 155.85668287918864,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "colo": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 716.8702231519196,
+    "closable": 544.0069913817119,
+    "closable_dedup": 430.042571882399,
+    "not_closable": 172.86323177020768
+   },
+   {
+    "label": "mon",
+    "all": 1333.202573181116,
+    "closable": 387.4231333686692,
+    "closable_dedup": 351.6557978807624,
+    "not_closable": 945.7794398124464
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 436.49918671486006,
+    "route_days": 186,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 436.49918671486006,
+    "route_days": 186,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 158.5937757538098,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "fee_half": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 864.4142636868065,
+    "closable": 690.3089217018758,
+    "closable_dedup": 546.5635546413433,
+    "not_closable": 174.105341984931
+   },
+   {
+    "label": "mon",
+    "all": 1446.1957294445504,
+    "closable": 482.64705853334874,
+    "closable_dedup": 429.1612150743364,
+    "not_closable": 963.5486709112009
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 690.1596502543008,
+    "route_days": 245,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 690.1596502543008,
+    "route_days": 245,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 185.0315269096745,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "inv_2000": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 975.1671185972267,
+    "closable": 815.2607613888438,
+    "closable_dedup": 691.172095364763,
+    "not_closable": 159.90635720838313
+   },
+   {
+    "label": "mon",
+    "all": 1697.0034504148332,
+    "closable": 347.82391371273314,
+    "closable_dedup": 292.672513202342,
+    "not_closable": 1349.1795367020998
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 473.22964954135443,
+    "route_days": 183,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 473.22964954135443,
+    "route_days": 183,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 181.4591708784164,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "transfer_fast": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 880.6840474703704,
+    "closable": 645.4762526489081,
+    "closable_dedup": 584.1389189871616,
+    "not_closable": 235.20779482146182
+   },
+   {
+    "label": "mon",
+    "all": 2003.6559678148553,
+    "closable": 432.379353730451,
+    "closable_dedup": 414.85847267827995,
+    "not_closable": 1571.2766140844037
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 471.682038463649,
+    "route_days": 180,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 471.682038463649,
+    "route_days": 180,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 194.1268886988717,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "rem_patient": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 363.9255219127852,
+    "closable": 479.14069674714943,
+    "closable_dedup": 444.33910077159345,
+    "not_closable": -115.21517483436558
+   },
+   {
+    "label": "mon",
+    "all": 707.4977996674377,
+    "closable": 76.78383589265269,
+    "closable_dedup": -42.60050636568902,
+    "not_closable": 630.7139637747857
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 440.5130115261896,
+    "route_days": 188,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 440.5130115261896,
+    "route_days": 188,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 189.46336021962037,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "depth_inrange": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 439.20596953072624,
+    "closable": 481.7165040239787,
+    "closable_dedup": 427.8800165904644,
+    "not_closable": -42.510534493252976
+   },
+   {
+    "label": "mon",
+    "all": 928.25038932926,
+    "closable": 272.78721841066675,
+    "closable_dedup": 251.94490112513952,
+    "not_closable": 655.4631709185929
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 347.85486736415464,
+    "route_days": 177,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 347.85486736415464,
+    "route_days": 177,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 171.07297520258393,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "mev_worst": {
+  "per": [
+   {
+    "label": "sun",
+    "all": -840.5767640861421,
+    "closable": -526.7903335546106,
+    "closable_dedup": -273.2660556189135,
+    "not_closable": -313.7864305315305
+   },
+   {
+    "label": "mon",
+    "all": -907.2854621971587,
+    "closable": -1540.577144862913,
+    "closable_dedup": -1009.5117164016564,
+    "not_closable": 633.291682665755
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": -125.32743633082697,
+    "route_days": 46,
+    "days_positive": 0
+   },
+   "cumulative": {
+    "total": -125.32743633082697,
+    "route_days": 46,
+    "days_positive": 0
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 7.103586684014334,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "X_instant": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 5352.658051320133,
+    "closable": 3729.974740286333,
+    "closable_dedup": 2088.948627599308,
+    "not_closable": 1622.6833110337996
+   },
+   {
+    "label": "mon",
+    "all": 8479.09669249355,
+    "closable": 6718.73550812592,
+    "closable_dedup": 4017.9711685693173,
+    "not_closable": 1760.3611843676322
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 4830.159180866536,
+    "route_days": 364,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 4830.159180866536,
+    "route_days": 364,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 810.0635824651351,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "ENGINE_LIKE": {
+  "per": [
+   {
+    "label": "sun",
+    "all": 3836.7708093065794,
+    "closable": 2487.1614621589183,
+    "closable_dedup": 1471.9651933080293,
+    "not_closable": 1349.6093471476615
+   },
+   {
+    "label": "mon",
+    "all": 6690.310607791923,
+    "closable": 4997.334487891921,
+    "closable_dedup": 2941.417882270673,
+    "not_closable": 1692.9761199000027
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 3444.0541666695203,
+    "route_days": 319,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 3444.0541666695203,
+    "route_days": 319,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 801.3314638596074,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "LOOSE": {
+  "per": [
+   {
+    "label": "sun",
+    "all": -2950.480021225563,
+    "closable": -226.4317874740344,
+    "closable_dedup": 64.67242318855659,
+    "not_closable": -2724.0482337515286
+   },
+   {
+    "label": "mon",
+    "all": -7604.9500408173135,
+    "closable": -10088.703361342736,
+    "closable_dedup": -9431.375505475537,
+    "not_closable": 2483.753320525423
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 444.326202166011,
+    "route_days": 224,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 444.326202166011,
+    "route_days": 224,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 123.57505663883748,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ },
+ "X_cex_first": {
+  "per": [
+   {
+    "label": "sun",
+    "all": -24.990934171810622,
+    "closable": -1124.1624211893243,
+    "closable_dedup": -259.0509901991345,
+    "not_closable": 1099.1714870175138
+   },
+   {
+    "label": "mon",
+    "all": -151.6115431512944,
+    "closable": -1599.5287410594829,
+    "closable_dedup": -198.0363939715675,
+    "not_closable": 1447.9171979081882
+   }
+  ],
+  "rules": {
+   "prev_day": {
+    "total": 346.1782500066198,
+    "route_days": 165,
+    "days_positive": 1
+   },
+   "cumulative": {
+    "total": 346.1782500066198,
+    "route_days": 165,
+    "days_positive": 1
+   },
+   "cumulative2": {
+    "total": 0.0,
+    "route_days": 0,
+    "days_positive": 0
+   },
+   "top20": {
+    "total": 178.02790968915127,
+    "route_days": 20,
+    "days_positive": 1
+   }
+  }
+ }
+}

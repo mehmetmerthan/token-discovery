@@ -44,3 +44,14 @@ audit3/replay/results/b1.json
 audit3/replay/results/b2.json
 audit3/replay/results/*_recheck.json
 audit3/replay/trades/
+
+# third independent audit (audit4): keep code and small results, not raw data
+audit4/recordings/
+audit4/*.jsonl
+audit4/**/*.jsonl
+audit4/**/*.jsonl.gz
+audit4/**/__pycache__/
+audit4/tmp/
+audit4/data/raw/
+audit4/results/*_full*.json
+audit4/scan_fresh.log

@@ -1,0 +1,11 @@
+kucoin=False chain=arbitrum  strategy=triangular routes=   6 traded=   1 quote_fee_usd min=$2,714.56 median=$2,714.69 max=$2,714.81 bridge median=2,714.6950
+kucoin=False chain=base      strategy=triangular routes=  28 traded=   7 quote_fee_usd min=$2,714.56 median=$2,714.69 max=$2,714.81 bridge median=2,714.6950
+kucoin=False chain=bsc       strategy=triangular routes=  71 traded=  21 quote_fee_usd min=$781.25 median=$781.29 max=$781.65 bridge median=781.2950
+kucoin=False chain=ethereum  strategy=triangular routes= 228 traded= 116 quote_fee_usd min=$2,714.09 median=$2,714.69 max=$2,714.81 bridge median=2,714.6950
+kucoin=True  chain=arbitrum  strategy=triangular routes=   7 traded=   1 quote_fee_usd min=$2,714.19 median=$2,714.19 max=$2,714.19 bridge median=2,714.1950
+kucoin=True  chain=avalanche strategy=triangular routes=   3 traded=   3 quote_fee_usd min=$11.01 median=$11.01 max=$11.01 bridge median=11.0125
+kucoin=True  chain=base      strategy=triangular routes=  15 traded=   4 quote_fee_usd min=$0.81 median=$2,714.19 max=$2,714.19 bridge median=2,714.1950
+kucoin=True  chain=bsc       strategy=triangular routes=  31 traded=   3 quote_fee_usd min=$781.20 median=$781.20 max=$781.20 bridge median=781.1995
+kucoin=True  chain=ethereum  strategy=triangular routes=  72 traded=  31 quote_fee_usd min=$5.49 median=$14,928.07 max=$23,542.83 bridge median=2,714.1950
+kucoin=True  chain=optimism  strategy=triangular routes=   1 traded=   0 quote_fee_usd min=$2,714.19 median=$2,714.19 max=$2,714.19 bridge median=2,714.1950
+kucoin=True  chain=solana    strategy=two_point  routes=  34 traded=  13 quote_fee_usd min=$1.00 median=$1.00 max=$1.00 bridge median=1.0000

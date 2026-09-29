@@ -1,0 +1,15 @@
+timestamp,token,route_id,strategy,style,side,notional_usd,profit_usd,realised_spread_bps,configured_spread_bps,dex_drift_bps,cex_drift_bps,price_source,flat_fee_profit_usd,own_impact_bps,drift_usd,drift_capped_usd
+1790637609.586,TKN,TKN|two_point|bsc:pancakeswap:0xPOOLONE|TKN-USDT,two_point,taker,buy_dex_sell_cex,250.0,5.819885,232.795,80.423,0.0,0.0,chain,6.230214,0.0,0.0,0.0
+1790637609.586,TKN2,TKN2|triangular|bsc:pancakeswap:0xPOOLTWO|TKN2-USDT+BNB-USDT,triangular,taker,buy_dex_sell_cex,166.67,4.131955,247.917,61.033,0.0,0.0,chain,4.269003,0.0,0.0,0.0
+1790637610.201,TKN,TKN|two_point|bsc:pancakeswap:0xPOOLONE|TKN-USDT,two_point,taker,buy_dex_sell_cex,249.0,6.05139,243.028,80.423,0.0,0.0,chain,6.460486,0.0,0.0,0.0
+1790637610.201,TKN2,TKN2|triangular|bsc:pancakeswap:0xPOOLTWO|TKN2-USDT+BNB-USDT,triangular,taker,buy_dex_sell_cex,83.33,2.14506,257.407,61.033,0.0,0.0,chain,2.213655,0.0,0.0,0.0
+1790637610.83,TKN,TKN|two_point|bsc:pancakeswap:0xPOOLONE|TKN-USDT,two_point,taker,buy_dex_sell_cex,249.0,5.796589,232.795,80.423,0.0,0.0,chain,6.205277,0.0,0.0,0.0
+1790637610.83,TKN2,TKN2|triangular|bsc:pancakeswap:0xPOOLTWO|TKN2-USDT+BNB-USDT,triangular,taker,buy_dex_sell_cex,166.67,4.131955,247.917,61.033,0.0,0.0,chain,4.269003,0.0,0.0,0.0
+1790637611.45,TKN,TKN|two_point|bsc:pancakeswap:0xPOOLONE|TKN-USDT,two_point,taker,buy_dex_sell_cex,249.0,6.05139,243.028,80.424,0.0,0.0,chain,6.460486,0.0,0.0,0.0
+1790637611.45,TKN2,TKN2|triangular|bsc:pancakeswap:0xPOOLTWO|TKN2-USDT+BNB-USDT,triangular,taker,buy_dex_sell_cex,83.03,2.137279,257.4,61.033,0.0,0.0,chain,2.205627,0.0,0.0,0.0
+1790637612.047,TKN,TKN|two_point|bsc:pancakeswap:0xPOOLONE|TKN-USDT,two_point,taker,buy_dex_sell_cex,249.0,5.796589,232.795,80.423,0.0,0.0,chain,6.205277,0.0,0.0,0.0
+1790637612.047,TKN2,TKN2|triangular|bsc:pancakeswap:0xPOOLTWO|TKN2-USDT+BNB-USDT,triangular,taker,buy_dex_sell_cex,166.97,4.139403,247.918,61.032,0.0,0.0,chain,4.276697,0.0,0.0,0.0
+1790637612.655,TKN,TKN|two_point|bsc:pancakeswap:0xPOOLONE|TKN-USDT,two_point,taker,buy_dex_sell_cex,249.0,6.05139,243.028,80.424,0.0,0.0,chain,6.460486,0.0,0.0,0.0
+1790637612.655,TKN2,TKN2|triangular|bsc:pancakeswap:0xPOOLTWO|TKN2-USDT+BNB-USDT,triangular,taker,buy_dex_sell_cex,82.73,2.129497,257.393,61.033,0.0,0.0,chain,2.197599,0.0,0.0,0.0
+1790637613.265,TKN,TKN|two_point|bsc:pancakeswap:0xPOOLONE|TKN-USDT,two_point,taker,buy_dex_sell_cex,249.0,5.796589,232.795,80.423,0.0,0.0,chain,6.205277,0.0,0.0,0.0
+1790637613.265,TKN2,TKN2|triangular|bsc:pancakeswap:0xPOOLTWO|TKN2-USDT+BNB-USDT,triangular,taker,buy_dex_sell_cex,167.27,4.146851,247.919,61.032,0.0,0.0,chain,4.284392,0.0,0.0,0.0

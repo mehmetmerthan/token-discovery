@@ -1,0 +1,1094 @@
+[
+ {
+  "route": "ENA|triangular|ethereum:uniswap:0xc3Db44AD|ENA-USDT+ETH-USDT",
+  "ratio_median": 4.315400436364825,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.289
+ },
+ {
+  "route": "ANYONE|triangular|ethereum:uniswap:0xc593Fe91|ANYONE-USDT+ETH-USDT",
+  "ratio_median": 1.03426235741008,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 3.3765
+ },
+ {
+  "route": "RAIN|triangular|arbitrum:uniswap:0xd13040d4|RAIN-USDT+ETH-USDT",
+  "ratio_median": 0.7332718118601412,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.0057
+ },
+ {
+  "route": "HANA|two_point|bsc:pancakeswap:0xd21bc229|HANA-USDT",
+  "ratio_median": 1.1491031585644365,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.7932
+ },
+ {
+  "route": "Q|two_point|bsc:pancakeswap:0x8Bafe0bd|Q-USDT",
+  "ratio_median": 1.9764676510214607,
+  "n": 20,
+  "engine_trades": 40,
+  "live_net": -5.0073
+ },
+ {
+  "route": "BLUAI|two_point|bsc:pancakeswap:0xBA20Fe95|BLUAI-USDT",
+  "ratio_median": 0.032160619390341094,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.1066
+ },
+ {
+  "route": "ZAMA|two_point|ethereum:uniswap:0x4d68B530|ZAMA-USDT",
+  "ratio_median": 2.6292736997482233,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": -3.0199
+ },
+ {
+  "route": "POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT",
+  "ratio_median": 0.887286313684526,
+  "n": 20,
+  "engine_trades": 23,
+  "live_net": 2.9687
+ },
+ {
+  "route": "LQTY|triangular|ethereum:uniswap:0xD1D5A4c0|LQTY-USDT+ETH-USDT",
+  "ratio_median": 2.9921749281214667,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.3335
+ },
+ {
+  "route": "LDO|triangular|ethereum:uniswap:0xa3f558ae|LDO-USDT+ETH-USDT",
+  "ratio_median": 2.33010659156188,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -3.8621
+ },
+ {
+  "route": "SOON|triangular|bsc:pancakeswap:0x0b2EB433|SOON-USDT+BNB-USDT",
+  "ratio_median": 1.588313462237295,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -1.4092
+ },
+ {
+  "route": "ACN|two_point|ethereum:uniswap:0x51840EdC|ACN-USDT",
+  "ratio_median": 0.8401550973905705,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.9172
+ },
+ {
+  "route": "TRAC|triangular|ethereum:uniswap:0xb1914469|TRAC-USDT+ETH-USDT",
+  "ratio_median": 2.1976988820275576,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.1582
+ },
+ {
+  "route": "QNT|triangular|ethereum:uniswap:0x24EE2c6B|QNT-USDT+ETH-USDT",
+  "ratio_median": 1.5393068671591004,
+  "n": 20,
+  "engine_trades": 20,
+  "live_net": -18.3937
+ },
+ {
+  "route": "WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT",
+  "ratio_median": 1.791715969622972,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": 0.2083
+ },
+ {
+  "route": "ATH|triangular|ethereum:uniswap:0xd31d41Df|ATH-USDT+ETH-USDT",
+  "ratio_median": 1.7496160123324183,
+  "n": 20,
+  "engine_trades": 4,
+  "live_net": -2.1554
+ },
+ {
+  "route": "LDO|two_point|ethereum:uniswap:0x78235D08|LDO-USDT",
+  "ratio_median": 1.6978557208892924,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.7301
+ },
+ {
+  "route": "CLANKER|triangular|base:uniswap:0xC1a6FBeD|CLANKER-USDT+ETH-USDT",
+  "ratio_median": 2.2314102119588233,
+  "n": 20,
+  "engine_trades": 26,
+  "live_net": 6.4293
+ },
+ {
+  "route": "RPL|triangular|ethereum:uniswap:0xe42318eA|RPL-USDT+ETH-USDT",
+  "ratio_median": 0.2300070820480292,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.3312
+ },
+ {
+  "route": "MARSCOIN|two_point|bsc:uniswap:0xEEE6C8b8|MARSCOIN-USDT",
+  "ratio_median": 10.970514780583041,
+  "n": 20,
+  "engine_trades": 27,
+  "live_net": 3.5002
+ },
+ {
+  "route": "WLD|triangular|ethereum:uniswap:0x84182045|WLD-USDT+ETH-USDT",
+  "ratio_median": 6.191668244210853,
+  "n": 20,
+  "engine_trades": 15,
+  "live_net": 0.7937
+ },
+ {
+  "route": "TEL|triangular|ethereum:uniswap:0xf359492d|TEL-USDT+ETH-USDT",
+  "ratio_median": 2.9464965736828557,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.0776
+ },
+ {
+  "route": "4STOCK|two_point|bsc:pancakeswap:0x90c3c770|4STOCK-USDT",
+  "ratio_median": 1.2359060933495583,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.3041
+ },
+ {
+  "route": "kucoin:CPOOL-USDT:ethereum",
+  "ratio_median": 2.0410920074621326,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": -6.7174
+ },
+ {
+  "route": "kucoin:BLEND-USDT:ethereum",
+  "ratio_median": 1.0302372274254774,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -1.8125
+ },
+ {
+  "route": "kucoin:LAPTOP-USDT:base",
+  "ratio_median": 34.80619367534826,
+  "n": 20,
+  "engine_trades": 4,
+  "live_net": 16.4382
+ },
+ {
+  "route": "kucoin:ESE-USDT:bsc",
+  "ratio_median": 0.4546473784108115,
+  "n": 20,
+  "engine_trades": 22,
+  "live_net": 6.7399
+ },
+ {
+  "route": "kucoin:LINGO-USDT:base",
+  "ratio_median": 1.014405306920524,
+  "n": 20,
+  "engine_trades": 13,
+  "live_net": 4.2723
+ },
+ {
+  "route": "kucoin:TT-USDT:bsc",
+  "ratio_median": 3.7865372907165717,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": -3.2102
+ },
+ {
+  "route": "kucoin:XAUM-USDT:ethereum",
+  "ratio_median": 45.76531753329959,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.5534
+ },
+ {
+  "route": "bybit:AVAILUSDT:ethereum",
+  "ratio_median": 2.987369182128221,
+  "n": 20,
+  "engine_trades": 10,
+  "live_net": 0.3544
+ },
+ {
+  "route": "bingx:RWA-USDT:bsc",
+  "ratio_median": 1.7081469923642674,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.2386
+ },
+ {
+  "route": "bingx:BLUAI-USDT:bsc",
+  "ratio_median": 0.032466263948936314,
+  "n": 20,
+  "engine_trades": 256,
+  "live_net": 40.0541
+ },
+ {
+  "route": "bingx:ACN-USDT:ethereum",
+  "ratio_median": 0.865147962867041,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.3334
+ },
+ {
+  "route": "mexc:SIRENUSDT:bsc",
+  "ratio_median": 0.4352590388213493,
+  "n": 20,
+  "engine_trades": 137,
+  "live_net": 54.7759
+ },
+ {
+  "route": "mexc:FETUSDT:ethereum",
+  "ratio_median": 1.7295710342741444,
+  "n": 20,
+  "engine_trades": 77,
+  "live_net": 38.7448
+ },
+ {
+  "route": "mexc:LINGOUSDT:base",
+  "ratio_median": 1.015523295765607,
+  "n": 20,
+  "engine_trades": 4,
+  "live_net": 1.2487
+ },
+ {
+  "route": "mexc:WELFUSDT:ethereum",
+  "ratio_median": 0.8590331080222686,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.3913
+ },
+ {
+  "route": "gate:AVAIL_USDT:ethereum",
+  "ratio_median": 2.987369182128221,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": 0.1356
+ },
+ {
+  "route": "gate:FLIP_USDT:ethereum",
+  "ratio_median": 1.359112970095677,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.7258
+ },
+ {
+  "route": "bingx:CHECK-USDT:base",
+  "ratio_median": 0.09231657273945768,
+  "n": 20,
+  "engine_trades": 19,
+  "live_net": 4.1227
+ },
+ {
+  "route": "mexc:ANYONEUSDT:ethereum",
+  "ratio_median": 0.9854950105885351,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": 1.5995
+ },
+ {
+  "route": "mexc:GOATEDUSDT:bsc",
+  "ratio_median": 1.6917285767234573,
+  "n": 20,
+  "engine_trades": 9,
+  "live_net": 0.6978
+ },
+ {
+  "route": "mexc:RICEUSDT:bsc",
+  "ratio_median": 0.5165908037987962,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.4368
+ },
+ {
+  "route": "mexc:ACNUSDT:ethereum",
+  "ratio_median": 0.8641909476611601,
+  "n": 20,
+  "engine_trades": 4,
+  "live_net": 0.7542
+ },
+ {
+  "route": "mexc:SOLAXYUSDT:ethereum",
+  "ratio_median": 0.991918251474734,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -2.0052
+ },
+ {
+  "route": "okx:G-USDT:ethereum",
+  "ratio_median": 0.9269617702296191,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.4553
+ },
+ {
+  "route": "mexc:HARRYUSDT:ethereum",
+  "ratio_median": 1.0163721206827998,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.3111
+ },
+ {
+  "route": "mexc:BLENDUSDT:ethereum",
+  "ratio_median": 1.0302372274254774,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -1.869
+ },
+ {
+  "route": "mexc:KGENUSDT:base",
+  "ratio_median": 3.415635685960783,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": 1.4474
+ },
+ {
+  "route": "bybit:BLENDUSDT:ethereum",
+  "ratio_median": 1.0302372274254774,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -1.2981
+ },
+ {
+  "route": "htx:btwusdt:bsc",
+  "ratio_median": 6.697244387057267,
+  "n": 20,
+  "engine_trades": 10,
+  "live_net": -1.5136
+ },
+ {
+  "route": "bingx:BASECAT-USDT:base",
+  "ratio_median": 4.0367772142563485,
+  "n": 20,
+  "engine_trades": 7,
+  "live_net": 23.3349
+ },
+ {
+  "route": "bybit:CPOOLUSDT:ethereum",
+  "ratio_median": 2.0613609104587614,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -5.2005
+ },
+ {
+  "route": "mexc:XENUSDT:ethereum",
+  "ratio_median": 1.5288641477107068,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.159
+ },
+ {
+  "route": "gate:ACN1_USDT:ethereum",
+  "ratio_median": 0.8641909476611601,
+  "n": 20,
+  "engine_trades": 7,
+  "live_net": 1.1097
+ },
+ {
+  "route": "bybit:ESEUSDT:bsc",
+  "ratio_median": 0.45533878398110134,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": 3.5864
+ },
+ {
+  "route": "gate:GOATED_USDT:bsc",
+  "ratio_median": 1.691719449210176,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.4276
+ },
+ {
+  "route": "mexc:PROUSDT:ethereum",
+  "ratio_median": 0.984884905196142,
+  "n": 20,
+  "engine_trades": 8,
+  "live_net": 0.6006
+ },
+ {
+  "route": "mexc:IDOLUSDT:bsc",
+  "ratio_median": 1.4078526144090917,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -2.1593
+ },
+ {
+  "route": "mexc:QUIDUSDT:base",
+  "ratio_median": 1.4199295510060614,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": 3.5185
+ },
+ {
+  "route": "gate:ESE_USDT:bsc",
+  "ratio_median": 0.452047789096213,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.3673
+ },
+ {
+  "route": "mexc:ESEUSDT:bsc",
+  "ratio_median": 0.4520145354048255,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": 3.9916
+ },
+ {
+  "route": "gate:R2_USDT:bsc",
+  "ratio_median": 0.9993483690875433,
+  "n": 20,
+  "engine_trades": 14,
+  "live_net": -0.5813
+ },
+ {
+  "route": "htx:tracusdt:ethereum",
+  "ratio_median": 1.9159369370804413,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.3739
+ },
+ {
+  "route": "bingx:OMI-USDT:ethereum",
+  "ratio_median": 1.388319946273256,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -21.4019
+ },
+ {
+  "route": "bingx:AVA-USDT:ethereum",
+  "ratio_median": 1.093525276448256,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -1.1009
+ },
+ {
+  "route": "mexc:STONKEXUSDT:base",
+  "ratio_median": 2.375599392042543,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 0.5887
+ },
+ {
+  "route": "mexc:WODUSDT:bsc",
+  "ratio_median": 1.847807925102294,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.2904
+ },
+ {
+  "route": "bybit:APEXUSDT:ethereum",
+  "ratio_median": 1.1374019949112466,
+  "n": 20,
+  "engine_trades": 4,
+  "live_net": -6.052
+ },
+ {
+  "route": "mexc:BEMUSDT:bsc",
+  "ratio_median": 0.8848729028461996,
+  "n": 20,
+  "engine_trades": 11,
+  "live_net": -6.545
+ },
+ {
+  "route": "mexc:APEXUSDT:ethereum",
+  "ratio_median": 1.1374019949112466,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -3.9697
+ },
+ {
+  "route": "gate:XCX_USDT:bsc",
+  "ratio_median": 0.4607873738369842,
+  "n": 20,
+  "engine_trades": 46,
+  "live_net": 5.7411
+ },
+ {
+  "route": "gate:ABT_USDT:ethereum",
+  "ratio_median": 1.3759858942751124,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": -0.8795
+ },
+ {
+  "route": "bingx:TEL-USDT:ethereum",
+  "ratio_median": 3.8558852502037086,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.0714
+ },
+ {
+  "route": "bingx:BLEND-USDT:ethereum",
+  "ratio_median": 1.032071677373222,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -2.3978
+ },
+ {
+  "route": "gate:PRO_USDT:ethereum",
+  "ratio_median": 0.9848105130124487,
+  "n": 20,
+  "engine_trades": 7,
+  "live_net": 1.5209
+ },
+ {
+  "route": "mexc:CPOOLUSDT:ethereum",
+  "ratio_median": 2.06236944463064,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.9226
+ },
+ {
+  "route": "bybit:AVAUSDT:ethereum",
+  "ratio_median": 1.1001752165867562,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -1.0828
+ },
+ {
+  "route": "htx:cowusdt:ethereum",
+  "ratio_median": 2.2182424412347475,
+  "n": 20,
+  "engine_trades": 33,
+  "live_net": -4.7447
+ },
+ {
+  "route": "mexc:XCXUSDT:bsc",
+  "ratio_median": 0.46073303286713274,
+  "n": 20,
+  "engine_trades": 22,
+  "live_net": 5.3319
+ },
+ {
+  "route": "bingx:NST-USDT:arbitrum",
+  "ratio_median": 1.2302135511903085,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.6081
+ },
+ {
+  "route": "gate:CPOOL_USDT:ethereum",
+  "ratio_median": 2.06236944463064,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": -3.6364
+ },
+ {
+  "route": "mexc:AGRSUSDT:ethereum",
+  "ratio_median": 0.09648686447281404,
+  "n": 20,
+  "engine_trades": 9,
+  "live_net": 1.2405
+ },
+ {
+  "route": "mexc:MYSTUSDT:ethereum",
+  "ratio_median": 0.9229770714352721,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": 6.1151
+ },
+ {
+  "route": "mexc:CHEXUSDT:ethereum",
+  "ratio_median": 0.22048317466706785,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.0375
+ },
+ {
+  "route": "mexc:GNOUSDT:ethereum",
+  "ratio_median": 44.22895325492122,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.4158
+ },
+ {
+  "route": "htx:4stockusdt:bsc",
+  "ratio_median": 3.379769115150954,
+  "n": 20,
+  "engine_trades": 7,
+  "live_net": -1.1784
+ },
+ {
+  "route": "mexc:ARIAUSDT:bsc",
+  "ratio_median": 0.20461916956279155,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.1286
+ },
+ {
+  "route": "htx:elsausdt:base",
+  "ratio_median": 2.2045096946086535,
+  "n": 20,
+  "engine_trades": 25,
+  "live_net": 11.7022
+ },
+ {
+  "route": "mexc:LQTYUSDT:ethereum",
+  "ratio_median": 2.8683202478678407,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -1.0561
+ },
+ {
+  "route": "htx:checkusdt:base",
+  "ratio_median": 0.09235538990999326,
+  "n": 20,
+  "engine_trades": 12,
+  "live_net": -0.3719
+ },
+ {
+  "route": "htx:xterusdt:bsc",
+  "ratio_median": 0.6500424152874769,
+  "n": 20,
+  "engine_trades": 4,
+  "live_net": -0.2985
+ },
+ {
+  "route": "mexc:QNTUSDT:ethereum",
+  "ratio_median": 1.5886956404058588,
+  "n": 20,
+  "engine_trades": 28,
+  "live_net": -20.3242
+ },
+ {
+  "route": "mexc:BREWUSDT:bsc",
+  "ratio_median": 1.2323617315546302,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -2.1484
+ },
+ {
+  "route": "mexc:QUSDT:bsc",
+  "ratio_median": 1.6540959663889776,
+  "n": 20,
+  "engine_trades": 40,
+  "live_net": -4.69
+ },
+ {
+  "route": "okx:MEME-USDT:ethereum",
+  "ratio_median": 0.9854197890629348,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -4.1414
+ },
+ {
+  "route": "okx:SOPH-USDT:ethereum",
+  "ratio_median": 0.8187667788745236,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.9216
+ },
+ {
+  "route": "bingx:Q-USDT:bsc",
+  "ratio_median": 1.6513555470022934,
+  "n": 20,
+  "engine_trades": 14,
+  "live_net": 1.4154
+ },
+ {
+  "route": "gate:Q_USDT:bsc",
+  "ratio_median": 1.6542017287044208,
+  "n": 20,
+  "engine_trades": 54,
+  "live_net": -52.8809
+ },
+ {
+  "route": "mexc:EVAAUSDT:bsc",
+  "ratio_median": 0.9581602513603018,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -2.48
+ },
+ {
+  "route": "mexc:MATUSDT:bsc",
+  "ratio_median": 1.3278830070445065,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -4.4538
+ },
+ {
+  "route": "mexc:OFCUSDT:base",
+  "ratio_median": 0.5899853802967929,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -3.7184
+ },
+ {
+  "route": "htx:acnusdt:ethereum",
+  "ratio_median": 0.8641909476611601,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": 0.9318
+ },
+ {
+  "route": "htx:bnkrusdt:base",
+  "ratio_median": 1.629927772115262,
+  "n": 20,
+  "engine_trades": 7,
+  "live_net": -4.7106
+ },
+ {
+  "route": "mexc:PMTUSDT:bsc",
+  "ratio_median": 1.5395702488937912,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.0288
+ },
+ {
+  "route": "bybit:QNTUSDT:ethereum",
+  "ratio_median": 1.5956035397125494,
+  "n": 20,
+  "engine_trades": 22,
+  "live_net": -21.5589
+ },
+ {
+  "route": "gate:SOPH_USDT:ethereum",
+  "ratio_median": 0.8187833645465786,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.0711
+ },
+ {
+  "route": "htx:stableusdt:bsc",
+  "ratio_median": 3.17132603773934,
+  "n": 20,
+  "engine_trades": 7,
+  "live_net": -2.5029
+ },
+ {
+  "route": "mexc:LINEAUSDT:ethereum",
+  "ratio_median": 2.3795735531528783,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 3.6624
+ },
+ {
+  "route": "okx:OFC-USDT:base",
+  "ratio_median": 0.5862614199229945,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.9501
+ },
+ {
+  "route": "bingx:APEX-USDT:ethereum",
+  "ratio_median": 1.1374019949112466,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": -6.0407
+ },
+ {
+  "route": "mexc:BOBUSDT:bsc",
+  "ratio_median": 0.6519789114551326,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.1111
+ },
+ {
+  "route": "mexc:MEMEUSDT:ethereum",
+  "ratio_median": 0.9895525723723534,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -3.5424
+ },
+ {
+  "route": "mexc:NAORISUSDT:bsc",
+  "ratio_median": 0.09342095224638587,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.1031
+ },
+ {
+  "route": "mexc:INUSDT:bsc",
+  "ratio_median": 2.303670822718953,
+  "n": 20,
+  "engine_trades": 17,
+  "live_net": 2.9101
+ },
+ {
+  "route": "mexc:SOCKUSDT:bsc",
+  "ratio_median": 1.1941880495104091,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": 0.2099
+ },
+ {
+  "route": "mexc:OMIUSDT:ethereum",
+  "ratio_median": 1.3996273230028038,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -9.8609
+ },
+ {
+  "route": "bybit:NEXOUSDT:ethereum",
+  "ratio_median": 0.17064924396706502,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 1.544
+ },
+ {
+  "route": "gate:NAORIS_USDT:ethereum",
+  "ratio_median": 0.9845980902949143,
+  "n": 20,
+  "engine_trades": 7,
+  "live_net": -16.6607
+ },
+ {
+  "route": "bingx:LQTY-USDT:ethereum",
+  "ratio_median": 2.8707036502827745,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -1.8291
+ },
+ {
+  "route": "bingx:QNT-USDT:ethereum",
+  "ratio_median": 1.5781643574687503,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -10.5287
+ },
+ {
+  "route": "okx:LINEA-USDT:ethereum",
+  "ratio_median": 2.379696257439437,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 3.613
+ },
+ {
+  "route": "mexc:NEXOUSDT:ethereum",
+  "ratio_median": 0.17061655158277622,
+  "n": 20,
+  "engine_trades": 12,
+  "live_net": 6.0669
+ },
+ {
+  "route": "bingx:LINEA-USDT:ethereum",
+  "ratio_median": 2.3798890784611717,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 3.4581
+ },
+ {
+  "route": "bybit:LINEAUSDT:ethereum",
+  "ratio_median": 2.3798014325422012,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 3.518
+ },
+ {
+  "route": "gate:OMI_USDT:ethereum",
+  "ratio_median": 1.4052167444154087,
+  "n": 20,
+  "engine_trades": 4,
+  "live_net": -7.7186
+ },
+ {
+  "route": "gate:QNT_USDT:ethereum",
+  "ratio_median": 1.5880901174226092,
+  "n": 20,
+  "engine_trades": 12,
+  "live_net": -14.4761
+ },
+ {
+  "route": "htx:cakeusdt:bsc",
+  "ratio_median": 8.842223090710798,
+  "n": 20,
+  "engine_trades": 8,
+  "live_net": -1.0344
+ },
+ {
+  "route": "gate:BLEND_USDT:ethereum",
+  "ratio_median": 1.032071677373222,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -2.4943
+ },
+ {
+  "route": "mexc:TELUSDT:ethereum",
+  "ratio_median": 3.8453528452764356,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.6294
+ },
+ {
+  "route": "mexc:DEGENUSDT:base",
+  "ratio_median": 7.201556097899423,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": 0.2899
+ },
+ {
+  "route": "okx:LQTY-USDT:ethereum",
+  "ratio_median": 2.870291350071718,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -1.1534
+ },
+ {
+  "route": "mexc:ZAMAUSDT:ethereum",
+  "ratio_median": 2.6521718251205315,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -2.0939
+ },
+ {
+  "route": "gate:CHEX_USDT:ethereum",
+  "ratio_median": 0.22049941661128983,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.1039
+ },
+ {
+  "route": "htx:ttusdt:bsc",
+  "ratio_median": 3.7862288602043606,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": 1.6748
+ },
+ {
+  "route": "htx:nexousdt:ethereum",
+  "ratio_median": 0.17060555413839737,
+  "n": 20,
+  "engine_trades": 25,
+  "live_net": -3.5141
+ },
+ {
+  "route": "bingx:MEME-USDT:ethereum",
+  "ratio_median": 0.985522318814018,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -5.4336
+ },
+ {
+  "route": "mexc:METISUSDT:ethereum",
+  "ratio_median": 0.8713547539959341,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -3.4899
+ },
+ {
+  "route": "mexc:ATHUSDT:ethereum",
+  "ratio_median": 1.7685604683280196,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -3.125
+ },
+ {
+  "route": "bybit:ATHUSDT:ethereum",
+  "ratio_median": 1.767389662723851,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": -4.889
+ },
+ {
+  "route": "bybit:ZAMAUSDT:ethereum",
+  "ratio_median": 2.6521718251205315,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -2.5858
+ },
+ {
+  "route": "mexc:BTCMTUSDT:bsc",
+  "ratio_median": 0.15640980537499796,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -0.4954
+ },
+ {
+  "route": "mexc:RIZEUSDT:base",
+  "ratio_median": 2.4910694736955,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": 14.3035
+ },
+ {
+  "route": "mexc:TRUSTUSDT:base",
+  "ratio_median": 0.9698570525906948,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 4.2366
+ },
+ {
+  "route": "bingx:ATH-USDT:ethereum",
+  "ratio_median": 1.7674547540751928,
+  "n": 20,
+  "engine_trades": 5,
+  "live_net": -4.9804
+ },
+ {
+  "route": "bingx:ZAMA-USDT:ethereum",
+  "ratio_median": 2.6521718251205315,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -3.1221
+ },
+ {
+  "route": "bybit:MEMEUSDT:ethereum",
+  "ratio_median": 0.9854633415235718,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -3.2612
+ },
+ {
+  "route": "gate:LAPTOP_USDT:base",
+  "ratio_median": 42.40289804795621,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": 1.1064
+ },
+ {
+  "route": "gate:MEME_USDT:ethereum",
+  "ratio_median": 0.9854379359215335,
+  "n": 20,
+  "engine_trades": 2,
+  "live_net": -4.7598
+ },
+ {
+  "route": "htx:gainusdt:bsc",
+  "ratio_median": 1.0231256061188068,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": -28.7449
+ },
+ {
+  "route": "htx:nymusdt:ethereum",
+  "ratio_median": 1.564054358731775,
+  "n": 20,
+  "engine_trades": 20,
+  "live_net": -32.9268
+ },
+ {
+  "route": "mexc:AKEUSDT:bsc",
+  "ratio_median": 0.35763978246569506,
+  "n": 20,
+  "engine_trades": 1,
+  "live_net": -0.3712
+ },
+ {
+  "route": "mexc:ENAUSDT:ethereum",
+  "ratio_median": 3.5404036416437252,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": -0.933
+ },
+ {
+  "route": "okx:ATH-USDT:ethereum",
+  "ratio_median": 1.767311553102242,
+  "n": 20,
+  "engine_trades": 6,
+  "live_net": -4.2946
+ },
+ {
+  "route": "okx:ZAMA-USDT:ethereum",
+  "ratio_median": 2.6521718251205315,
+  "n": 20,
+  "engine_trades": 3,
+  "live_net": -3.1738
+ }
+]

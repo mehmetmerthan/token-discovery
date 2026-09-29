@@ -1,0 +1,224 @@
+{
+ "mexc:ALLINUUSDT:solana": [
+  59.7,
+  51.5,
+  "mexc:ALLINUUSDT:solana",
+  29
+ ],
+ "bingx:STONK-USDT:solana": [
+  -24.4,
+  -26.4,
+  "bingx:STONK-USDT:solana",
+  29
+ ],
+ "htx:stonkusdt:solana": [
+  -95.3,
+  -96.4,
+  "bingx:STONK-USDT:solana",
+  29
+ ],
+ "mexc:STONKUSDT:solana": [
+  -95.3,
+  -96.4,
+  "bingx:STONK-USDT:solana",
+  29
+ ],
+ "gate:STONK_USDT:solana": [
+  -95.3,
+  -96.4,
+  "bingx:STONK-USDT:solana",
+  29
+ ],
+ "mexc:PAIDUSDT:solana": [
+  -84.2,
+  -86.3,
+  "mexc:PAIDUSDT:solana",
+  28
+ ],
+ "bybit:ARXUSDT:solana": [
+  5.9,
+  -17.6,
+  "bybit:ARXUSDT:solana",
+  31
+ ],
+ "mexc:ARXUSDT:solana": [
+  5.9,
+  -17.6,
+  "bybit:ARXUSDT:solana",
+  31
+ ],
+ "CARDS|two_point|solana:raydium:HnhpJPJgBG|CARDS-USDT": [
+  -13.1,
+  -17.8,
+  "CARDS|two_point|solana:raydium:HnhpJPJgBG|CARDS-USDT",
+  29
+ ],
+ "CARDS|triangular|solana:meteora:JCWhn7o8Lr|CARDS-USDT+SOL-USDT": [
+  -32.1,
+  -36.7,
+  "CARDS|two_point|solana:raydium:HnhpJPJgBG|CARDS-USDT",
+  29
+ ],
+ "okx:CARDS-USDT:solana": [
+  -89.0,
+  -92.8,
+  "CARDS|two_point|solana:raydium:HnhpJPJgBG|CARDS-USDT",
+  29
+ ],
+ "mexc:EACCUSDT:solana": [
+  -87.7,
+  -72.1,
+  "mexc:EACCUSDT:solana",
+  27
+ ],
+ "kucoin:NATIX-USDT:solana": [
+  38.1,
+  74.9,
+  "kucoin:NATIX-USDT:solana",
+  27
+ ],
+ "mexc:NATIXUSDT:solana": [
+  38.0,
+  74.8,
+  "kucoin:NATIX-USDT:solana",
+  27
+ ],
+ "gate:NATIX_USDT:solana": [
+  -32.8,
+  5.0,
+  "kucoin:NATIX-USDT:solana",
+  27
+ ],
+ "mexc:JEANPHILUSDT:solana": [
+  -50.6,
+  -2.8,
+  "mexc:JEANPHILUSDT:solana",
+  28
+ ],
+ "kucoin:READY-USDT:solana": [
+  -21.8,
+  18.1,
+  "kucoin:READY-USDT:solana",
+  28
+ ],
+ "mexc:READYUSDT:solana": [
+  -92.7,
+  -51.7,
+  "kucoin:READY-USDT:solana",
+  28
+ ],
+ "gate:READY_USDT:solana": [
+  -21.8,
+  18.2,
+  "kucoin:READY-USDT:solana",
+  28
+ ],
+ "HUMA|two_point|solana:meteora:3fx6tcZy9t|HUMA-USDT": [
+  37.6,
+  39.8,
+  "HUMA|two_point|solana:meteora:3fx6tcZy9t|HUMA-USDT",
+  27
+ ],
+ "bingx:HUMA-USDT:solana": [
+  37.7,
+  39.9,
+  "HUMA|two_point|solana:meteora:3fx6tcZy9t|HUMA-USDT",
+  27
+ ],
+ "mexc:HUMAUSDT:solana": [
+  37.7,
+  39.9,
+  "HUMA|two_point|solana:meteora:3fx6tcZy9t|HUMA-USDT",
+  27
+ ],
+ "bybit:HUMAUSDT:solana": [
+  37.7,
+  39.9,
+  "HUMA|two_point|solana:meteora:3fx6tcZy9t|HUMA-USDT",
+  27
+ ],
+ "okx:HUMA-USDT:solana": [
+  37.7,
+  39.9,
+  "HUMA|two_point|solana:meteora:3fx6tcZy9t|HUMA-USDT",
+  27
+ ],
+ "gate:HUMA_USDT:solana": [
+  37.7,
+  39.9,
+  "HUMA|two_point|solana:meteora:3fx6tcZy9t|HUMA-USDT",
+  27
+ ],
+ "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT": [
+  -23.3,
+  -29.1,
+  "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT",
+  26
+ ],
+ "MET|triangular|solana:meteora:AsSyvUnbfa|MET-USDT+SOL-USDT": [
+  -32.2,
+  -37.9,
+  "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT",
+  26
+ ],
+ "MET|two_point|solana:meteora:5hbf9JP8k5|MET-USDT": [
+  -24.8,
+  -30.6,
+  "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT",
+  26
+ ],
+ "htx:metusdt:solana": [
+  -24.2,
+  -30.0,
+  "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT",
+  26
+ ],
+ "mexc:METUSDT:solana": [
+  -95.1,
+  -100.0,
+  "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT",
+  26
+ ],
+ "bybit:METUSDT:solana": [
+  -95.1,
+  -100.0,
+  "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT",
+  26
+ ],
+ "okx:MET-USDT:solana": [
+  -95.1,
+  -100.0,
+  "MET|two_point|solana:meteora:BnztueWcXv|MET-USDT",
+  26
+ ],
+ "kucoin:NEON-USDT:solana": [
+  -109.6,
+  66.4,
+  "kucoin:NEON-USDT:solana",
+  29
+ ],
+ "gate:NEON_USDT:solana": [
+  -109.6,
+  66.4,
+  "kucoin:NEON-USDT:solana",
+  29
+ ],
+ "htx:payaiusdt:solana": [
+  54.3,
+  -79.1,
+  "htx:payaiusdt:solana",
+  27
+ ],
+ "mexc:PAYAIUSDT:solana": [
+  125.2,
+  -9.2,
+  "htx:payaiusdt:solana",
+  27
+ ],
+ "mexc:EYEUSDT:solana": [
+  182.3,
+  10.0,
+  "mexc:EYEUSDT:solana",
+  28
+ ]
+}

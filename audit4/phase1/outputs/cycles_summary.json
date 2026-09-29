@@ -1,0 +1,396 @@
+{
+ "meta": {
+  "n_random_per_taker_group": 5000,
+  "n_per_edge": 400,
+  "seed": 20260929,
+  "seconds": 14.0
+ },
+ "groups": {
+  "two_point/buy_cex_sell_dex": {
+   "cases": 6600,
+   "both_executed": 6074,
+   "both_aborted": 526,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 1442,
+   "max_abs_diff_usd": 7.275957614183426e-12,
+   "max_diff_ppm_of_notional": 1.3054429073442185e-09,
+   "max_rel_diff_of_profit": 5.5967489769042604e-12,
+   "max_usd_in_diff": 1.0913936421275139e-11,
+   "max_usd_out_diff": 1.4551915228366852e-11,
+   "max_dex_amount_in_rel": 5.396450239503516e-16,
+   "max_cex_fee_diff_usd": 1.4210854715202004e-14,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 247.29687975837325,
+   "ledger_residual_bps_abs_p50_p90_p99": [
+    0.0121,
+    2.5242,
+    50.1205
+   ],
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": [
+    0.0307,
+    1.9491,
+    40.6421
+   ],
+   "by_label": {
+    "random": {
+     "cases": 5000,
+     "both_ok": 4859,
+     "both_abort": 141,
+     "disagree": 0
+    },
+    "thin_book": {
+     "cases": 400,
+     "both_ok": 154,
+     "both_abort": 246,
+     "disagree": 0
+    },
+    "small_pool": {
+     "cases": 400,
+     "both_ok": 390,
+     "both_abort": 10,
+     "disagree": 0
+    },
+    "tiny": {
+     "cases": 400,
+     "both_ok": 400,
+     "both_abort": 0,
+     "disagree": 0
+    },
+    "exact_book": {
+     "cases": 400,
+     "both_ok": 271,
+     "both_abort": 129,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {
+    "insufficient cex ask depth": 526
+   }
+  },
+  "two_point/buy_dex_sell_cex": {
+   "cases": 6600,
+   "both_executed": 6133,
+   "both_aborted": 467,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 1432,
+   "max_abs_diff_usd": 7.275957614183426e-12,
+   "max_diff_ppm_of_notional": 9.12134073000849e-09,
+   "max_rel_diff_of_profit": 2.1274928741935784e-12,
+   "max_usd_in_diff": 7.275957614183426e-12,
+   "max_usd_out_diff": 3.637978807091713e-12,
+   "max_dex_amount_in_rel": 0.0,
+   "max_cex_fee_diff_usd": 1.4210854715202004e-14,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 251.24633533920502,
+   "ledger_residual_bps_abs_p50_p90_p99": [
+    0.0132,
+    2.6627,
+    70.1696
+   ],
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": [
+    0.0295,
+    1.9998,
+    64.4193
+   ],
+   "by_label": {
+    "random": {
+     "cases": 5000,
+     "both_ok": 4859,
+     "both_abort": 141,
+     "disagree": 0
+    },
+    "thin_book": {
+     "cases": 400,
+     "both_ok": 132,
+     "both_abort": 268,
+     "disagree": 0
+    },
+    "small_pool": {
+     "cases": 400,
+     "both_ok": 390,
+     "both_abort": 10,
+     "disagree": 0
+    },
+    "tiny": {
+     "cases": 400,
+     "both_ok": 400,
+     "both_abort": 0,
+     "disagree": 0
+    },
+    "exact_book": {
+     "cases": 400,
+     "both_ok": 352,
+     "both_abort": 48,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {
+    "insufficient cex bid depth": 467
+   }
+  },
+  "two_point/maker_bid": {
+   "cases": 2500,
+   "both_executed": 2500,
+   "both_aborted": 0,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 756,
+   "max_abs_diff_usd": 1.1368683772161603e-13,
+   "max_diff_ppm_of_notional": 4.086649398220575e-10,
+   "max_rel_diff_of_profit": 0.0,
+   "max_usd_in_diff": 0.0,
+   "max_usd_out_diff": 0.0,
+   "max_dex_amount_in_rel": 0.0,
+   "max_cex_fee_diff_usd": 0.0,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 0.0,
+   "ledger_residual_bps_abs_p50_p90_p99": null,
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": null,
+   "by_label": {
+    "random": {
+     "cases": 2500,
+     "both_ok": 2500,
+     "both_abort": 0,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {}
+  },
+  "two_point/maker_ask": {
+   "cases": 2500,
+   "both_executed": 2500,
+   "both_aborted": 0,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 756,
+   "max_abs_diff_usd": 8.036977305891924e-09,
+   "max_diff_ppm_of_notional": 0.00279564015275277,
+   "max_rel_diff_of_profit": 0.0,
+   "max_usd_in_diff": 0.0,
+   "max_usd_out_diff": 0.0,
+   "max_dex_amount_in_rel": 0.0,
+   "max_cex_fee_diff_usd": 0.0,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 0.0,
+   "ledger_residual_bps_abs_p50_p90_p99": null,
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": null,
+   "by_label": {
+    "random": {
+     "cases": 2500,
+     "both_ok": 2500,
+     "both_abort": 0,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {}
+  },
+  "triangular/buy_cex_sell_dex": {
+   "cases": 7000,
+   "both_executed": 6046,
+   "both_aborted": 954,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 1338,
+   "max_abs_diff_usd": 9.094947017729282e-12,
+   "max_diff_ppm_of_notional": 2.506490429665921e-08,
+   "max_rel_diff_of_profit": 3.02718836035762e-11,
+   "max_usd_in_diff": 1.0913936421275139e-11,
+   "max_usd_out_diff": 1.0913936421275139e-11,
+   "max_dex_amount_in_rel": 4.871943267358344e-16,
+   "max_cex_fee_diff_usd": 2.842170943040401e-14,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 275.8241465175291,
+   "ledger_residual_bps_abs_p50_p90_p99": [
+    0.0877,
+    3.3421,
+    56.0702
+   ],
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": [
+    0.1166,
+    2.2477,
+    46.041
+   ],
+   "by_label": {
+    "random": {
+     "cases": 5000,
+     "both_ok": 4789,
+     "both_abort": 211,
+     "disagree": 0
+    },
+    "thin_book": {
+     "cases": 400,
+     "both_ok": 130,
+     "both_abort": 270,
+     "disagree": 0
+    },
+    "thin_bridge": {
+     "cases": 400,
+     "both_ok": 92,
+     "both_abort": 308,
+     "disagree": 0
+    },
+    "small_pool": {
+     "cases": 400,
+     "both_ok": 388,
+     "both_abort": 12,
+     "disagree": 0
+    },
+    "tiny": {
+     "cases": 400,
+     "both_ok": 400,
+     "both_abort": 0,
+     "disagree": 0
+    },
+    "exact_book": {
+     "cases": 400,
+     "both_ok": 247,
+     "both_abort": 153,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {
+    "insufficient bridge bid depth": 380,
+    "insufficient cex ask depth": 574
+   }
+  },
+  "triangular/buy_dex_sell_cex": {
+   "cases": 7000,
+   "both_executed": 6106,
+   "both_aborted": 894,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 1434,
+   "max_abs_diff_usd": 1.7379796190652996e-05,
+   "max_diff_ppm_of_notional": 0.7393610158574491,
+   "max_rel_diff_of_profit": 6.854761995236223e-06,
+   "max_usd_in_diff": 7.275957614183426e-12,
+   "max_usd_out_diff": 1.7379799828631803e-05,
+   "max_dex_amount_in_rel": 0.0,
+   "max_cex_fee_diff_usd": 2.7763277898884553e-08,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 259.86116708278234,
+   "ledger_residual_bps_abs_p50_p90_p99": [
+    0.0938,
+    2.8307,
+    48.932
+   ],
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": [
+    0.1125,
+    2.0552,
+    48.2082
+   ],
+   "by_label": {
+    "random": {
+     "cases": 5000,
+     "both_ok": 4828,
+     "both_abort": 172,
+     "disagree": 0
+    },
+    "thin_book": {
+     "cases": 400,
+     "both_ok": 135,
+     "both_abort": 265,
+     "disagree": 0
+    },
+    "thin_bridge": {
+     "cases": 400,
+     "both_ok": 66,
+     "both_abort": 334,
+     "disagree": 0
+    },
+    "small_pool": {
+     "cases": 400,
+     "both_ok": 378,
+     "both_abort": 22,
+     "disagree": 0
+    },
+    "tiny": {
+     "cases": 400,
+     "both_ok": 400,
+     "both_abort": 0,
+     "disagree": 0
+    },
+    "exact_book": {
+     "cases": 400,
+     "both_ok": 299,
+     "both_abort": 101,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {
+    "insufficient bridge ask depth": 422,
+    "insufficient cex bid depth": 472
+   }
+  },
+  "triangular/maker_bid": {
+   "cases": 2500,
+   "both_executed": 2475,
+   "both_aborted": 25,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 719,
+   "max_abs_diff_usd": 3.410605131648481e-13,
+   "max_diff_ppm_of_notional": 5.287273556397886e-10,
+   "max_rel_diff_of_profit": 0.0,
+   "max_usd_in_diff": 0.0,
+   "max_usd_out_diff": 0.0,
+   "max_dex_amount_in_rel": 0.0,
+   "max_cex_fee_diff_usd": 0.0,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 0.0,
+   "ledger_residual_bps_abs_p50_p90_p99": null,
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": null,
+   "by_label": {
+    "random": {
+     "cases": 2500,
+     "both_ok": 2475,
+     "both_abort": 25,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {
+    "insufficient bridge bid depth": 25
+   }
+  },
+  "triangular/maker_ask": {
+   "cases": 2500,
+   "both_executed": 2467,
+   "both_aborted": 33,
+   "abort_disagreements": 0,
+   "disagreement_examples": [],
+   "profitable_in_ref": 702,
+   "max_abs_diff_usd": 3.4860859159380198e-06,
+   "max_diff_ppm_of_notional": 0.004648513874011689,
+   "max_rel_diff_of_profit": 0.0,
+   "max_usd_in_diff": 0.0,
+   "max_usd_out_diff": 0.0,
+   "max_dex_amount_in_rel": 0.0,
+   "max_cex_fee_diff_usd": 0.0,
+   "max_gas_diff_usd": 0.0,
+   "fills_inconsistent": 0,
+   "ledger_residual_bps_max_abs": 0.0,
+   "ledger_residual_bps_abs_p50_p90_p99": null,
+   "ledger_residual_bps_abs_p50_p90_p99_notional_10_300": null,
+   "by_label": {
+    "random": {
+     "cases": 2500,
+     "both_ok": 2467,
+     "both_abort": 33,
+     "disagree": 0
+    }
+   },
+   "abort_reasons_engine": {
+    "insufficient bridge ask depth": 33
+   }
+  }
+ }
+}

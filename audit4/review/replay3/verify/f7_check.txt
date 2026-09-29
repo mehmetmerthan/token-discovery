@@ -1,0 +1,9 @@
+routes traded (engine cell) on both days: 230; b1 428, b2 459
+Sunday PROFITABLE (rule)                             n= 22  Sun $   258.86  Mon $    69.39  Mon/route mean $  3.15 median $  3.04  Mon>0  17  Mon PROFITABLE   8  Mon standing   1
+Sunday fails only the gate                           n= 74  Sun $   170.58  Mon $   144.92  Mon/route mean $  1.96 median $  0.78  Mon>0  51  Mon PROFITABLE  13  Mon standing   1
+  ... of which < 10 engine trades                    n= 68  Sun $   138.26  Mon $   114.58  Mon/route mean $  1.68 median $  0.66  Mon>0  47  Mon PROFITABLE  13  Mon standing   0
+  ... of which >= 10 engine trades                   n=  6  Sun $    32.31  Mon $    30.34  Mon/route mean $  5.06 median $  1.80  Mon>0   4  Mon PROFITABLE   0  Mon standing   1
+Sunday live net > 0, not standing, tax known         n= 96  Sun $   429.44  Mon $   214.31  Mon/route mean $  2.23 median $  0.86  Mon>0  68  Mon PROFITABLE  21  Mon standing   2
+Sunday live net <= 0                                 n=129  Sun $-1,038.98  Mon $-1,098.34  Mon/route mean $ -8.51 median $ -1.73  Mon>0  44  Mon PROFITABLE   8  Mon standing   0
+gate-only Monday nets, top 5: ['$39.34', '$35.95', '$7.59', '$6.63', '$6.15']  sum without top 5: $49.26
+rule picks Monday nets, top 5: ['$25.70', '$17.48', '$17.09', '$13.18', '$12.64']  sum without top 5: $-16.70

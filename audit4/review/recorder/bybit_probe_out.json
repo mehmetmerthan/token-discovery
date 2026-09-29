@@ -1,0 +1,54 @@
+{
+ "PEPEUSDT": {
+  "dict_bids": 50,
+  "dict_asks": 50,
+  "ws_age_s": 0.16,
+  "top20_prices_equal_bid": true,
+  "top20_prices_equal_ask": true,
+  "ws_levels_absent_from_rest_within_range": [
+   0,
+   0
+  ],
+  "rest_ts": 1790635609958,
+  "ws_ts": 1790635611701
+ },
+ "DOGEUSDT": {
+  "dict_bids": 50,
+  "dict_asks": 50,
+  "ws_age_s": 0.05,
+  "top20_prices_equal_bid": true,
+  "top20_prices_equal_ask": true,
+  "ws_levels_absent_from_rest_within_range": [
+   0,
+   0
+  ],
+  "rest_ts": 1790635612046,
+  "ws_ts": 1790635612519
+ },
+ "WIFUSDT": {
+  "dict_bids": 50,
+  "dict_asks": 50,
+  "ws_age_s": 2.27,
+  "top20_prices_equal_bid": true,
+  "top20_prices_equal_ask": true,
+  "ws_levels_absent_from_rest_within_range": [
+   0,
+   0
+  ],
+  "rest_ts": 1790635611159,
+  "ws_ts": 1790635611008
+ },
+ "SUIUSDT": {
+  "dict_bids": 50,
+  "dict_asks": 50,
+  "ws_age_s": 0.83,
+  "top20_prices_equal_bid": true,
+  "top20_prices_equal_ask": true,
+  "ws_levels_absent_from_rest_within_range": [
+   0,
+   0
+  ],
+  "rest_ts": 1790635613159,
+  "ws_ts": 1790635613154
+ }
+}

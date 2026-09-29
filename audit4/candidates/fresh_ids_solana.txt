@@ -1,0 +1,16 @@
+mexc:MASKSOLUSDT:solana
+mexc:ZCATUSDT:solana
+mexc:ZYLOUSDT:solana
+mexc:EFFECTUSDT:solana
+mexc:SIUSDT:solana
+bingx:ME-USDT:solana
+gate:ATR_USDT:solana
+kucoin:SOON-USDT:solana
+gate:SOON_USDT:solana
+htx:pumpusdt:solana
+gate:MNDE_USDT:solana
+htx:ansemusdt:solana
+kucoin:A47-USDT:solana
+kucoin:NC-USDT:solana
+gate:DFDVX_USDT:solana
+mexc:CARDSUSDT:solana

@@ -1,0 +1,2 @@
+CARDS|two_point|solana:raydium:HnhpJPJgBG|CAR n=5354 landing row - decision: median 5.00 s p10 3.00 p90 7.00 | price fetch - decision: median 4.24 s p10 2.24 p90 6.24 | obs age at decision median 2.76 s | landing price == decision price 53%
+gate:CLOUD_USDT:solana                        n=5354 landing row - decision: median 5.00 s p10 3.00 p90 7.00 | price fetch - decision: median 4.24 s p10 2.23 p90 6.24 | obs age at decision median 2.76 s | landing price == decision price 86%

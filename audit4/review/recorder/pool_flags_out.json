@@ -1,0 +1,275 @@
+{
+ "stable_v2": [],
+ "unclassified": [],
+ "fee_mismatch": [
+  {
+   "chain": "base",
+   "pool": "0x17f707cf3edbbd5d9251d4bcdf9ad70a247d7b84",
+   "chain_fee_bps": 4.0,
+   "spec_fee_bps": [
+    24.5
+   ],
+   "routes": [
+    "mexc:TRUSTUSDT:base"
+   ]
+  },
+  {
+   "chain": "base",
+   "pool": "0x3f0296bf652e19bca772ec3df08b32732f93014a",
+   "chain_fee_bps": 1.0,
+   "spec_fee_bps": [
+    4.51
+   ],
+   "routes": [
+    "htx:virtualusdt:base",
+    "bingx:VIRTUAL-USDT:base"
+   ]
+  },
+  {
+   "chain": "base",
+   "pool": "0x4e829f8a5213c42535ab84aa40bd4adcce9cba02",
+   "chain_fee_bps": 20.9,
+   "spec_fee_bps": [
+    21.74
+   ],
+   "routes": [
+    "kucoin:BRETT-USDT:base"
+   ]
+  },
+  {
+   "chain": "base",
+   "pool": "0x99cf3e8bfb02c300312c53aac5d0b082e3d5975c",
+   "chain_fee_bps": 80.0,
+   "spec_fee_bps": [
+    80.2
+   ],
+   "routes": [
+    "kucoin:LAPTOP-USDT:base",
+    "gate:LAPTOP_USDT:base"
+   ]
+  },
+  {
+   "chain": "base",
+   "pool": "0xb099c658e784b41ee435d48a8eb67e8f27285c93",
+   "chain_fee_bps": 30.03,
+   "spec_fee_bps": [
+    30.39
+   ],
+   "routes": [
+    "mexc:B3USDT:base",
+    "bybit:B3USDT:base"
+   ]
+  },
+  {
+   "chain": "base",
+   "pool": "0xc1a6fbedae68e1472dbb91fe29b51f7a0bd44f97",
+   "chain_fee_bps": 100.0,
+   "spec_fee_bps": [
+    30.0,
+    100.0
+   ],
+   "routes": [
+    "CLANKER|triangular|base:uniswap:0xC1a6FBeD|CLANKER-USDT+ETH-USDT",
+    "mexc:CLANKERUSDT:base",
+    "htx:clankerusdt:base"
+   ]
+  },
+  {
+   "chain": "base",
+   "pool": "0xf1cacd7e005b9337c58aae77bc88d93c635cdf4d",
+   "chain_fee_bps": 1.0,
+   "spec_fee_bps": [
+    1.0,
+    25.0
+   ],
+   "routes": [
+    "PLAY|two_point|base:pancakeswap:0xf1CaCd7E|PLAY-USDT",
+    "mexc:PLAYUSDT:base"
+   ]
+  },
+  {
+   "chain": "base",
+   "pool": "0xff862675c47b6a2c9072dcbe2f37a78a445c4f37",
+   "chain_fee_bps": 4.2,
+   "spec_fee_bps": [
+    1.6,
+    2.6
+   ],
+   "routes": [
+    "htx:carvusdt:base",
+    "bybit:CARVUSDT:base",
+    "mexc:CARVUSDT:base"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0x08debfc510a2eb0148107da7ab8e96531323f4d4",
+   "chain_fee_bps": 1.0,
+   "spec_fee_bps": [
+    1.0,
+    25.0
+   ],
+   "routes": [
+    "XPIN|two_point|bsc:pancakeswap:0x08dEBfC5|XPIN-USDT",
+    "bingx:XPIN-USDT:bsc"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0x1e8d7ab96323953fac85ab687f5d38b45344e62d",
+   "chain_fee_bps": 5.0,
+   "spec_fee_bps": [
+    5.0,
+    25.0
+   ],
+   "routes": [
+    "CGPT|two_point|bsc:pancakeswap:0x1E8D7AB9|CGPT-USDT",
+    "bybit:CGPTUSDT:bsc",
+    "bingx:CGPT-USDT:bsc"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0x588d7cf062f4edd7c7c7f2d66fd770e03b1ea735",
+   "chain_fee_bps": 1.0,
+   "spec_fee_bps": [
+    1.0,
+    25.0
+   ],
+   "routes": [
+    "CAT|triangular|bsc:pancakeswap:0x588d7cf0|CAT-USDT+BNB-USDT",
+    "bingx:CAT-USDT:bsc",
+    "okx:CAT-USDT:bsc"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0x90166b5795250fe7f0831e844121cc91799787e9",
+   "chain_fee_bps": 1.0,
+   "spec_fee_bps": [
+    1.0,
+    25.0
+   ],
+   "routes": [
+    "STBL|two_point|bsc:pancakeswap:0x90166B57|STBL-USDT",
+    "mexc:STBLUSDT:bsc"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0x90c3c770087eb9e63ad47e99a66e260aa10c31ae",
+   "chain_fee_bps": 100.0,
+   "spec_fee_bps": [
+    25.0
+   ],
+   "routes": [
+    "4STOCK|two_point|bsc:pancakeswap:0x90c3c770|4STOCK-USDT"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0xada2d09b25bb7efd1b4fbe3b779117a9e98593c3",
+   "chain_fee_bps": 1.0,
+   "spec_fee_bps": [
+    1.0,
+    25.0
+   ],
+   "routes": [
+    "CESS|triangular|bsc:pancakeswap:0xADa2D09b|CESS-USDT+BNB-USDT",
+    "gate:CESS_USDT:bsc"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0xeee6c8b83be11e53388227f161ba9c0962e785df",
+   "chain_fee_bps": 100.0,
+   "spec_fee_bps": [
+    30.0
+   ],
+   "routes": [
+    "MARSCOIN|two_point|bsc:uniswap:0xEEE6C8b8|MARSCOIN-USDT"
+   ]
+  },
+  {
+   "chain": "bsc",
+   "pool": "0xfa7421f1ed6ad1548316a847e8437af7219a8f18",
+   "chain_fee_bps": 1.0,
+   "spec_fee_bps": [
+    1.0,
+    25.0
+   ],
+   "routes": [
+    "TA|two_point|bsc:pancakeswap:0xFA7421F1|TA-USDT",
+    "bingx:TA-USDT:bsc"
+   ]
+  },
+  {
+   "chain": "ethereum",
+   "pool": "0x241fc1cdbf9f741933e5fa515c5b884da93b81b6",
+   "chain_fee_bps": 100.0,
+   "spec_fee_bps": [
+    30.0
+   ],
+   "routes": [
+    "PIN|triangular|ethereum:uniswap:0x241fC1Cd|PIN-USDT+ETH-USDT"
+   ]
+  },
+  {
+   "chain": "ethereum",
+   "pool": "0x841820459769cd629b10a36fd12e603938cc2679",
+   "chain_fee_bps": 100.0,
+   "spec_fee_bps": [
+    30.0,
+    100.0
+   ],
+   "routes": [
+    "WLD|triangular|ethereum:uniswap:0x84182045|WLD-USDT+ETH-USDT",
+    "mexc:WLDUSDT:ethereum"
+   ]
+  }
+ ],
+ "counts": {
+  "arbitrum": {
+   "pools": 16,
+   "v2": 3,
+   "v3": 13,
+   "v4": 0,
+   "stable_v2": 0
+  },
+  "avalanche": {
+   "pools": 3,
+   "v2": 3,
+   "v3": 0,
+   "v4": 0,
+   "stable_v2": 0
+  },
+  "base": {
+   "pools": 65,
+   "v2": 18,
+   "v3": 47,
+   "v4": 0,
+   "stable_v2": 0
+  },
+  "bsc": {
+   "pools": 155,
+   "v2": 35,
+   "v3": 120,
+   "v4": 0,
+   "stable_v2": 0
+  },
+  "ethereum": {
+   "pools": 244,
+   "v2": 107,
+   "v3": 108,
+   "v4": 29,
+   "stable_v2": 0
+  },
+  "optimism": {
+   "pools": 1,
+   "v2": 0,
+   "v3": 1,
+   "v4": 0,
+   "stable_v2": 0
+  }
+ }
+}
