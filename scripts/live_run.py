@@ -307,6 +307,9 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     parser.add_argument("--hours", type=float, default=4.0)
     parser.add_argument("--max-daily-loss", type=float, default=5.0,
                         help=f"halt when the day's realised loss reaches this (at most ${RAILS_LOSS_CAP_USD:.0f})")
+    parser.add_argument("--min-profit", type=float, default=0.01,
+                        help="the least a cycle must make after fees and gas, in dollars (default $0.01; the "
+                             "engine's $0.10 is sized for large trades and made a $10 cycle need about 137 bps)")
     parser.add_argument("--slippage-bps", type=int, default=50, help="the swap's minimum output, 1-100 bps")
     parser.add_argument("--margin-bps", type=float, default=25.0,
                         help=f"how far past the decided price the hedge may fill, 0-{MAX_CEX_MARGIN_BPS:.0f} bps")
@@ -347,6 +350,8 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
         problems.append(f"--margin-bps must be 0-{MAX_CEX_MARGIN_BPS:.0f}")
     if args.cooldown < 0 or args.observe_seconds < 0:
         problems.append("--cooldown and --observe-seconds cannot be negative")
+    if not 0 <= args.min_profit <= args.notional:
+        problems.append("--min-profit must be between $0 and the notional")
     if problems:
         for problem in problems:
             print(f"  {problem}")
@@ -387,6 +392,7 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     journal.event("run_start", token=token, pool=args.pool, notional_usd=args.notional, wants_arm=args.arm,
                   max_cycles=args.max_cycles, hours=args.hours, max_daily_loss=args.max_daily_loss,
                   slippage_bps=args.slippage_bps, margin_bps=args.margin_bps, kcs_discount=args.kcs_discount,
+                  min_profit=args.min_profit,
                   rehearse_direction=args.rehearse_direction, code=journal.code_version())
     halted, why = probe_rails.is_halted()
     audit = read_jsonl(probe_rails.audit_path)
@@ -560,9 +566,11 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     print(f"  kucoin    {'key set' if credentials else 'no key: balances not read, hedge built with a placeholder'}"
           + (f", balances in '{balance_account}'" if balance_account else ""))
     print(f"  send      {'privately via ' + ', '.join(send_route) if private_route else 'public'}")
+    needs = max(condition.spread_bps, condition.breakeven_bps + 1e4 * args.min_profit / args.notional)
     print(f"  market    bid {book.best_bid:.8g} / ask {book.best_ask:.8g}, pool {reference:.8g}; a cycle needs "
-          f"a {condition.spread_bps:.1f} bps gap (break-even {condition.breakeven_bps:.1f}), fee "
-          f"{condition.taker_fee * 1e4:.1f} bps")
+          f"a {needs:.1f} bps gap (break-even {condition.breakeven_bps:.1f}, margin "
+          f"{condition.spread_bps - condition.breakeven_bps:.0f} bps, at least ${args.min_profit:.2f} a cycle), "
+          f"fee {condition.taker_fee * 1e4:.1f} bps")
     print("  balances  " + ", ".join(f"{k} {_units(v)}" for k, v in balances.items()))
     if stock is not None:
         print(f"  position  {_units(stock.position)} {base_symbol} on both venues (about "
@@ -605,7 +613,10 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     answered = False
     if args.arm:
         phrase = f"LIVE {confirmation_phrase(token, args.notional)} {secrets.randbelow(10_000):04d}"
-        answered = confirmed(phrase, ask(phrase))
+        # Asked in a thread: input() on the event loop froze the book stream
+        # for as long as the phrase took to type, and it dropped after 30 s
+        # (live session, 2026-09-30).
+        answered = confirmed(phrase, await asyncio.to_thread(ask, phrase))
     armed, problems = arming_gate(
         wanted=args.arm, wallet_can_sign=wallet.can_sign, simulated_funds=simulated,
         kucoin_key=credentials is not None, preflight_problems=preflight_problems,
@@ -648,7 +659,7 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     # refuses stops the session before it has spent anything.
     settings = Settings(
         notional=args.notional, slippage_bps=args.slippage_bps, margin_bps=args.margin_bps,
-        min_profit_usd=config.capital.min_profit_usd, max_cycles=args.max_cycles,
+        min_profit_usd=args.min_profit, max_cycles=args.max_cycles,
         until=time.time() + args.hours * 3600.0, cooldown_s=args.cooldown, observe_s=args.observe_seconds,
         kcs_discount=config.fees.kcs_discount, check_cex_funds=credentials is not None,
         force_direction=args.rehearse_direction,
@@ -664,6 +675,22 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     # -- the sale inventory on KuCoin, then the approvals -----------------------
     setup_costs: dict = {"inventory_fee": "0", "inventory_fee_currency": quote_symbol, "approval_gas_wei": 0}
     if stock is not None and stock.buy_size > 0 and not stock.problem:
+        # Priced again now, from the book and the balances as they are after
+        # the confirmation: the summary's prices can be minutes old, and a
+        # limit set from them bought nothing (live session, 2026-09-30).
+        live = venues.book() or await venues.rest_book()
+        reading_now = await rpc.read_price(chain, pool.pair_address, base, quote)
+        if live is not None and reading_now is not None:
+            snapshot_now = route.pool.repriced(
+                price_native=reading_now.price_native, reserve_base=reading_now.reserve_base,
+                reserve_quote=reading_now.reserve_quote, observed_at=reading_now.observed_at,
+                fee_bps=identity.fee_bps)
+            stock = inventory_plan(setup, Settings(notional=args.notional, margin_bps=args.margin_bps),
+                                   await venues.balances(), snapshot_now.price_usd, live[0].best_ask,
+                                   condition.taker_fee)
+        if stock.buy_size <= 0 or stock.problem:
+            print(f"  inventory: priced again, nothing to buy ({stock.problem or stock.note or 'enough held'})")
+    if stock is not None and stock.buy_size > 0 and not stock.problem:
         client_oid = new_client_oid()
         journal.event("inventory_buy", phase="placing", size=stock.buy_size, limit=stock.limit,
                       client_oid=client_oid, needed=stock.needed, held=stock.held, wallet_held=stock.wallet_held)
@@ -677,8 +704,16 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
                 setup_costs.update(inventory_fee=str(fill.fee), inventory_fee_currency=fill.fee_currency)
                 journal.event("inventory_buy", phase="filled", order_id=order.order_id, size=fill.size,
                               funds=fill.funds, fee=fill.fee, fee_currency=fill.fee_currency)
-                print(f"  inventory: bought {_units(fill.size)} {base_symbol} for {_units(fill.funds)} "
-                      f"{quote_symbol} (fee {_units(fill.fee)} {fill.fee_currency})")
+                if fill.size <= 0:
+                    print(f"  inventory: the buy filled NOTHING (no ask at or under {_units(stock.limit)}); "
+                          f"cycles that buy on chain stay unfunded until KuCoin holds {_units(stock.needed)} "
+                          f"{base_symbol}")
+                elif fill.size < stock.buy_size:
+                    print(f"  inventory: bought only {_units(fill.size)} of {_units(stock.buy_size)} {base_symbol} "
+                          f"for {_units(fill.funds)} {quote_symbol}; cycles that buy on chain may stay unfunded")
+                else:
+                    print(f"  inventory: bought {_units(fill.size)} {base_symbol} for {_units(fill.funds)} "
+                          f"{quote_symbol} (fee {_units(fill.fee)} {fill.fee_currency})")
         except OrderRejected as exc:
             print(f"  inventory: the buy was refused ({exc}); cycles that buy on chain stay unfunded")
             journal.event("inventory_buy", phase="refused", error=str(exc))

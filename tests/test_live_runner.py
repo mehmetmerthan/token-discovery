@@ -462,15 +462,20 @@ def test_a_forced_direction_never_runs_armed(tmp_path, monkeypatch):
 # -- the review of 2026-09-29 ---------------------------------------------------------------
 
 
-def test_the_inventory_is_capped_across_both_venues():
-    """The token the wallet already holds counts: one-way flow must not grow the position."""
+def test_the_inventory_is_capped_at_one_cycle_on_each_venue():
+    """The wallet's token counts: one-way flow cannot grow the position past two
+    cycles' worth, and KuCoin can still be topped up while the wallet holds the
+    other direction's share (live session, 2026-09-30)."""
     setup, settings = _setup(), Settings(notional=20.0, margin_bps=25.0)
-    full_wallet = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(0), "wallet WOD": Decimal(3900)},
-                                 0.0054, 0.00547, 0.003)
-    assert full_wallet.buy_size == 0 and "already" in full_wallet.note and full_wallet.position == Decimal(3900)
-    part = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(1000), "wallet WOD": Decimal(1500)},
+    capped = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(0), "wallet WOD": Decimal(7800)},
+                            0.0054, 0.00547, 0.003)
+    assert capped.buy_size == 0 and "cap" in capped.note and capped.position == Decimal(7800)
+    both = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(1000), "wallet WOD": Decimal(1500)},
                           0.0054, 0.00547, 0.003)
-    assert part.buy_size == (part.needed - Decimal(2500)).quantize(Decimal("0.0001"), rounding="ROUND_CEILING")
+    assert both.buy_size == both.needed - Decimal(1000)  # KuCoin topped up to one cycle despite the wallet's share
+    near = inventory_plan(setup, settings, {**FUNDED, "kucoin WOD": Decimal(0), "wallet WOD": Decimal(3900)},
+                          0.0054, 0.00547, 0.003)
+    assert near.buy_size == (2 * near.needed - Decimal(3900))  # the cap binds before KuCoin's full need
 
 
 def test_a_hedge_closing_a_settled_swap_passes_the_kill_file_and_nothing_else_does(tmp_path):
@@ -596,3 +601,44 @@ async def test_ctrl_c_cuts_a_pause_short(tmp_path, monkeypatch):
     loop.sleep = stop_soon
     await loop.pause(3600.0)
     assert loop.clock() - start < 1.0
+
+
+# -- the first live session (2026-09-30) ------------------------------------------------------
+
+
+def test_the_gap_a_cycle_needs_includes_the_minimum_profit(tmp_path, monkeypatch):
+    """$0.10 on a $10 cycle is 100 bps over break-even: the heartbeat said 67.4 while ~137 were needed."""
+    loop = _loop(tmp_path, monkeypatch, notional=10.0, min_profit_usd=0.10)
+    assert loop.needs_bps(_condition()) == pytest.approx(34.6 + 100.0)
+    cheap = _loop(tmp_path, monkeypatch, notional=10.0, min_profit_usd=0.01)
+    assert cheap.needs_bps(_condition()) == pytest.approx(64.6)  # the condition's own margin binds
+
+
+@pytest.mark.asyncio
+async def test_a_refused_signal_is_journalled_with_its_reason(tmp_path, monkeypatch):
+    from arbsim.live import journal as journal_module
+
+    refused = _opportunity()
+    refused.decision = Decision(False, refused.direction, "the cycle makes $0.05, under the $0.10 minimum")
+    path = journal_module.open_journal(tmp_path / "j", "WOD")
+    try:
+        loop = _loop(tmp_path, monkeypatch, opportunities=[refused, refused], until=1_004.0)
+        summary = await loop.run()
+    finally:
+        journal_module.close_journal()
+    lines = [__import__("json").loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    misses = [line for line in lines if line.get("event") == "near_miss"]
+    assert summary.near_misses == 2 and loop.cycle_runner.calls == 0
+    assert len(misses) == 1  # the second fell inside the 5 s rate limit
+    assert "under the $0.10 minimum" in misses[0]["reason"] and misses[0]["bids"] and misses[0]["asks"]
+
+
+def test_the_swap_may_lose_only_the_decided_profit_above_the_minimum(tmp_path, monkeypatch):
+    """Decided $0.035 on $10 with a $0.01 minimum: the swap may fill 25 bps under its quote, not 50."""
+    loop = _loop(tmp_path, monkeypatch, notional=10.0, min_profit_usd=0.01, slippage_bps=50)
+    opp = _opportunity(pnl=0.035)
+    assert loop.slippage_bps(opp) == 25
+    plan = loop.plan(opp)
+    assert plan.min_out_raw == opp.quoted_out_raw * (10_000 - 25) // 10_000
+    assert loop.slippage_bps(_opportunity(pnl=0.50)) == 50  # capped at --slippage-bps
+    assert loop.slippage_bps(_opportunity(pnl=0.0101)) == 1  # never zero: a swap needs some room

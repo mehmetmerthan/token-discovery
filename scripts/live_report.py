@@ -459,6 +459,17 @@ def session(rows, slices) -> list[str]:
     unfunded = every(rows, "unfunded")
     if unfunded:
         out.append(f"  {len(unfunded)} trade signals not funded; the last: {unfunded[-1].get('problem')}")
+    misses = every(rows, "near_miss")
+    if misses:
+        out.append(f"  {len(misses)} near misses journalled (the condition met, the priced cycle refused), by reason:")
+        reasons: dict[str, list] = {}
+        for row in misses:
+            # the reason without its figures, so equal causes group together
+            key = "".join(ch if not ch.isdigit() else "#" for ch in str(row.get("reason")))[:90]
+            reasons.setdefault(key, []).append(row)
+        for key, group in sorted(reasons.items(), key=lambda item: -len(item[1])):
+            widest = max(float(row.get("edge_bps") or 0.0) for row in group)
+            out.append(f"    {len(group):>4} x  {key}  (widest gap {widest:+.1f} bps)")
     return out
 
 

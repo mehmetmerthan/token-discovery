@@ -69,6 +69,24 @@ Commands run from `C:\Projects\Finance\token-discovery-live` in CMD, with
    `python -m scripts.live_status --live-dir runs/live --symbol WOD-USDT`; keep
    `runs\live\journal\` and `runs\live\live_run.jsonl`.
 
+**What a cycle needs.** The gap must clear two thresholds:
+- **The engine's condition:** break-even plus a 30 bps margin. For WOD at
+  $10 that is about 67 bps.
+- **`--min-profit`:** at least this much after fees and gas, default $0.01.
+
+The engine's own default minimum, $0.10, is sized for large trades. At $10
+it demanded about 137 bps, so the first live session (2026-09-30, 4 h)
+refused every signal it saw. The status line prints the larger of the two
+thresholds. A signal the priced cycle refuses is a "near miss": it goes to
+the journal with its reason and the book, and to the screen at most once a
+minute. `live_report` groups near misses by reason.
+
+**The swap may lose only the decided profit above the minimum.** Its
+minimum output is set that far below the quote, and never more than
+`--slippage-bps`. If the pool moves further before the block, the swap is
+refused at its simulation (free) or reverts (the gas). The first dry run
+saw the pool move 22.3 bps against a decided $0.035 cycle within 0.37 s.
+
 **What it does by itself:** it reads the book (websocket) and the pool
 every second and takes `live_once`'s decision on them. When the decision
 is to trade and both venues can fund that direction, it runs one cycle:
@@ -78,10 +96,21 @@ venues, records the market for `--observe-seconds`, and waits
 Cycles in opposite directions refill each other.
 
 **The position.** The WOD it holds is yours to carry: its price moves are
-not hedged, and the loss limit counts only realised P&L. The inventory buy
-tops up only what the two venues together lack for one cycle, so one-way
-flow moves WOD between them without growing the position. The summary
-prints the position and its dollar value each session.
+not hedged, and the loss limit counts only realised P&L. The position is
+capped at one cycle's worth on each venue, two in total:
+- one on KuCoin, for a cycle that buys on chain;
+- one in the wallet, for a cycle that sells on chain.
+
+The inventory buy tops KuCoin up only within that cap, priced from the book
+at the moment it is placed. The first session priced it from the summary,
+seven minutes earlier, and it bought nothing. The summary prints the
+position and its dollar value each session.
+
+**Both directions need both venues funded.** On 2026-09-30, 11 of the 12
+signals were buy on KuCoin, sell on chain. That direction sells WOD from
+the wallet, and the wallet held none. For both directions at $10:
+- the wallet holds about $10 of USDT and about $10 of WOD;
+- KuCoin holds about $10.50 of WOD and about $10.50 of USDT.
 
 **What it never does:**
 - withdraw, or move money between the venues;
@@ -605,15 +634,27 @@ key file. Arming is confined to `scripts/live_run.py`:
     option. Feeding the gate `confirmed=True`, an empty problem list or a
     fake wallet makes one of them fail (each tried, 2026-09-29).
 
-Before the first armed run, these items are open:
+What the first armed session (2026-09-30, 17:39–21:39 UTC) showed on
+the real venues:
+- **The KuCoin order path works.** One IOC buy went through
+  `POST /api/v1/hf/orders/sync` in 0.40 s. It was unfilled, since its limit
+  was stale, and the answer read `status done, dealSize 0, canceledSize
+  76.5`. The order's record (`GET /api/v1/hf/orders/{id}`, 0.41 s) read
+  `dealSize 0, dealFunds 0, fee 0, feeCurrency USDT`. Both were booked
+  correctly.
+- **The private send route works.** Two approvals went to BlockRazor, which
+  accepted each in about 0.09 s. They were mined 0.9 s and 1.3 s after the
+  send, at positions 18 and 33 in their blocks, for 46,206 and 46,977 gas
+  at 0.05 gwei ($0.0036 together).
 
-- **KuCoin's current endpoints, seen only in their documentation.** The
-  trader was ported to `/api/v1/hf/orders*` on 2026-09-29, and every fake
-  in the tests answers as KuCoin's documentation shows. Not yet seen on a
-  real account: what the clientOid lookup answers for an order it cannot
-  show, which code a short balance draws (102421, 200004 or 400100 are all
-  read as refusals), what an unfilled IOC's record says, and what the
-  fill's `fee` and `feeCurrency` say with KCS pay on. Run
+Still open:
+
+- **KuCoin, not yet seen on a real account:**
+  - what the clientOid lookup answers for an order it cannot show;
+  - which code a short balance draws (102421, 200004 or 400100 are all
+    read as refusals);
+  - what a fill's `fee` and `feeCurrency` say with KCS pay on;
+  - a filled IOC's record. Run
   `kucoin_preflight` with the operator's key before anything else, and
   again on the day. If the authorising session wants the signed order path
   proven without trading, KuCoin's `POST /api/v1/hf/orders/test` accepts

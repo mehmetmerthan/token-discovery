@@ -82,6 +82,11 @@ MAX_READ_ERRORS_IN_A_ROW = 120
 """Failed market reads in a row (about two minutes at one a second) after
 which the loop stops rather than watching a market it cannot see."""
 
+POSITION_CAP_CYCLES = 2
+"""The token held on both venues together is capped at this many hedges' worth:
+one on KuCoin for a cycle that buys on chain, one in the wallet for a cycle
+that sells there."""
+
 INVENTORY_PRICE_ROOM = Decimal("1.03")
 """The sale inventory is sized for the notional at the pool's price less 3%:
 a cheaper pool buys more tokens for the same dollars, and the hedge sells
@@ -308,13 +313,16 @@ def inventory_plan(
     the delivery headroom the preflight always asks for.  The buy is an IOC
     limit ``--margin-bps`` above the best ask, like every order here.
 
-    The position is capped at that one hedge's worth *across both venues*.
-    A cycle that buys on chain moves the token from KuCoin to the wallet, so
-    under one-way flow KuCoin runs short while the wallet fills up; buying
-    KuCoin's shortfall again every session would grow an unhedged position
-    the loss limit never sees (review, 2026-09-29).  Only what the two
-    venues together lack is bought; the token already in the wallet goes
-    back through a cycle that sells on chain.
+    The position is capped at one hedge's worth *on each venue* -- KuCoin's
+    for a cycle that buys on chain, the wallet's for one that sells there --
+    so both directions can be funded and the total stays bounded.  A cycle
+    that buys on chain moves the token from KuCoin to the wallet, so under
+    one-way flow KuCoin runs short while the wallet fills up; buying
+    KuCoin's shortfall again every session without a cap would grow an
+    unhedged position the loss limit never sees (review, 2026-09-29).  The
+    first cap, one hedge's worth across both venues, left KuCoin unable to
+    hedge whenever the wallet held the other direction's share (live
+    session, 2026-09-30).
     """
     rules = setup.rules
     base_size = sale_size(settings.notional, reference, rules) * INVENTORY_PRICE_ROOM
@@ -324,13 +332,14 @@ def inventory_plan(
     if held >= needed:
         return InventoryPlan(needed=needed, held=held, buy_size=Decimal(0), limit=Decimal(0), cost=Decimal(0),
                              wallet_held=wallet)
-    shortfall = needed - held - wallet
+    shortfall = min(needed - held, POSITION_CAP_CYCLES * needed - held - wallet)
     if shortfall <= 0:
         return InventoryPlan(
             needed=needed, held=held, buy_size=Decimal(0), limit=Decimal(0), cost=Decimal(0), wallet_held=wallet,
             note=(f"the position is already {format_decimal(held + wallet)} {setup.base_symbol} "
-                  f"({format_decimal(wallet)} in the wallet), so none is bought: cycles that buy on chain wait "
-                  f"until one that sells on chain moves {setup.base_symbol} back to KuCoin"),
+                  f"({format_decimal(wallet)} in the wallet), the cap of {POSITION_CAP_CYCLES} cycles' worth, so "
+                  f"none is bought: cycles that buy on chain wait until one that sells on chain moves "
+                  f"{setup.base_symbol} back to KuCoin"),
         )
     margin = to_decimal(settings.margin_bps) / Decimal(10_000)
     limit = rules.round_price(to_decimal(best_ask) * (1 + margin), "buy")
@@ -456,12 +465,16 @@ class Summary:
     exposed: int = 0
     refused: int = 0
     skipped_unfunded: int = 0
+    near_misses: int = 0
+    """Looks in which the engine's condition pointed a way and the priced
+    cycle was refused (minimum profit, a book that cannot take the hedge)."""
     pnl_usd: float = 0.0
     stopped: str = ""
 
     def line(self) -> str:
         return (f"{self.cycles} cycles ({self.sent} sent, {self.complete} complete, {self.exposed} exposed), "
-                f"{self.refused} refused before sending, realised P&L ${self.pnl_usd:,.4f}")
+                f"{self.refused} refused before sending, {self.near_misses} near misses, "
+                f"{self.skipped_unfunded} signals not funded, realised P&L ${self.pnl_usd:,.4f}")
 
 
 class LiveLoop:
@@ -507,6 +520,8 @@ class LiveLoop:
         self._last_heartbeat = 0.0
         self._last_refresh = 0.0
         self._last_unfunded: dict[str, float] = {}
+        self._last_near_miss: dict[str, float] = {}
+        self._last_near_miss_shown: dict[str, float] = {}
         self._gas_price = 0
 
     # -- stops -------------------------------------------------------------------------
@@ -588,6 +603,7 @@ class LiveLoop:
             self._gas_price = await self.venues.gas_price()
             self._market_problem = await self.venues.market_problem()
             self._last_refresh = now
+            journal.event("balances", balances=self.balances, gas_price_wei=self._gas_price)
             if self._market_problem:
                 return
         got = self.venues.book()
@@ -619,6 +635,8 @@ class LiveLoop:
                 self.setup, self.config, self.settings, book, reading, self.venues.quote, now=self.clock(),
                 book_age=age, book_source=source,
             )
+        if opp is not None and not opp.decision.trade:
+            self._near_miss(now, opp, book)
         if opp is None or not opp.decision.trade:
             await self.pause(self.settings.interval_s)
             return
@@ -643,25 +661,67 @@ class LiveLoop:
             raise
         await self.pause(self.settings.cooldown_s)
 
+    def needs_bps(self, condition: TakerCondition) -> float:
+        """The gap a cycle needs: the engine's condition (break-even plus its
+        margin), or break-even plus the minimum profit at this notional,
+        whichever is wider.  The heartbeat showed only the first while the
+        $0.10 minimum made a $10 cycle need about 137 bps (live session,
+        2026-09-30)."""
+        floor = condition.breakeven_bps + 1e4 * self.settings.min_profit_usd / max(self.settings.notional, 1e-9)
+        return max(condition.spread_bps, floor)
+
     def _heartbeat(self, now: float, book: object, reading: object, condition: TakerCondition) -> None:
         if now - self._last_heartbeat < self.settings.heartbeat_s:
             return
         self._last_heartbeat = now
+        needs = self.needs_bps(condition)
         self.out(f"  {time.strftime('%H:%M:%S')}  bid {book.best_bid:.8g} ask {book.best_ask:.8g}  pool "
-                 f"{condition.reference:.8g}  gap {condition.edge_bps:+.1f} bps (needs {condition.spread_bps:.1f})"
+                 f"{condition.reference:.8g}  gap {condition.edge_bps:+.1f} bps (needs {needs:.1f})"
                  f"  cycles {self.summary.cycles}/{self.settings.max_cycles}  P&L ${self.summary.pnl_usd:,.4f}")
         journal.event("watch", best_bid=book.best_bid, best_ask=book.best_ask, pool=condition.reference,
-                      edge_bps=round(condition.edge_bps, 2), needs_bps=round(condition.spread_bps, 2),
-                      direction=condition.direction, block=getattr(reading, "block", None))
+                      edge_bps=round(condition.edge_bps, 2), needs_bps=round(needs, 2),
+                      condition_bps=round(condition.spread_bps, 2), direction=condition.direction,
+                      block=getattr(reading, "block", None))
+
+    def _near_miss(self, now: float, opp: Opportunity, book: object) -> None:
+        """The condition pointed a way and the priced cycle was refused: why,
+        with the book it was priced on, at most once every 5 s a direction in
+        the journal and once a minute on the screen."""
+        self.summary.near_misses += 1
+        if now - self._last_near_miss.get(opp.direction, 0.0) >= 5.0:
+            self._last_near_miss[opp.direction] = now
+            journal.event("near_miss", direction=opp.direction, reason=opp.decision.reason,
+                          edge_bps=round(opp.condition.edge_bps, 2), executable=opp.priced.as_dict(),
+                          bids=book_fields(book, 10).get("bids"), asks=book_fields(book, 10).get("asks"),
+                          pool=opp.condition.reference, book_age_s=round(opp.book_age, 3),
+                          book_source=opp.book_source)
+        if now - self._last_near_miss_shown.get(opp.direction, 0.0) >= 60.0:
+            self._last_near_miss_shown[opp.direction] = now
+            self.out(f"  {time.strftime('%H:%M:%S')}  gap {opp.condition.edge_bps:+.1f} bps met the condition "
+                     f"({opp.direction}) but was not traded: {opp.decision.reason}")
 
     # -- one cycle ------------------------------------------------------------------------
+
+    def slippage_bps(self, opp: Opportunity) -> int:
+        """How far below its quote the swap may fill: the decided profit above
+        the minimum, in bps of the notional, and never more than
+        ``--slippage-bps``.  A pool that moves further between the decision
+        and the block would take the cycle under the minimum, so the swap is
+        refused at its simulation (free) or reverts (the gas) instead.  On
+        the first live dry run the pool moved 22.3 bps against a decided
+        $0.035 cycle within 0.37 s, and a flat 50 bps minimum would have sent
+        it anyway (2026-10-01)."""
+        if opp.forced:
+            return self.settings.slippage_bps
+        room = ((opp.priced.pnl_usd or 0.0) - self.settings.min_profit_usd) / max(self.settings.notional, 1e-9)
+        return max(1, min(self.settings.slippage_bps, int(room * 1e4)))
 
     def plan(self, opp: Opportunity) -> SwapPlan:
         s = self.setup
         token_in, token_out, _, _, _, _ = s.sides(opp.direction)
         return SwapPlan(
             chain=s.chain, dex=s.dex, kind=s.kind, token_in=token_in, token_out=token_out,
-            amount_in_raw=opp.amount_in_raw, min_out_raw=min_out_raw(opp.quoted_out_raw, self.settings.slippage_bps),
+            amount_in_raw=opp.amount_in_raw, min_out_raw=min_out_raw(opp.quoted_out_raw, self.slippage_bps(opp)),
             quoted_out_raw=opp.quoted_out_raw, recipient=self.wallet_address, fee_bps=s.fee_bps, stable=s.stable,
             pool_factory=s.pool_factory or s.factory, quote_token=s.quote, quote_usd=1.0,
         )
@@ -673,7 +733,7 @@ class LiveLoop:
         journal.event("decision", trade=True, direction=opp.direction, reason=opp.decision.reason,
                       forced=opp.forced, executables={opp.direction: opp.priced.as_dict()}, tokens=tokens,
                       amount_in_raw=opp.amount_in_raw, quoted_out_raw=opp.quoted_out_raw,
-                      condition=asdict(opp.condition))
+                      slippage_bps=self.slippage_bps(opp), condition=asdict(opp.condition))
         journal.event("market", phase="send", book_source=opp.book_source, book_age_s=round(opp.book_age, 3),
                       **book_fields(opp.book), pool_price_native=opp.reading.price_native,
                       pool_reserve_base=opp.reading.reserve_base, pool_reserve_quote=opp.reading.reserve_quote,
