@@ -78,6 +78,7 @@ from arbsim.live.dex_quote import quote_exact_in  # noqa: E402
 from arbsim.live.evm_trade import CHAIN_IDS, EvmTrader, PrivateSendRpc, SwapPlan, UnsafePlan, current_fees  # noqa: E402
 from arbsim.live.journal import Tape  # noqa: E402
 from arbsim.live.kucoin_trade import (  # noqa: E402
+    FUNDING,
     KuCoinTrader,
     OrderRejected,
     OrderUncertain,
@@ -215,6 +216,10 @@ class Venues:
             got = await self.cex.balances(self.balance_account)
             for currency in kucoin_currencies(s.base_symbol, s.quote_symbol):
                 held[f"kucoin {currency}"] = got.get(currency, Decimal(0))
+            # KCS pays the discounted fee from the Trading or the Funding
+            # account (KuCoin's help page says both): the two together
+            funding = await self.cex.balances(FUNDING)
+            held["kucoin KCS"] = held.get("kucoin KCS", Decimal(0)) + funding.get("KCS", Decimal(0))
         return held
 
     def prices(self) -> dict[str, float]:

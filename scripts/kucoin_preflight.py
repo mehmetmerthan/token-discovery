@@ -44,7 +44,15 @@ import aiohttp
 
 from arbsim.config import Config, FeeConfig
 from arbsim.live.credentials import KuCoinCredentials, MissingCredentials, require_kucoin
-from arbsim.live.kucoin_trade import KuCoinTrader, Preflight, format_decimal, to_decimal
+from arbsim.live.kucoin_trade import (
+    FUNDING,
+    KuCoinTrader,
+    OrderRejected,
+    OrderUncertain,
+    Preflight,
+    format_decimal,
+    to_decimal,
+)
 
 TIMEOUT_SECONDS = 15.0
 
@@ -72,12 +80,12 @@ def fee_lines(report: Preflight, fees: FeeConfig) -> tuple[list[str], list[str]]
     """Each symbol's taker fee three ways, and a warning wherever they differ.
 
     The account's own rate (``/api/v1/trade-fees``), the class fee the engine
-    reads from the ticker, and what ``live_once``'s decision charges: the
-    class fee less the KCS discount when ``fees.holds_kcs`` is on.
-    ``live_once`` builds its configuration from the code's defaults
-    (``Config()``), not from config.yaml, so those defaults are what it uses.
+    reads from the ticker, and what ``live_run``'s decision charges: the class
+    fee less the KCS discount with ``--kcs-discount`` (``fees.holds_kcs``).
+    The account's rate never shows the KCS discount: KuCoin applies it after
+    the fill, as a KCS deduction or rebate.
     """
-    lines = ["  taker fee (the account's own; the class fee the engine reads; what live_once decides with)"]
+    lines = ["  taker fee (the account's own; the class fee the engine reads; what live_run decides with)"]
     warnings: list[str] = []
     discount = to_decimal(fees.kcs_discount) if fees.holds_kcs else Decimal(0)
     for symbol, check in report.fees.items():
@@ -95,23 +103,22 @@ def fee_lines(report: Preflight, fees: FeeConfig) -> tuple[list[str], list[str]]
                 "class before trading"
             )
         if check.taker is not None and decided is not None and check.taker != decided:
-            warnings.append(
-                f"{symbol}: live_once decides at {_percent(decided)} and the account is charged "
-                f"{_percent(check.taker)} per order"
-                + (
-                    "; the difference is the KCS discount, which live_once applies from its code "
-                    "defaults (holds_kcs; it does not read config.yaml) and which KuCoin pays only as "
-                    "a rebate with 'Pay Fees with KCS' on. For the $10-50 test turn that off and "
-                    "expect the decision to be optimistic by the difference"
-                    if discount and check.class_taker is not None and check.taker == check.class_taker
-                    else ""
+            if discount and check.class_taker is not None and check.taker == check.class_taker:
+                lines.append(
+                    f"    {'':<14} the account's rate is before the KCS discount, which KuCoin applies after "
+                    "each fill (with 'Pay Fees with KCS' on and KCS held); the first real fill shows how"
                 )
-            )
+            else:
+                warnings.append(
+                    f"{symbol}: live_run decides at {_percent(decided)} and the account is charged "
+                    f"{_percent(check.taker)} per order"
+                )
     return lines, warnings
 
 
 def report_lines(
-    report: Preflight, symbols: list[str], needs: dict[str, Decimal], fees: FeeConfig | None = None
+    report: Preflight, symbols: list[str], needs: dict[str, Decimal], fees: FeeConfig | None = None,
+    funding: dict[str, Decimal] | None = None,
 ) -> list[str]:
     """What the operator reads.  Nothing here is a credential."""
 
@@ -160,10 +167,17 @@ def report_lines(
             "price protection "
             + ("not stated" if rules.price_limit_rate is None else _percent(rules.price_limit_rate))
         )
+    trade_kcs = report.balances.get("KCS", Decimal(0))
+    funding_kcs = (funding or {}).get("KCS", Decimal(0))
+    lines.append(f"  KCS (fee)         trading {format_decimal(trade_kcs)}, funding "
+                 + (format_decimal(funding_kcs) if funding is not None else "not read"))
     warnings: list[str] = []
+    fees = fees or Config().fees
     if report.fees:
-        more, warnings = fee_lines(report, fees or Config().fees)
+        more, warnings = fee_lines(report, fees)
         lines.extend(more)
+    if fees.holds_kcs and trade_kcs + funding_kcs <= 0:
+        warnings.append("--kcs-discount is asked for, and the account holds no KCS: KuCoin charges the full fee")
     if warnings:
         lines.append("WARNINGS (not refusals; read each):")
         lines.extend(f"  - {warning}" for warning in warnings)
@@ -195,7 +209,11 @@ async def run(
     """
     trader = KuCoinTrader(session, credentials, armed=False)
     report = await trader.preflight(symbols, needs)
-    return (0 if report.ok else 1), report_lines(report, symbols, needs, fees)
+    try:
+        funding = await trader.balances(FUNDING)
+    except (OrderRejected, OrderUncertain):
+        funding = None
+    return (0 if report.ok else 1), report_lines(report, symbols, needs, fees, funding)
 
 
 async def main(argv: list[str] | None = None) -> int:

@@ -684,6 +684,46 @@ def kcs_fee_reading(
     return reading, widened
 
 
+def kcs_rebate_reading(
+    expected: dict[str, Decimal],
+    outcome: object,
+    *,
+    base_symbol: str,
+    quote_symbol: str,
+    cex_price: float,
+    prices_usd: dict[str, float],
+    kcs_discount: float,
+) -> tuple[dict[str, Decimal], dict[str, Decimal]] | None:
+    """The balances if KuCoin charged the whole fee in the market's currency
+    and paid the discount back in KCS.
+
+    The same help page also says it this way: "the 20% discount is offered in
+    rebate.  For instance, if your trading fee was 1.00 USDT paid using KCS,
+    you'll receive 0.20 USDT back in KCS" (kucoin.com/support/30380295503769).
+    The two descriptions disagree and neither has been seen on a real fill, so
+    the reconciliation accepts either; ``None`` when this one does not apply.
+    """
+    fill = getattr(outcome, "fill", None) or {}
+    if not fill or "kucoin KCS" not in expected:
+        return None
+    fee = to_decimal(str(fill.get("fee") or "0"))
+    currency = str(fill.get("feeCurrency") or quote_symbol).upper()
+    kcs_usd = prices_usd.get("KCS") or 0.0
+    if fee <= 0 or currency == "KCS" or not kcs_usd > 0:
+        return None
+    if currency == quote_symbol.upper():
+        fee_usd = fee * to_decimal(prices_usd.get(quote_symbol) or 1.0)
+    elif currency == base_symbol.upper():
+        fee_usd = fee * to_decimal(cex_price) * to_decimal(prices_usd.get(quote_symbol) or 1.0)
+    else:
+        return None
+    rebate_kcs = fee_usd * to_decimal(kcs_discount) / to_decimal(kcs_usd)
+    reading = dict(expected)
+    reading["kucoin KCS"] = reading["kucoin KCS"] + rebate_kcs
+    widened = {"kucoin KCS": KCS_TOLERANCE + rebate_kcs * KCS_CONVERSION_TOLERANCE}
+    return reading, widened
+
+
 def reconcile_cycle(
     expected: dict[str, Decimal],
     actual: dict[str, Decimal],

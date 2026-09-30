@@ -192,6 +192,8 @@ OPEN_ORDERS_PAGES = 4
 
 CLASSIC_TRADE = "trade"
 HF_TRADE = "trade_hf"
+FUNDING = "main"
+"""KuCoin's Funding account, which the API calls ``main``."""
 """The two account types a classic account's spot balances can be under;
 ``GET /api/v1/hf/accounts/opened`` says which (true: ``trade_hf``)."""
 
@@ -924,10 +926,12 @@ class KuCoinTrader:
         is how an account double-commits.  ``account_type`` is ``trade`` or
         ``trade_hf``; without one, the account's own (``balance_account``,
         read now unless the preflight or an earlier call already did), since
-        asking the wrong one reads empty, not an error.
+        asking the wrong one reads empty, not an error.  ``main`` (the
+        Funding account) is read for KCS alone: KuCoin may take the KCS fee
+        deduction from it (support article 30380295503769).
         """
         account = account_type or self._balance_account or await self.balance_account()
-        if account not in (CLASSIC_TRADE, HF_TRADE):
+        if account not in (CLASSIC_TRADE, HF_TRADE, FUNDING):
             raise OrderRejected(f"unknown trading account {account!r}")
         payload = await self._get_signed(f"/api/v1/accounts?type={account}")
         balances: dict[str, Decimal] = {}

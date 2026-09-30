@@ -61,6 +61,7 @@ from .once import (
     expected_after,
     gas_budget_wei,
     kcs_fee_reading,
+    kcs_rebate_reading,
     min_out_raw,
     quote_raw_for_usd,
     raw_from_units,
@@ -383,11 +384,17 @@ def reconcile(
         base_decimals=setup.base_decimals, quote_decimals=setup.quote_decimals,
         base_increment=setup.rules.base_increment, gas_allowance_wei=gas_budget_wei(gas_price_wei, True),
     )
+    # With "Pay Fees with KCS" on, KuCoin's help page describes the fee two
+    # ways, and neither has been seen on a real fill: each is accepted.
+    # "kucoin KCS" is the Trading and Funding accounts together, since the
+    # page also says the KCS may come from either (live_run's Venues).
     alternatives = []
-    reading = kcs_fee_reading(expected, outcome, base_symbol=setup.base_symbol, quote_symbol=setup.quote_symbol,
-                              cex_price=opp.cex_price, prices_usd=prices, kcs_discount=kcs_discount)
-    if reading is not None:
-        alternatives.append(("the fee paid in KCS at the discount", *reading))
+    for name, build in (("the fee paid in KCS at the discount", kcs_fee_reading),
+                        ("the fee paid in full, the discount rebated in KCS", kcs_rebate_reading)):
+        reading = build(expected, outcome, base_symbol=setup.base_symbol, quote_symbol=setup.quote_symbol,
+                        cex_price=opp.cex_price, prices_usd=prices, kcs_discount=kcs_discount)
+        if reading is not None:
+            alternatives.append((name, *reading))
     return reconcile_cycle(expected, after, tolerances, alternatives)
 
 
