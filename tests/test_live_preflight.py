@@ -440,16 +440,18 @@ class TestTheCommand:
         assert all(method == "GET" for method, _, _ in account.requests)
 
     @pytest.mark.asyncio
-    async def test_the_kcs_discount_live_once_assumes_is_a_warning(self):
-        """live_once builds Config() from the code's defaults, which apply the
-        KCS discount: it decides at 0.24% where the account pays 0.3%."""
+    async def test_the_kcs_discount_is_shown_and_warned_when_no_kcs_is_held(self):
+        """Fees with the KCS discount (--kcs-discount; the code's defaults hold
+        it too): the decision is 0.24% where the account's rate is 0.3%, since
+        KuCoin applies the discount after the fill -- said as a note, not a
+        warning -- and an account holding no KCS gets the full fee: warned."""
         from scripts.kucoin_preflight import run
 
         status, lines = await run(Account(), CREDS, ["POP-USDT"], {})
         text = "\n".join(lines)
         assert status == 0
-        assert "decision 0.24%" in text
-        assert "WARNINGS" in text and "KCS" in text and "config.yaml" in text
+        assert "decision 0.24%" in text and "before the KCS discount" in text
+        assert "WARNINGS" in text and "holds no KCS" in text
 
     @pytest.mark.asyncio
     async def test_it_fails_a_key_that_can_withdraw(self):
