@@ -387,12 +387,22 @@ class TestTheReconciliationIsSizedToTheCycle:
         differences, reading = reconcile_cycle(expected, actual, _tolerances(), _kcs(expected, outcome))
         assert differences == [] and reading == "fee in KCS"
 
-    def test_a_kcs_deduction_of_the_whole_fee_is_not_that_reading(self):
+    def test_a_kcs_deduction_beyond_the_fee_is_not_that_reading(self):
+        """The share of the fee KuCoin takes in KCS is a range since the first
+        live fill paid 56%, not the 80% its help page states (2026-10-01); a
+        deduction worth more than the fee is still not a fee."""
         _, expected, outcome = _books()
         actual = dict(expected)
         actual["kucoin USDT"] += Decimal("0.12")
-        actual["kucoin KCS"] -= Decimal("0.12") / Decimal(10)
+        actual["kucoin KCS"] -= Decimal("0.12") * Decimal("1.5") / Decimal(10)
         assert reconcile_cycle(expected, actual, _tolerances(), _kcs(expected, outcome))[0]
+
+    def test_the_share_the_first_live_fill_paid_is_that_reading(self):
+        _, expected, outcome = _books()
+        actual = dict(expected)
+        actual["kucoin USDT"] += Decimal("0.12")
+        actual["kucoin KCS"] -= Decimal("0.12") * Decimal("0.56") / Decimal(10)
+        assert reconcile_cycle(expected, actual, _tolerances(), _kcs(expected, outcome))[0] == []
 
     def test_a_balance_not_read_after_the_cycle_is_a_difference(self):
         _, expected, _ = _books()

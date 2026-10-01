@@ -60,7 +60,7 @@ def test_the_fee_paid_in_usdt_as_reported():
 def test_the_fee_rebated_in_usdt_and_taken_in_kcs_at_the_discount():
     paid_kcs = FEE * Decimal("0.8") / Decimal(str(KCS_USD))
     differences, reading = _reconcile({"kucoin KCS": Decimal("0.3") - paid_kcs})
-    assert differences == [] and reading == "the fee paid in KCS at the discount"
+    assert differences == [] and reading == "the fee paid in KCS"
 
 
 def test_the_fee_paid_in_full_and_the_discount_rebated_in_kcs():
@@ -95,3 +95,22 @@ def test_the_preflight_warns_when_the_discount_is_asked_for_and_no_kcs_is_held()
     fees.holds_kcs = True
     lines = "\n".join(kucoin_preflight.report_lines(_report("0"), ["WOD-USDT"], {}, fees, funding={}))
     assert "holds no KCS" in lines
+
+
+def test_the_first_live_fill_reconciles_and_its_fee_is_valued_as_paid(tmp_path, monkeypatch):
+    """2026-10-01: a 0.026827524 USDT fee reported, USDT not charged, 0.00203928 KCS taken
+    at a KCS price of 7.3775 -- 56% of the fee, not the 80% the help page states."""
+    from .test_live_runner import _loop
+
+    before, after, outcome, opp = _cycle()
+    fee = Decimal("0.026827524")
+    outcome.fill = {**outcome.fill, "fee": str(fee)}
+    prices = {"USDT": 1.0, "BNB": 600.0, "KCS": 7.3775}
+    after = {**after, "kucoin KCS": Decimal("0.3") - Decimal("0.00203928")}
+    differences, reading = reconcile(_setup(), before, after, outcome, opp, prices=prices,
+                                     gas_price_wei=50_000_000, kcs_discount=0.2)
+    assert differences == [] and reading == "the fee paid in KCS"
+    loop = _loop(tmp_path, monkeypatch)
+    monkeypatch.setattr(loop.venues, "prices", lambda: prices)
+    loop._fee_as_paid(before, after, outcome)
+    assert loop.summary.fee_correction_usd == pytest.approx(float(fee) - 0.00203928 * 7.3775)

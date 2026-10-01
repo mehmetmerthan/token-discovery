@@ -154,6 +154,7 @@ approve before every swap; it is topped up when fewer than two cycles remain."""
 
 TICKERS_EVERY_S = 300.0
 RULES_EVERY_S = 300.0
+BALANCE_READ_ATTEMPTS = 4
 STREAM_WAIT_S = 10.0
 WALLET_LOCKS = Path(tempfile.gettempdir()) / "arbsim-wallet-locks"
 """One armed session per wallet, whatever its --live-dir: two would share the
@@ -185,6 +186,7 @@ class Venues:
         self.kucoin, self.wallet_address = kucoin, wallet_address
         self.kucoin_reads, self.balance_account = kucoin_reads, balance_account
         self.tickers, self._tickers_at = tickers, time.time()
+        self.min_block = 0
 
     def book(self):
         return self.stream.book(self.setup.symbol)
@@ -204,15 +206,37 @@ class Venues:
                                       0.0, kind=s.kind, fee_bps=s.fee_bps, stable=s.stable, factory=s.factory)
         return quoted.amount_out_raw if quoted is not None else None
 
+    def note_block(self, block: int) -> None:
+        """A swap of ours was mined in ``block``: no balance is read older than it."""
+        self.min_block = max(self.min_block, int(block or 0))
+
     async def balances(self) -> dict[str, Decimal]:
+        """Both venues' balances.  The wallet's three are read at one block,
+        never older than the last block a swap of ours was mined in: public
+        endpoints sit behind load balancers whose nodes lag one another, and
+        three "latest" reads once mixed two heights -- the token after the
+        swap, the dollars and the gas coin before it (2026-10-01).  A node
+        that does not have the block yet is asked again."""
         s = self.setup
-        held = {
-            f"wallet {s.base_symbol}": units_from_raw(await self.reader.balance(s.chain, s.base), s.base_decimals),
-            f"wallet {s.quote_symbol}": units_from_raw(await self.reader.balance(s.chain, s.quote),
-                                                       s.quote_decimals),
-            f"wallet {s.native}": units_from_raw(await self.reader.rpc.native_balance(s.chain, self.wallet_address),
-                                                 18),
-        }
+        last: Exception | None = None
+        for attempt in range(BALANCE_READ_ATTEMPTS):
+            if attempt:
+                await asyncio.sleep(0.5)
+            try:
+                tag = hex(max(await self.rpc.block_number(s.chain), self.min_block))
+                held = {
+                    f"wallet {s.base_symbol}": units_from_raw(
+                        await self.reader.balance(s.chain, s.base, tag), s.base_decimals),
+                    f"wallet {s.quote_symbol}": units_from_raw(
+                        await self.reader.balance(s.chain, s.quote, tag), s.quote_decimals),
+                    f"wallet {s.native}": units_from_raw(
+                        await self.reader.rpc.native_balance(s.chain, self.wallet_address, tag), 18),
+                }
+                break
+            except RpcError as exc:
+                last = exc
+        else:
+            raise last or RpcError("the wallet's balances could not be read")
         if self.kucoin_reads:
             got = await self.cex.balances(self.balance_account)
             for currency in kucoin_currencies(s.base_symbol, s.quote_symbol):

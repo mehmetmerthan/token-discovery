@@ -717,3 +717,14 @@ async def test_the_loop_values_both_ends_and_the_report_prints_the_split(tmp_pat
     assert split["outside_cycles"] == pytest.approx(0.0, abs=1e-9)
     text = "\n".join(live_report.price_or_trading(live_report.load(path)))
     assert "from prices" in text and "booked by the cycles (the arbitrage): +$0.0500" in text
+
+
+def test_the_gap_at_the_pools_quote_is_what_a_cycle_could_use():
+    """2026-10-01 13:41:56: the shown price said 89.4 bps; $9 bought 1,600.3 WOD, 0.0056238 each."""
+    opp = _opportunity()
+    opp.priced = Executable(direction=Direction.BUY_DEX_SELL_CEX, dex_quote=Decimal(9), dex_base=Decimal("1600.3"),
+                            size=Decimal("1600.3"), limit=Decimal("0.005626"), cex_filled=Decimal("1600.3"),
+                            cex_quote=Decimal("9.025692"), cex_fee=Decimal("0.0217"), gas_usd=0.006, pnl_usd=-0.002)
+    opp.cex_price = 0.00564
+    assert LiveLoop.gap_at_quote(opp) == pytest.approx((0.00564 / (9 / 1600.3) - 1) * 1e4)
+    assert 28 < LiveLoop.gap_at_quote(opp) < 30

@@ -653,6 +653,30 @@ key file. Arming is confined to `scripts/live_run.py`:
     option. Feeding the gate `confirmed=True`, an empty problem list or a
     fake wallet makes one of them fail (each tried, 2026-09-29).
 
+The first complete cycle (2026-10-01 14:40 UTC, WOD, $9, buy on KuCoin and
+sell on chain), on the real venues:
+- **The swap** went to BlockRazor in 0.27 s and was mined 1.40 s later, at
+  position 49 in its block. It delivered exactly its quote: 8.998519 USDT for
+  1,602.6 WOD. No other swap touched the pool within two blocks.
+- **The hedge** answered 0.67 s after the receipt. It filled 1,602.6 WOD in
+  full at the decided price, 0.00558 (limit 0.00559).
+- **P&L:** decided +$0.0285; booked +$0.0236 at the reported 0.0268 USDT fee;
+  about +$0.0354 with the fee as paid.
+- **The fee with "Pay Fees with KCS" on:**
+  - the fill reports 0.026827524 USDT, and USDT is not charged it;
+  - 0.00203928 KCS is taken instead: 56% of the fee at KCS 7.38, not the 80%
+    KuCoin's help page states.
+
+  The reconciliation now accepts a KCS deduction worth 30–105% of the fee.
+  It reports the fee as paid beside the one booked (`fee_as_paid` in the
+  journal, "with the fees as paid" in the summary). That cycle halted the
+  session because the reading then expected 80%.
+- **The end-of-session valuation** read the wallet's dollars and gas coin
+  from before the swap and its token from after it. Public endpoints sit
+  behind load balancers whose nodes lag one another. The wallet's balances
+  are now read at one block, never older than our last swap's, and asked
+  again when a node lacks it.
+
 What the first armed session (2026-09-30, 17:39–21:39 UTC) showed on
 the real venues:
 - **The KuCoin order path works.** One IOC buy went through

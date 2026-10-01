@@ -29,6 +29,7 @@ from arbsim.live.wallet import Wallet
 from scripts import live_run
 
 from .live_fakes import loose_rules
+from .test_live_runner import _setup
 from .test_evm_trade import FACTORY, TEST_ADDRESS, TEST_KEY, TOKEN_IN, TOKEN_OUT
 
 POOL = "0x00000000000000000000000000000000000000aa"
@@ -143,6 +144,9 @@ class _Rpc(_Context):
     async def call(self, chain, to, data, block_tag="latest"):
         return "0x" + "0" * 24 + FACTORY[2:].lower()
 
+    async def block_number(self, chain):
+        return 125_000_000
+
     async def check_send_route(self, chain, chain_id):
         pass
 
@@ -210,7 +214,7 @@ def _install(monkeypatch, tmp_path, scenario: _Scenario):
         async def allowance(self, chain, token, router):
             return 0
 
-        async def balance(self, chain, token):
+        async def balance(self, chain, token, block_tag="latest"):
             return 25 * 10**18 if token == TOKEN_IN else 0
 
         async def ensure_approval(self, plan, router, headroom=1.0):
@@ -344,3 +348,43 @@ def test_a_bad_margin_is_refused_before_anything_is_read(tmp_path, monkeypatch):
     _install(monkeypatch, tmp_path, scenario)
     assert _run(tmp_path, scenario, "--arm", "--margin-bps", "250") == 1
     assert scenario.built == [] and not scenario.orders
+
+
+@pytest.mark.asyncio
+async def test_the_wallet_is_read_at_one_block_never_older_than_our_last_swap():
+    """2026-10-01: three "latest" reads mixed two heights -- the token after the swap,
+    the dollars and the gas coin before it -- and the session's end value was $9 off."""
+    from arbsim.exchanges.evm_rpc import RpcUnavailable
+
+    tags: list[str] = []
+
+    class _Lagging:
+        head = 100
+        failures = 1
+
+        async def block_number(self, chain):
+            return self.head  # a node behind the load balancer, behind our swap
+
+        async def native_balance(self, chain, address, block_tag="latest"):
+            tags.append(block_tag)
+            return 10**15
+
+    rpc = _Lagging()
+
+    class _Reader:
+        def __init__(self):
+            self.rpc = rpc
+
+        async def balance(self, chain, token, block_tag="latest"):
+            if rpc.failures:
+                rpc.failures -= 1
+                raise RpcUnavailable("header not found")  # that node has not got the block yet
+            tags.append(block_tag)
+            return 10**18
+
+    venues = live_run.Venues(setup=_setup(), stream=None, rpc=rpc, reader=_Reader(), cex=None, kucoin=None,
+                             wallet_address=TEST_ADDRESS, kucoin_reads=False, balance_account="", tickers={})
+    venues.note_block(150)
+    held = await venues.balances()
+    assert tags == [hex(150)] * 3  # one block for all three, and not the lagging head
+    assert held["wallet USDT"] == Decimal(1) and held["wallet BNB"] == Decimal("0.001")

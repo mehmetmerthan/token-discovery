@@ -605,8 +605,13 @@ KCS_TOLERANCE = Decimal("0.0001")
 a tenth of a cent, above KuCoin's own rounding of a fee."""
 
 KCS_CONVERSION_TOLERANCE = Decimal("0.05")
-"""How far a fee paid in KCS may be from 80% of the reported fee at our KCS
+"""How far a rebate paid in KCS may be from 20% of the reported fee at our KCS
 price: KuCoin converts at its own price of the moment, not our ticker's."""
+
+KCS_FEE_SHARE_LOW = Decimal("0.30")
+KCS_FEE_SHARE_HIGH = Decimal("1.05")
+"""The range of the reported fee's value a fee paid in KCS is accepted at.
+KuCoin's help page says 80%; the first live fill paid 56% (2026-10-01)."""
 
 
 def cycle_tolerances(
@@ -676,11 +681,17 @@ def kcs_fee_reading(
     key = f"kucoin {currency}"
     if key not in expected:
         return None
-    paid_kcs = fee_usd * (1 - to_decimal(kcs_discount)) / to_decimal(kcs_usd)
+    # The first live fill (2026-10-01) took 0.00203928 KCS for a 0.026827524
+    # USDT fee at a KCS price of 7.38: 56% of the fee, not the 80% the help
+    # page states. So any KCS deduction from KCS_FEE_SHARE_LOW to
+    # KCS_FEE_SHARE_HIGH of the fee's value is accepted; the market's own
+    # legs are still held to a size step and a cent.
+    full_kcs = fee_usd / to_decimal(kcs_usd)
+    low, high = full_kcs * KCS_FEE_SHARE_LOW, full_kcs * KCS_FEE_SHARE_HIGH
     reading = dict(expected)
     reading[key] = reading[key] + fee
-    reading["kucoin KCS"] = reading["kucoin KCS"] - paid_kcs
-    widened = {"kucoin KCS": KCS_TOLERANCE + paid_kcs * KCS_CONVERSION_TOLERANCE}
+    reading["kucoin KCS"] = reading["kucoin KCS"] - (low + high) / 2
+    widened = {"kucoin KCS": KCS_TOLERANCE + (high - low) / 2}
     return reading, widened
 
 

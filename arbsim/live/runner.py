@@ -79,6 +79,10 @@ MAX_REFUSALS_IN_A_ROW = 20
 stops: something about the route is wrong, and retrying it every few
 seconds only spends the day's order count."""
 
+KCS_FEE_READING = "the fee paid in KCS"
+"""The reconciliation's name for KuCoin taking the hedge's fee in KCS, the
+USDT fee rebated: what the first live fill showed (2026-10-01)."""
+
 MAX_READ_ERRORS_IN_A_ROW = 120
 """Failed market reads in a row (about two minutes at one a second) after
 which the loop stops rather than watching a market it cannot see."""
@@ -389,7 +393,7 @@ def reconcile(
     # "kucoin KCS" is the Trading and Funding accounts together, since the
     # page also says the KCS may come from either (live_run's Venues).
     alternatives = []
-    for name, build in (("the fee paid in KCS at the discount", kcs_fee_reading),
+    for name, build in ((KCS_FEE_READING, kcs_fee_reading),
                         ("the fee paid in full, the discount rebated in KCS", kcs_rebate_reading)):
         reading = build(expected, outcome, base_symbol=setup.base_symbol, quote_symbol=setup.quote_symbol,
                         cex_price=opp.cex_price, prices_usd=prices, kcs_discount=kcs_discount)
@@ -577,6 +581,10 @@ class Summary:
     """Looks in which the engine's condition pointed a way and the priced
     cycle was refused (minimum profit, a book that cannot take the hedge)."""
     pnl_usd: float = 0.0
+    fee_correction_usd: float = 0.0
+    """The fees as booked less the fees as paid: KuCoin reports the hedge's
+    fee in USDT and takes it, discounted, in KCS.  ``pnl_usd`` plus this is
+    the P&L with every fee at what it cost."""
     stopped: str = ""
     portfolio: dict = field(default_factory=dict)
     """``decompose``'s split of the session: the token's price against the
@@ -585,7 +593,9 @@ class Summary:
     def line(self) -> str:
         return (f"{self.cycles} cycles ({self.sent} sent, {self.complete} complete, {self.exposed} exposed), "
                 f"{self.refused} refused before sending, {self.near_misses} near misses, "
-                f"{self.skipped_unfunded} signals not funded, realised P&L ${self.pnl_usd:,.4f}")
+                f"{self.skipped_unfunded} signals not funded, realised P&L ${self.pnl_usd:,.4f} as booked"
+                + (f", ${self.pnl_usd + self.fee_correction_usd:,.4f} with the fees as paid"
+                   if self.fee_correction_usd else ""))
 
 
 class LiveLoop:
@@ -839,8 +849,28 @@ class LiveLoop:
                           book_source=opp.book_source)
         if now - self._last_near_miss_shown.get(opp.direction, 0.0) >= 60.0:
             self._last_near_miss_shown[opp.direction] = now
-            self.out(f"  {time.strftime('%H:%M:%S')}  gap {opp.condition.edge_bps:+.1f} bps met the condition "
-                     f"({opp.direction}) but was not traded: {opp.decision.reason}")
+            at_quote = self.gap_at_quote(opp)
+            self.out(f"  {time.strftime('%H:%M:%S')}  gap {opp.condition.edge_bps:+.1f} bps at the pool's shown price"
+                     + (f", {at_quote:+.1f} bps at its quote for ${self.settings.notional:,.2f}"
+                        if at_quote is not None else "")
+                     + f" ({opp.direction}): not traded, {opp.decision.reason}")
+
+    @staticmethod
+    def gap_at_quote(opp: Opportunity) -> float | None:
+        """The gap at the pool's own quote for the cycle's amount, against the
+        side of the book the hedge takes: what a cycle could actually use.
+        The heartbeat's gap is the pool's shown price, which a large trade, or
+        a dip other bots have already bought back, leaves behind (2026-10-01)."""
+        priced = opp.priced
+        try:
+            pool_price = float(priced.dex_quote / priced.dex_base)
+        except (ArithmeticError, TypeError, ValueError):
+            return None
+        if not pool_price > 0 or not opp.cex_price > 0:
+            return None
+        if opp.direction == Direction.BUY_DEX_SELL_CEX:
+            return (opp.cex_price / pool_price - 1.0) * 1e4
+        return (pool_price / opp.cex_price - 1.0) * 1e4
 
     # -- one cycle ------------------------------------------------------------------------
 
@@ -913,6 +943,9 @@ class LiveLoop:
                 self.in_flight = False
             journal.event("cycle_outcome", **outcome.as_dict())
             dex = outcome.dex
+            note_block = getattr(self.venues, "note_block", None)
+            if note_block is not None and dex is not None and dex.mined and dex.block_number:
+                note_block(dex.block_number)  # no balance is read older than our swap
             if dex is not None and dex.sent and self.settings.observe_s > 0:
                 await self.pause(self.settings.observe_s)
             if dex is not None and dex.mined and dex.block_number:
@@ -982,12 +1015,33 @@ class LiveLoop:
                       exposure_note=outcome.exposure_note)
         if differences:
             self.rails.halt("reconciliation after the cycle: " + "; ".join(differences))
+        elif matched == KCS_FEE_READING:
+            self._fee_as_paid(before, after, outcome)
         self.out(f"  realised ${outcome.pnl_usd if outcome.pnl_usd is not None else 0.0:,.4f}"
                  f"{' (complete)' if outcome.complete else ''}{' EXPOSED: ' + outcome.exposure_note if outcome.exposed else ''}"
                  f"; reconcile: {'; '.join(differences) if differences else 'both venues agree'}"
                  f"; session P&L ${self.summary.pnl_usd:,.4f}")
         self._record(opp, outcome, before, after, differences, matched)
         return outcome
+
+    def _fee_as_paid(self, before: dict[str, Decimal], after: dict[str, Decimal], outcome: object) -> None:
+        """KuCoin took the hedge's fee in KCS: what it cost, against what the
+        cycle booked (the fill's own fee, in USDT)."""
+        fill = getattr(outcome, "fill", None) or {}
+        kcs_usd = self.venues.prices().get("KCS") or 0.0
+        spent = before.get("kucoin KCS", Decimal(0)) - after.get("kucoin KCS", Decimal(0))
+        currency = str(fill.get("feeCurrency") or self.setup.quote_symbol).upper()
+        if spent <= 0 or not kcs_usd > 0 or currency != self.setup.quote_symbol.upper():
+            return
+        booked = float(fill.get("fee") or 0.0)
+        paid = float(spent) * kcs_usd
+        self.summary.fee_correction_usd += booked - paid
+        journal.event("fee_as_paid", kcs_spent=spent, kcs_usd=kcs_usd, paid_usd=round(paid, 6),
+                      booked_usd=round(booked, 6), correction_usd=round(booked - paid, 6),
+                      share_of_booked=round(paid / booked, 4) if booked else None)
+        self.out(f"  the fee was paid in KCS: {format_decimal(spent)} KCS (${paid:,.4f}), not the "
+                 f"{booked:,.4f} {currency} reported; with it, this cycle made "
+                 f"${(outcome.pnl_usd or 0.0) + booked - paid:,.4f}")
 
     def _record(self, opp: Opportunity, outcome: object, before: dict, after: dict, differences: list[str],
                 matched: str, preview: dict | None = None) -> None:
