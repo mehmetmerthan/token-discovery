@@ -1,3 +1,0 @@
-token,strategy,chain,dex,pair,cex_symbol,bridge_symbol,pool_liquidity_usd,pool_volume_24h_usd,turnover,reserve_source,fee_bps,cex_taker_fee_bps,cex_fee_source,gas_usd,gas_source,max_notional_usd,trades,gross_profit_usd,travel_cost_usd,profit_usd,breakeven_bps,edge_p90_bps,headroom_bps,typical_closing_bps,net_headroom_bps,opportunity_rate,capacity_usd,drift_own_samples,withdrawable
-TKN2,triangular,bsc,pancakeswap,TKN2/WBNB,TKN2-USDT,BNB-USDT,4000000.0,5000000.0,1.25,chain_synthetic,5.0,20.0,venue,0.02,table,,7,22.962,0.98,21.982,31.03,294.85,263.82,-9.99,263.82,1.0,300.0,7,True
-TKN,two_point,bsc,pancakeswap,TKN/USDT,TKN-USDT,,8000000.0,5000000.0,0.625,chain,25.0,30.0,venue,0.02,table,,7,41.3638,7.14,34.2238,50.42,294.85,244.43,-9.99,244.43,1.0,300.0,7,True

@@ -1,4 +1,0 @@
-BR|two_point|bsc:pancakeswap:0xe2461367|BR-USDT
-ZAMA|two_point|ethereum:uniswap:0x4d68B530|ZAMA-USDT
-POP|two_point|bsc:pancakeswap:0xE5ce5bc4|POP-USDT
-WOD|two_point|bsc:pancakeswap:0xCF39e58e|WOD-USDT

@@ -1,4 +1,0 @@
-Bybit BTCUSDT: 537 funding payments in 179 days, sum 1.411% -> 2.88% APR gross
-Bybit ETHUSDT: 537 funding payments in 179 days, sum 1.271% -> 2.59% APR gross
-Bybit SOLUSDT: 537 funding payments in 179 days, sum 0.634% -> 1.29% APR gross
-equal weight: 2.25% APR gross, before spot and perp fees and margin cost

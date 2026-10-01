@@ -1,60 +1,45 @@
-out/
-data/cache/
+# Only the code goes to GitHub: the arbsim package, the scripts, the tests, the
+# configuration, the README and the live runbook. Everything a run writes, and
+# every report, audit, data or evidence file, stays on this machine.
+
+# -- the Python environment --------------------------------------------------
+venv/
+.venv/
+env/
 __pycache__/
 *.pyc
 .pytest_cache/
 .coverage
+
+# -- what runs and tests write -----------------------------------------------
 runs/
-.claude/worktrees/
+out/
+data/
+journal/
+*.jsonl
+*.jsonl.gz
+*.gz
+*.log
+*.out
+*.err
+*.csv
+*.pkl
+*.patch
 
-audit2/*.jsonl
-audit2/*.log
-audit2/**/*.jsonl
-audit2/engine_run/
-audit2/recordings/
-# independent audit 2026-09-25: keep code and small results, not raw data or caches
-audit2/recordings/
-audit2/engine_run/
-audit2/venues_fresh.jsonl
-audit2/**/cache/
-audit2/**/*.pkl
-audit2/review/scanner/rows.jsonl
-audit2/review/scanner/universes.jsonl
-audit2/review/scanner/analyse_full.json
-audit2/review/inventory-transfers/kucoin_currencies_snapshot.json
-audit2/study_popbook/*.jsonl
-audit2/study_popbook/*.rawlogs
-audit2/study_onchain/*.jsonl
-audit2/study_onchain/_partial.*
-audit2/**/__pycache__/
+# -- reports, audits, evidence and research documents -----------------------
+# (local copies are kept; docs/live-runbook.md, the operating manual, is not a report)
+docs/*
+!docs/live-runbook.md
+audit*/
+arbsim/docs/
+CLAUDE.md
+*.pdf
 
-# independent audit 2026-09-26: keep code and small results, not raw data
-audit3/engine_full/
-audit3/engine_*/
-audit3/*.jsonl
-audit3/*.log
-audit3/*.err
-audit3/**/*.jsonl
-audit3/**/cache/
-audit3/**/__pycache__/
-audit3/recordings/
-# audit3 batch replay outputs (large; regenerate with audit3/replay/run_batch.py)
-audit3/replay/results/b*_interim*.json
-audit3/replay/results/b1.json
-audit3/replay/results/b2.json
-audit3/replay/results/*_recheck.json
-audit3/replay/trades/
+# -- tools ------------------------------------------------------------------
+.claude/
 
-# third independent audit (audit4): keep code and small results, not raw data
-audit4/recordings/
-audit4/*.jsonl
-audit4/**/*.jsonl
-audit4/**/*.jsonl.gz
-audit4/**/__pycache__/
-audit4/tmp/
-audit4/data/raw/
-audit4/results/*_full*.json
-audit4/scan_fresh.log
-# compressed raw recordings (2026-09-29 clean-up; audit4/DATA.md): raw data stays out of git
-audit2/**/*.jsonl.gz
-audit3/**/*.jsonl.gz
+# -- the operator's keys: never in the repository ----------------------------
+# (arbsim/live/envfile.py keeps them in %USERPROFILE%\arbsim-keys)
+.env
+*.env
+arbsim-keys/

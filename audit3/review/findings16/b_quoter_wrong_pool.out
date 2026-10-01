@@ -1,5 +1,0 @@
-CREATE2 Uniswap V3 factory  LINK/WETH 0.30%: 0xa6cc3c2531fdaa6ae1a3ca84c2855806728693e8
-CREATE2 SushiSwap V3 factory LINK/WETH 0.30%: 0xa5f43b0ebaefbed5b1f1bfc809af15254ea1e9c4
-quoter_for('ethereum', 'sushiswap') = 0x61fFE014bA17989E743c5F6cB21bF9697530B21e (V3_QUOTERS['ethereum'] = 0x61fFE014bA17989E743c5F6cB21bF9697530B21e, Uniswap QuoterV2)
-runs/real1: LINK route pool 0xA5F43B0EBaEfbEd5B1f1bFc809AF15254EA1e9c4 fee 30.0 bps (declared), max_notional_usd 1000.0, trades 0 -> route pool == Sushi CREATE2: True, == Uniswap CREATE2 (what QuoterV2 prices): False
-audit2/engine_run: LINK route pool 0xA5F43B0EBaEfbEd5B1f1bFc809AF15254EA1e9c4 fee 30.0 bps (declared), max_notional_usd 1000.0, trades 0 -> route pool == Sushi CREATE2: True, == Uniswap CREATE2 (what QuoterV2 prices): False

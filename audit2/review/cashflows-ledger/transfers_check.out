@@ -1,9 +1,0 @@
-headline in report.txt: 'simulated net profit $69.6780'
-sum of trade profit_usd (gross)      $69.68 on 174 trades
-route travel_cost_usd (transfers)    $39.76 over 73 rotations
-  = withdrawal fees $29.16 (33 withdrawals) + deposit gas $10.60 (40 deposits)  check: 39.76
-net = gross - transfers              $29.92
-taker_executions 179 vs booked trades 174: 5 sent cycles never booked
-drifted_trades 62 vs drift legs in ledger 57; drift cost $5.62 vs ledger adverse $5.12
-impacted_trades 17 vs own-impact legs 11
-deposit gas at today's gas          $1.41; transfers today ~$30.57

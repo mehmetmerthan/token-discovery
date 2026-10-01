@@ -1,6 +1,0 @@
-CARDS|two_point|solana:raydium:HnhpJPJgBG|CARDS-US decisions  5354  landing - decision: median  5.00 s, p90  7.00, max   9.46; skipped (> 60 s) 0
-htx:payaiusdt:solana                               decisions  5354  landing - decision: median  5.00 s, p90  7.00, max  12.00; skipped (> 60 s) 0
-gate:CLOUD_USDT:solana                             decisions  5354  landing - decision: median  5.00 s, p90  7.00, max   9.80; skipped (> 60 s) 0
-gate:XCX_USDT:bsc                                  decisions  5353  landing - decision: median  2.76 s, p90  3.01, max   7.40; skipped (> 60 s) 0
-kucoin:LINGO-USDT:base                             decisions  5354  landing - decision: median  2.37 s, p90  3.01, max   5.99; skipped (> 60 s) 0
-mexc:OLASUSDT:ethereum                             decisions  5354  landing - decision: median  6.95 s, p90 11.97, max  25.93; skipped (> 60 s) 0

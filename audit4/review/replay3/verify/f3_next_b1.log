@@ -1,8 +1,0 @@
-htx:vineusdt:solana {'orig': -141.0606, 'touch': -85.5586, 'next': -94.5367, 'mid': 26.0818} 1.8
-htx:audiousdt:ethereum {'orig': -285.9696, 'touch': -125.2424, 'next': -143.3589, 'mid': 52.5532} 2.0
-mexc:EACCUSDT:solana {'orig': -145.6307, 'touch': -39.4225, 'next': -64.8014, 'mid': -2.2787} 2.7
-bingx:FONE-USDT:solana {'orig': -48.6319, 'touch': -5.0977, 'next': -5.1585, 'mid': -0.386} 1.8
-bingx:STONK-USDT:solana {'orig': -3.1728, 'touch': 28.0944, 'next': 28.0898, 'mid': 36.8675} 2.0
-htx:gainusdt:bsc {'orig': -28.7449, 'touch': 0.2182, 'next': 0.2182, 'mid': 1.4782} 1.9
-gate:READY_USDT:solana {'orig': 22.5031, 'touch': 49.524, 'next': 33.0693, 'mid': 84.3226} 2.1
-mexc:CREPE1USDT:bsc {'orig': -3.6392, 'touch': 20.5135, 'next': 8.3021, 'mid': 27.5462} 2.1

@@ -1,7 +1,0 @@
-ROBO spot $0.009978
-sell $   10 of ROBO -> 0.0000 USDC; price after MIN_SQRT_RATIO+1
-sell $  100 of ROBO -> 0.0000 USDC; price after MIN_SQRT_RATIO+1
-sell $ 1000 of ROBO -> 0.0000 USDC; price after MIN_SQRT_RATIO+1
-buy  with $   10 -> 992.2 ROBO (-1.00% vs spot, 1% fee included)
-buy  with $  100 -> 9,919.4 ROBO (-1.02% vs spot, 1% fee included)
-buy  with $ 1000 -> 98,979.2 ROBO (-1.24% vs spot, 1% fee included)
