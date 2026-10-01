@@ -358,7 +358,7 @@ async def test_it_stops_after_the_cycles_it_was_given_and_adds_up_the_pnl(tmp_pa
     assert "--max-cycles 3" in summary.stopped
     lines = (tmp_path / runner.LOG_NAME).read_text(encoding="utf-8").splitlines()
     assert len(lines) == 3
-    assert loop.venues.balance_reads == 1 + 3  # at the start, then after each sent cycle
+    assert loop.venues.balance_reads == 1 + 3 + 1  # the start, after each sent cycle, the closing valuation
 
 
 @pytest.mark.asyncio
@@ -642,3 +642,78 @@ def test_the_swap_may_lose_only_the_decided_profit_above_the_minimum(tmp_path, m
     assert plan.min_out_raw == opp.quoted_out_raw * (10_000 - 25) // 10_000
     assert loop.slippage_bps(_opportunity(pnl=0.50)) == 50  # capped at --slippage-bps
     assert loop.slippage_bps(_opportunity(pnl=0.0101)) == 1  # never zero: a swap needs some room
+
+
+# -- price or trading (2026-10-01) ------------------------------------------------------------
+
+from arbsim.live.runner import decompose, portfolio  # noqa: E402
+
+HOLDINGS = {"wallet WOD": Decimal(1700), "kucoin WOD": Decimal(1800), "wallet USDT": Decimal(10),
+            "kucoin USDT": Decimal(20), "wallet BNB": Decimal("0.002"), "kucoin KCS": Decimal("0.3")}
+TICKERS = {"USDT": 1.0, "BNB": 600.0, "KCS": 10.0}
+
+
+def _snap(balances, mid, t=0.0):
+    return portfolio(_setup(), balances, _Book(bid=mid - 0.00001, ask=mid + 0.00001), None, TICKERS, t)
+
+
+def test_a_price_move_with_nothing_traded_is_all_price():
+    split = decompose(_snap(HOLDINGS, 0.0055), _snap(HOLDINGS, 0.0050, 3600.0), booked_pnl_usd=0.0)
+    assert split["price_effect"] == pytest.approx(3500 * -0.0005)
+    assert split["trading_effect"] == pytest.approx(0.0) and split["outside_cycles"] == pytest.approx(0.0)
+    assert split["change"] == pytest.approx(split["price_effect"]) and split["hours"] == pytest.approx(1.0)
+
+
+def test_an_arbitrage_with_the_price_still_is_all_trading_and_matches_the_books():
+    after = {**HOLDINGS, "kucoin USDT": Decimal("20.05"), "wallet BNB": Decimal("0.00199")}  # +$0.05, gas 0.00001 BNB
+    split = decompose(_snap(HOLDINGS, 0.0055), _snap(after, 0.0055), booked_pnl_usd=0.05 - 0.006)
+    assert split["price_effect"] == pytest.approx(0.0)
+    assert split["trading_effect"] == pytest.approx(0.05 - 0.00001 * 600)
+    assert split["outside_cycles"] == pytest.approx(0.0)
+
+
+def test_both_at_once_add_up_exactly():
+    after = {**HOLDINGS, "wallet WOD": Decimal(1690), "kucoin USDT": Decimal("20.10")}
+    start, end = _snap(HOLDINGS, 0.0055), _snap(after, 0.0052)
+    split = decompose(start, end, booked_pnl_usd=0.04)
+    assert split["price_effect"] + split["trading_effect"] == pytest.approx(end.value - start.value)
+    assert split["assets"]["WOD"]["trading_effect"] == pytest.approx(-10 * 0.0055)
+    assert split["outside_cycles"] == pytest.approx(split["trading_effect"] - 0.04)
+
+
+@pytest.mark.asyncio
+async def test_the_loop_values_both_ends_and_the_report_prints_the_split(tmp_path, monkeypatch):
+    from arbsim.live import journal as journal_module
+    from scripts import live_report
+
+    class _Moving(_Venues):
+        """The price falls 10% during the session, and one cycle adds $0.05."""
+
+        def __init__(self):
+            super().__init__()
+            self.reads = 0
+
+        def book(self):
+            mid = 0.0055 if self.reads <= 1 else 0.00495
+            return _Book(bid=mid - 0.00001, ask=mid + 0.00001), 0.1, "websocket"
+
+        async def balances(self):
+            self.reads += 1
+            held = dict(FUNDED)
+            if self.reads > 1:
+                held["kucoin USDT"] = held["kucoin USDT"] + Decimal("0.05")
+            return held
+
+    path = journal_module.open_journal(tmp_path / "j", "WOD")
+    try:
+        loop = _loop(tmp_path, monkeypatch, outcomes=[_sent(0.05)], venues=_Moving(), max_cycles=1)
+        summary = await loop.run()
+    finally:
+        journal_module.close_journal()
+    split = summary.portfolio
+    held_wod = float(FUNDED["kucoin WOD"] + FUNDED["wallet WOD"])
+    assert split["price_effect"] == pytest.approx(held_wod * (0.00495 - 0.0055))
+    assert split["trading_effect"] == pytest.approx(0.05) and split["booked_by_cycles"] == pytest.approx(0.05)
+    assert split["outside_cycles"] == pytest.approx(0.0, abs=1e-9)
+    text = "\n".join(live_report.price_or_trading(live_report.load(path)))
+    assert "from prices" in text and "booked by the cycles (the arbitrage): +$0.0500" in text

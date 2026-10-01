@@ -398,6 +398,107 @@ def reconcile(
     return reconcile_cycle(expected, after, tolerances, alternatives)
 
 
+# -- what the session did to the money, apart from what the price did ---------------------
+
+
+@dataclass
+class PortfolioSnapshot:
+    """Every asset the strategy holds, on both venues together, and its price."""
+
+    t: float
+    holdings: dict[str, Decimal]
+    marks: dict[str, float]
+    """Dollars per unit: the token at KuCoin's mid (the pool's price without a
+    book), USDT at 1, the gas coin and KCS at their KuCoin tickers."""
+    token_mark_source: str = ""
+
+    @property
+    def value(self) -> float:
+        return sum(float(q) * (self.marks.get(a) or 0.0) for a, q in self.holdings.items())
+
+    def as_dict(self) -> dict:
+        return {"t": self.t, "holdings": {a: str(q) for a, q in self.holdings.items()}, "marks": self.marks,
+                "value_usd": round(self.value, 6), "token_mark_source": self.token_mark_source,
+                "unpriced": sorted(a for a, q in self.holdings.items() if q and not self.marks.get(a))}
+
+
+def portfolio(setup: RouteSetup, balances: dict[str, Decimal], book: object | None, pool_price: float | None,
+              prices: dict[str, float], t: float) -> PortfolioSnapshot:
+    """The holdings of both venues, asset by asset, with a dollar mark on each."""
+    def held(*keys: str) -> Decimal:
+        return sum((balances.get(key, Decimal(0)) for key in keys), Decimal(0))
+
+    holdings = {
+        setup.base_symbol: held(f"wallet {setup.base_symbol}", f"kucoin {setup.base_symbol}"),
+        setup.quote_symbol: held(f"wallet {setup.quote_symbol}", f"kucoin {setup.quote_symbol}"),
+        setup.native: held(f"wallet {setup.native}"),
+    }
+    if "kucoin KCS" in balances:
+        holdings["KCS"] = held("kucoin KCS")
+    if book is not None and getattr(book, "best_bid", 0) and getattr(book, "best_ask", 0):
+        token, source = 0.5 * (book.best_bid + book.best_ask), "KuCoin mid"
+    elif pool_price:
+        token, source = float(pool_price), "pool"
+    else:
+        token, source = 0.0, "none"
+    marks = {setup.base_symbol: token, setup.quote_symbol: prices.get(setup.quote_symbol, 1.0),
+             setup.native: prices.get(setup.native, 0.0), "KCS": prices.get("KCS", 0.0)}
+    return PortfolioSnapshot(t=t, holdings=holdings, marks=marks, token_mark_source=source)
+
+
+def decompose(start: PortfolioSnapshot, end: PortfolioSnapshot, booked_pnl_usd: float) -> dict:
+    """The change in the money split exactly in two, and the trading part checked
+    against what the cycles booked.
+
+    * ``price_effect``: what the prices did to what is held at the end,
+      ``sum(q_end * (p_end - p_start))`` -- the token's price moving against
+      the inventory, with nothing traded.
+    * ``trading_effect``: what the holdings did, valued at the start's prices,
+      ``sum((q_end - q_start) * p_start)`` -- the arbitrage, its fees and gas,
+      with the price held still.
+    * the two add up to the change in value exactly;
+    * ``outside_cycles``: the trading effect less what the cycles booked
+      (fees paid in KCS at a discount, gas of refused swaps, rounding, money
+      moved in or out by hand while it ran).
+    """
+    assets = sorted(set(start.holdings) | set(end.holdings))
+    rows = {}
+    for asset in assets:
+        q0, q1 = float(start.holdings.get(asset, 0)), float(end.holdings.get(asset, 0))
+        p0, p1 = start.marks.get(asset) or 0.0, end.marks.get(asset) or 0.0
+        rows[asset] = {"held_start": q0, "held_end": q1, "mark_start": p0, "mark_end": p1,
+                       "price_effect": q1 * (p1 - p0), "trading_effect": (q1 - q0) * p0}
+    price = sum(row["price_effect"] for row in rows.values())
+    trading = sum(row["trading_effect"] for row in rows.values())
+    return {
+        "value_start": start.value, "value_end": end.value, "change": end.value - start.value,
+        "price_effect": price, "trading_effect": trading, "booked_by_cycles": booked_pnl_usd,
+        "outside_cycles": trading - booked_pnl_usd, "assets": rows,
+        "hours": (end.t - start.t) / 3600.0, "start": start.as_dict(), "end": end.as_dict(),
+    }
+
+
+def portfolio_lines(split: dict, token: str) -> list[str]:
+    """``decompose``'s split as the operator reads it."""
+    if not split:
+        return ["  portfolio: not valued (a balance or a price could not be read at one end)"]
+    row = split["assets"].get(token, {})
+
+    def usd(x: float) -> str:
+        return f"-${abs(x):,.4f}" if x < 0 else f"+${x:,.4f}"
+
+    return [
+        f"  portfolio on both venues: ${split['value_start']:,.4f} -> ${split['value_end']:,.4f} "
+        f"({usd(split['change'])}) over {split['hours']:.2f} h",
+        f"    from prices (the holdings marked again, nothing traded): {usd(split['price_effect'])}"
+        + (f"  [{token} {row.get('mark_start', 0):.8g} -> {row.get('mark_end', 0):.8g} on "
+           f"{row.get('held_end', 0):,.1f} held: {usd(row.get('price_effect', 0.0))}]" if row else ""),
+        f"    from trading (holdings changed, at the start's prices): {usd(split['trading_effect'])}",
+        f"      booked by the cycles (the arbitrage): {usd(split['booked_by_cycles'])}; outside the cycles: "
+        f"{usd(split['outside_cycles'])}",
+    ]
+
+
 # -- arming ------------------------------------------------------------------------------
 
 
@@ -477,6 +578,9 @@ class Summary:
     cycle was refused (minimum profit, a book that cannot take the hedge)."""
     pnl_usd: float = 0.0
     stopped: str = ""
+    portfolio: dict = field(default_factory=dict)
+    """``decompose``'s split of the session: the token's price against the
+    trading, valued at both ends (empty when either end could not be read)."""
 
     def line(self) -> str:
         return (f"{self.cycles} cycles ({self.sent} sent, {self.complete} complete, {self.exposed} exposed), "
@@ -551,11 +655,40 @@ class LiveLoop:
             return f"the market cannot be traded: {self._market_problem}"
         return ""
 
+    async def snapshot(self, label: str, balances: dict[str, Decimal] | None = None) -> PortfolioSnapshot | None:
+        """Both venues' holdings, valued now; journalled as ``portfolio``.  None
+        when the balances or every price of the token cannot be read."""
+        try:
+            held = balances if balances is not None else await self.venues.balances()
+            got = self.venues.book() or await self.venues.rest_book()
+            reading = await self.venues.pool()
+        except Exception as exc:  # noqa: BLE001 - a missing valuation is reported, never fatal
+            journal.event("portfolio", label=label, error=f"{type(exc).__name__}: {exc}")
+            return None
+        snap = portfolio(self.setup, held, got[0] if got else None,
+                         getattr(reading, "price_native", None) if reading is not None else None,
+                         self.venues.prices(), self.clock())
+        journal.event("portfolio", label=label, **snap.as_dict())
+        return snap
+
     async def run(self) -> Summary:
         self.balances = await self.venues.balances()
         self._last_refresh = self.clock()
         self._gas_price = await self.venues.gas_price()
         journal.event("loop_start", armed=self.armed, balances=self.balances, settings=asdict(self.settings))
+        start = await self.snapshot("start", self.balances)
+        try:
+            await self._watch()
+        finally:
+            end = await self.snapshot("end")
+            if start is not None and end is not None:
+                self.summary.portfolio = decompose(start, end, self.summary.pnl_usd)
+                journal.event("session_pnl", **{k: v for k, v in self.summary.portfolio.items()
+                                                 if k not in ("start", "end")})
+        journal.event("loop_end", **asdict(self.summary))
+        return self.summary
+
+    async def _watch(self) -> None:
         while True:
             reason = self.stop_reason()
             if reason:
@@ -589,8 +722,6 @@ class LiveLoop:
                     self.out(f"  {time.strftime('%H:%M:%S')}  read failed ({self._errors_in_a_row} in a row): "
                              f"{type(exc).__name__}: {exc}")
                 await self.pause(self.settings.interval_s)
-        journal.event("loop_end", **asdict(self.summary))
-        return self.summary
 
     async def pause(self, seconds: float) -> None:
         """Wait, in short steps, and stop waiting as soon as a stop is asked for."""
@@ -610,7 +741,11 @@ class LiveLoop:
             self._gas_price = await self.venues.gas_price()
             self._market_problem = await self.venues.market_problem()
             self._last_refresh = now
-            journal.event("balances", balances=self.balances, gas_price_wei=self._gas_price)
+            got = self.venues.book()
+            mark = portfolio(self.setup, self.balances, got[0] if got else None, None, self.venues.prices(), now)
+            journal.event("balances", balances=self.balances, gas_price_wei=self._gas_price,
+                          holdings={a: str(q) for a, q in mark.holdings.items()}, marks=mark.marks,
+                          value_usd=round(mark.value, 6))
             if self._market_problem:
                 return
         got = self.venues.book()

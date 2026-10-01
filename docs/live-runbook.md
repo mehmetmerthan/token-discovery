@@ -371,6 +371,25 @@ into parts that add up exactly; the `unexplained` line should read $0.0000.
 | gas | the transaction paid more gas than priced |
 | residual | base left over after the hedge, valued at the decided price |
 
+**Price or trading.** A `live_run` session values everything it holds on
+both venues (WOD, USDT, BNB, KCS) at its start and at its end. WOD is
+marked at KuCoin's mid, or at the pool's price when there is no book; BNB
+and KCS at their tickers. The change in value splits exactly in two:
+
+- **from prices**: the end holdings revalued from the start's prices to the
+  end's, with nothing traded. This is the token's price moving against the
+  inventory, and it does not depend on the arbitrage;
+- **from trading**: the change in holdings, valued at the start's prices.
+  This is the arbitrage with its fees and gas, with the price held still.
+  It is set beside what the cycles booked; the rest is shown as "outside
+  the cycles": a discounted fee paid in KCS, gas of refused swaps, money
+  moved by hand.
+
+`live_run` prints the split when it stops, and `live_report` prints it with
+a line per asset and the value's low and high through the session (from the
+balances recorded every minute). The setup's inventory buy and approvals
+happen before the start value is taken, and are listed apart.
+
 Two sections help find the cause.
 
 - **WHO ELSE TRADED THE POOL AROUND OUR SWAP** lists every swap in our block

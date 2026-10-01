@@ -114,6 +114,7 @@ from arbsim.live.runner import (  # noqa: E402
     Settings,
     arming_gate,
     inventory_plan,
+    portfolio_lines,
 )
 from arbsim.live.safety import LimitBreached, LiveDirectoryBusy, LiveLock, SafetyRails, TradingHalted  # noqa: E402
 from arbsim.live.status import audit_blockers, read_jsonl  # noqa: E402
@@ -754,7 +755,8 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     gas_usd = units_from_raw(setup_costs["approval_gas_wei"], 18) * Decimal(str(venues.prices().get(native, 0.0)))
     print(f"\n  stopped: {summary.stopped}")
     print(f"  {summary.line()}")
-    print(f"  setup costs, not in that P&L: inventory buy fee {setup_costs['inventory_fee']} "
+    print("\n".join(portfolio_lines(summary.portfolio, base_symbol)))
+    print(f"  setup costs, before the session's start value: inventory buy fee {setup_costs['inventory_fee']} "
           f"{setup_costs['inventory_fee_currency']}, approvals gas about ${float(gas_usd):,.4f}")
     print(f"  the journal: python -m scripts.live_report   |   status: python -m scripts.live_status "
           f"--live-dir {live_dir} --symbol {symbol}")
@@ -762,7 +764,7 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     return finish(1 if summary.exposed or halted_now else 0, stopped=summary.stopped, cycles=summary.cycles,
                   sent=summary.sent, complete=summary.complete, exposed=summary.exposed,
                   pnl_usd=summary.pnl_usd, halted=why_now if halted_now else "", armed_session=armed,
-                  setup_costs=setup_costs)
+                  setup_costs=setup_costs, portfolio={k: v for k, v in summary.portfolio.items() if k not in ("start", "end")})
 
 
 if __name__ == "__main__":

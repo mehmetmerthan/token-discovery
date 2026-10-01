@@ -427,6 +427,38 @@ def cycles(rows) -> list[list[dict]]:
     return [rows[s:(starts[k + 1] if k + 1 < len(starts) else len(rows))] for k, s in enumerate(starts)]
 
 
+def price_or_trading(rows) -> list[str]:
+    """The session's change in value split in two: what the prices did to the
+    holdings, and what the trading did at the start's prices (``session_pnl``,
+    written by the loop), and the trading part against what the cycles booked."""
+    split = first(rows, "session_pnl")
+    if split is None:
+        return ["  price or trading: not valued (no session_pnl record: the session was killed, or a "
+                "balance or price could not be read at one end)"]
+
+    def usd(x) -> str:
+        x = float(x or 0.0)
+        return f"-${abs(x):,.4f}" if x < 0 else f"+${x:,.4f}"
+
+    out = [f"  value on both venues: ${float(split.get('value_start') or 0):,.4f} -> "
+           f"${float(split.get('value_end') or 0):,.4f} ({usd(split.get('change'))}) over "
+           f"{float(split.get('hours') or 0):.2f} h",
+           f"    from prices (holdings marked again, nothing traded): {usd(split.get('price_effect'))}",
+           f"    from trading (holdings changed, at the start's prices): {usd(split.get('trading_effect'))}",
+           f"      booked by the cycles (the arbitrage): {usd(split.get('booked_by_cycles'))}; "
+           f"outside the cycles: {usd(split.get('outside_cycles'))}",
+           "    by asset (held at start -> end; mark at start -> end; price part; trading part):"]
+    for asset, row in sorted((split.get("assets") or {}).items()):
+        out.append(f"      {asset:<6} {float(row.get('held_start', 0)):,.4f} -> {float(row.get('held_end', 0)):,.4f}; "
+                   f"{float(row.get('mark_start', 0)):.8g} -> {float(row.get('mark_end', 0)):.8g}; "
+                   f"{usd(row.get('price_effect'))}; {usd(row.get('trading_effect'))}")
+    values = [float(row.get("value_usd")) for row in every(rows, "balances") if row.get("value_usd") is not None]
+    if values:
+        out.append(f"    value through the session (every minute): low ${min(values):,.4f}, "
+                   f"high ${max(values):,.4f}")
+    return out
+
+
 def session(rows, slices) -> list[str]:
     """What a ``live_run`` session did as a whole: one line per cycle, the
     total, and why it traded no more than it did."""
@@ -459,6 +491,7 @@ def session(rows, slices) -> list[str]:
     unfunded = every(rows, "unfunded")
     if unfunded:
         out.append(f"  {len(unfunded)} trade signals not funded; the last: {unfunded[-1].get('problem')}")
+    out.extend(price_or_trading(rows))
     misses = every(rows, "near_miss")
     if misses:
         out.append(f"  {len(misses)} near misses journalled (the condition met, the priced cycle refused), by reason:")
