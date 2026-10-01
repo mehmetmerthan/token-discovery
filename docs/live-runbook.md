@@ -11,7 +11,7 @@ checks, and the recovery steps.
 
 ## Running live
 
-Commands run from `C:\Projects\Finance\token-discovery-live` in CMD, with
+Commands run from `C:\Projects\Finance\token-discovery` in CMD, with
 `python` meaning `C:\Projects\Finance\token-discovery\venv\Scripts\python.exe`.
 
 **Once:**
