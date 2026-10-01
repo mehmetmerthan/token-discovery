@@ -85,27 +85,43 @@ class Book:
 
         return _Context()
 
+    def _dealt(self) -> tuple[Decimal, Decimal]:
+        order = self.posts[-1]
+        size = Decimal(order["size"])
+        return size, (size if self.fill == "all" else Decimal(self.fill))
+
     def _answer(self, method, endpoint, data, response):
         if method == "GET" and endpoint.startswith("/api/v2/symbols/"):
             return response({"code": "200000", "data": POP_RULES})
-        if method == "POST" and endpoint == "/api/v1/orders":
+        if method == "POST" and endpoint == "/api/v1/hf/orders/sync":
             self.posts.append(json.loads(data))
-            return response({"code": "200000", "data": {"orderId": "ord-1"}})
-        if method == "GET" and endpoint == "/api/v1/orders/ord-1":
+            size, dealt = self._dealt()
+            # KuCoin's documented answer: after matching, an IOC is done.
+            return response({"code": "200000", "data": {
+                "orderId": "ord-1", "clientOid": self.posts[-1]["clientOid"],
+                "orderTime": 1759132800000, "originSize": str(size), "dealSize": str(dealt),
+                "remainSize": "0", "canceledSize": str(size - dealt), "status": "done",
+                "matchTime": 1759132800002,
+            }})
+        if method == "GET" and endpoint == "/api/v1/hf/orders/ord-1?symbol=POP-USDT":
             self.status_reads += 1
             if self.status_fails:
                 return response({"code": "500000", "msg": "busy"}, status=503)
             order = self.posts[-1]
-            size = Decimal(order["size"])
-            dealt = size if self.fill == "all" else Decimal(self.fill)
+            size, dealt = self._dealt()
             active = self.status_reads <= self.active_reads
             return response({"code": "200000", "data": {
                 "id": "ord-1", "clientOid": order["clientOid"], "symbol": order["symbol"],
-                "type": order["type"], "side": order["side"], "price": order["price"],
-                "size": order["size"], "timeInForce": order["timeInForce"],
-                "isActive": active, "cancelExist": dealt < size,
+                "opType": "DEAL", "type": order["type"], "side": order["side"],
+                "price": order["price"], "size": order["size"], "funds": "0",
+                "timeInForce": order["timeInForce"], "active": active, "inOrderBook": False,
+                "cancelExist": dealt < size, "cancelledSize": str(size - dealt),
+                "cancelledFunds": str((size - dealt) * Decimal(order["price"])),
+                "remainSize": "0", "remainFunds": "0",
+                "cancelReason": 1 if dealt < size else 0,
                 "dealSize": str(dealt), "dealFunds": str(dealt * Decimal(order["price"])),
-                "fee": self.fee, "feeCurrency": "USDT",
+                "fee": self.fee, "feeCurrency": "USDT", "tax": "0",
+                "createdAt": 1759132800000, "lastUpdatedAt": 1759132800002,
             }})
         raise AssertionError(f"unexpected {method} {endpoint}")
 
@@ -260,6 +276,73 @@ class TestFillsAreReadBackNotAssumed:
         assert rails.halted
         assert "ord-1" in outcome.exposure_note
         assert rails.settled == []
+
+    @pytest.mark.asyncio
+    async def test_the_cancelled_remainder_is_read_in_either_spelling(self):
+        """The order record says cancelledSize, the placement's answer
+        canceledSize; both are read."""
+        book = Book(fill="600")
+        trader = KuCoinTrader(book, CREDS, armed=True, rails=OpenRails())
+        placed = await trader.place_limit_ioc("POP-USDT", "sell", 1000, "0.05", client_id="p1")
+        assert placed.status == "done" and placed.deal_size == Decimal("600")
+        assert placed.cancelled_size == Decimal("400")
+        fill = await trader.confirm_fill("ord-1", "POP-USDT", delay=0.0, matched_size=placed.deal_size)
+        assert fill.size == Decimal("600") and fill.cancelled == Decimal("400")
+        assert fill.active is False
+
+    @pytest.mark.asyncio
+    async def test_the_fill_is_read_on_its_market(self):
+        """KuCoin's order read needs the symbol; a malformed one is never sent."""
+        from arbsim.live.kucoin_trade import OrderUncertain
+
+        book = Book()
+        trader = KuCoinTrader(book, CREDS, armed=True, rails=OpenRails())
+        await trader.place_limit_ioc("POP-USDT", "sell", 1000, "0.05", client_id="p2")
+        with pytest.raises(OrderUncertain, match="market"):
+            await trader.confirm_fill("ord-1", "POP-USDT&x=1", delay=0.0)
+        assert book.status_reads == 0
+        assert (await trader.confirm_fill("ord-1", "pop-usdt", delay=0.0)).size == Decimal("1000")
+
+
+class TestTheOrderRecordIsReadAsKuCoinWritesIt:
+    """The HF record says ``active`` and ``cancelledSize``; the abandoned
+    endpoints said ``isActive``, and the synchronous placement says
+    ``canceledSize``.  Both spellings are read, and a state that cannot be
+    read is not a finished order."""
+
+    RECORD = {"id": "o1", "dealSize": "600", "dealFunds": "30", "fee": "0.09", "feeCurrency": "USDT"}
+
+    @pytest.mark.parametrize("flags, active", [
+        ({"active": False}, False),
+        ({"active": True}, True),
+        ({"isActive": False}, False),
+        ({"active": False, "isActive": False}, False),
+        ({"active": "false"}, False),
+        ({"active": "TRUE"}, True),
+        ({"active": False, "isActive": None}, False),
+    ])
+    def test_either_flag_is_read(self, flags, active):
+        from arbsim.live.kucoin_trade import Fill
+
+        assert Fill.from_status({**self.RECORD, **flags}).active is active
+
+    @pytest.mark.parametrize("flags", [
+        {}, {"active": None}, {"active": "maybe"}, {"active": 0}, {"active": False, "isActive": True},
+    ])
+    def test_an_unreadable_or_contradictory_state_is_not_a_finished_order(self, flags):
+        from arbsim.live.kucoin_trade import Fill
+
+        with pytest.raises(ValueError, match="active"):
+            Fill.from_status({**self.RECORD, **flags})
+
+    @pytest.mark.parametrize("field", ["cancelledSize", "canceledSize"])
+    def test_the_cancelled_size_is_read_in_either_spelling(self, field):
+        from arbsim.live.kucoin_trade import Fill, cancelled_size
+
+        record = {**self.RECORD, "active": False, field: "400"}
+        assert Fill.from_status(record).cancelled == Decimal("400")
+        assert cancelled_size(record) == Decimal("400")
+        assert cancelled_size(self.RECORD) is None
 
 
 class TestTheTraderBuildsTheOrder:

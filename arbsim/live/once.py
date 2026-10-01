@@ -454,6 +454,31 @@ def confirmed(phrase: str, answer: str | None) -> bool:
     return answer is not None and answer.strip() == phrase
 
 
+def repriced_problem(direction: str, decision_now: Decision, forced: bool) -> str:
+    """Why a cycle decided before the confirmation must not be sent now, or "".
+
+    The cycle is priced again on the book and the pool as they are at send
+    time; the decision there must still be to trade, in the same direction.
+    A rehearsal of a refused cycle (``forced``) is carried through regardless:
+    it sends nothing, and its point is to show the path.
+    """
+    if forced:
+        return ""
+    if not decision_now.trade:
+        return f"priced again on the market at send time it no longer trades: {decision_now.reason}"
+    if decision_now.direction != direction:
+        return (f"priced again, the market now points the other way ({decision_now.direction or 'neither'}), "
+                f"not {direction}")
+    return ""
+
+
+def short_of(needs: dict[str, Decimal], held: dict[str, Decimal]) -> str:
+    """What the exchange account lacks for the hedge as priced now, or ""."""
+    missing = [f"{currency} {format_decimal(amount)} needed, {format_decimal(held.get(currency, Decimal(0)))} held"
+               for currency, amount in needs.items() if held.get(currency, Decimal(0)) < amount]
+    return "; ".join(missing)
+
+
 def staleness(decided_at: float, now: float, max_age: float = DECISION_MAX_AGE_S) -> str:
     """Why a decision is too old to act on, or ``""``.
 
@@ -580,8 +605,13 @@ KCS_TOLERANCE = Decimal("0.0001")
 a tenth of a cent, above KuCoin's own rounding of a fee."""
 
 KCS_CONVERSION_TOLERANCE = Decimal("0.05")
-"""How far a fee paid in KCS may be from 80% of the reported fee at our KCS
+"""How far a rebate paid in KCS may be from 20% of the reported fee at our KCS
 price: KuCoin converts at its own price of the moment, not our ticker's."""
+
+KCS_FEE_SHARE_LOW = Decimal("0.30")
+KCS_FEE_SHARE_HIGH = Decimal("1.05")
+"""The range of the reported fee's value a fee paid in KCS is accepted at.
+KuCoin's help page says 80%; the first live fill paid 56% (2026-10-01)."""
 
 
 def cycle_tolerances(
@@ -651,11 +681,57 @@ def kcs_fee_reading(
     key = f"kucoin {currency}"
     if key not in expected:
         return None
-    paid_kcs = fee_usd * (1 - to_decimal(kcs_discount)) / to_decimal(kcs_usd)
+    # The first live fill (2026-10-01) took 0.00203928 KCS for a 0.026827524
+    # USDT fee at a KCS price of 7.38: 56% of the fee, not the 80% the help
+    # page states. So any KCS deduction from KCS_FEE_SHARE_LOW to
+    # KCS_FEE_SHARE_HIGH of the fee's value is accepted; the market's own
+    # legs are still held to a size step and a cent.
+    full_kcs = fee_usd / to_decimal(kcs_usd)
+    low, high = full_kcs * KCS_FEE_SHARE_LOW, full_kcs * KCS_FEE_SHARE_HIGH
     reading = dict(expected)
     reading[key] = reading[key] + fee
-    reading["kucoin KCS"] = reading["kucoin KCS"] - paid_kcs
-    widened = {"kucoin KCS": KCS_TOLERANCE + paid_kcs * KCS_CONVERSION_TOLERANCE}
+    reading["kucoin KCS"] = reading["kucoin KCS"] - (low + high) / 2
+    widened = {"kucoin KCS": KCS_TOLERANCE + (high - low) / 2}
+    return reading, widened
+
+
+def kcs_rebate_reading(
+    expected: dict[str, Decimal],
+    outcome: object,
+    *,
+    base_symbol: str,
+    quote_symbol: str,
+    cex_price: float,
+    prices_usd: dict[str, float],
+    kcs_discount: float,
+) -> tuple[dict[str, Decimal], dict[str, Decimal]] | None:
+    """The balances if KuCoin charged the whole fee in the market's currency
+    and paid the discount back in KCS.
+
+    The same help page also says it this way: "the 20% discount is offered in
+    rebate.  For instance, if your trading fee was 1.00 USDT paid using KCS,
+    you'll receive 0.20 USDT back in KCS" (kucoin.com/support/30380295503769).
+    The two descriptions disagree and neither has been seen on a real fill, so
+    the reconciliation accepts either; ``None`` when this one does not apply.
+    """
+    fill = getattr(outcome, "fill", None) or {}
+    if not fill or "kucoin KCS" not in expected:
+        return None
+    fee = to_decimal(str(fill.get("fee") or "0"))
+    currency = str(fill.get("feeCurrency") or quote_symbol).upper()
+    kcs_usd = prices_usd.get("KCS") or 0.0
+    if fee <= 0 or currency == "KCS" or not kcs_usd > 0:
+        return None
+    if currency == quote_symbol.upper():
+        fee_usd = fee * to_decimal(prices_usd.get(quote_symbol) or 1.0)
+    elif currency == base_symbol.upper():
+        fee_usd = fee * to_decimal(cex_price) * to_decimal(prices_usd.get(quote_symbol) or 1.0)
+    else:
+        return None
+    rebate_kcs = fee_usd * to_decimal(kcs_discount) / to_decimal(kcs_usd)
+    reading = dict(expected)
+    reading["kucoin KCS"] = reading["kucoin KCS"] + rebate_kcs
+    widened = {"kucoin KCS": KCS_TOLERANCE + rebate_kcs * KCS_CONVERSION_TOLERANCE}
     return reading, widened
 
 

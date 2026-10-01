@@ -189,7 +189,7 @@ class FillingCex:
     def __init__(self):
         self.orders: list[dict] = []
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.orders.append({"side": side, "size": Decimal(size_base), "price": Decimal(limit_price)})
 
         class _Order:
@@ -198,7 +198,7 @@ class FillingCex:
 
         return _Order()
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         order = self.orders[-1]
         size = order["size"].quantize(Decimal("0.0001"), rounding="ROUND_FLOOR")
         return Fill(order_id=order_id, size=size, funds=size * order["price"], fee=Decimal(0),

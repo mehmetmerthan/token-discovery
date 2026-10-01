@@ -25,8 +25,10 @@ several levels.  It carries one clientOid for its whole life.  It is sent
 again only after a rate-limit refusal, which creates nothing.  After any
 send whose answer is lost it is looked up -- active or settled -- and never
 sent again: a lookup that cannot find it leaves its fate unknown, and that
-halts.  KuCoin's clientOid lookup says "order not exist" for a settled
-order too, so a resend on that answer was a second real order.
+halts.  KuCoin's old clientOid lookup said "order not exist" for a settled
+order too, so a resend on that answer was a second real order; the current
+one finds settled orders, but placement is asynchronous and its answer can
+lag, so not finding the hedge still proves nothing.
 
 *A half-done cycle halts the bot.*  When the swap succeeds and the CEX leg
 does not -- refused, unknown, or filled only in part -- we are holding
@@ -56,7 +58,9 @@ import time
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from ..exchanges.evm_rpc import RpcError
 from .evm_trade import EvmTrader, SwapPlan, SwapResult, UnsafePlan
+from . import journal
 from .kucoin_trade import (
     FOUND,
     UNKNOWN,
@@ -64,6 +68,7 @@ from .kucoin_trade import (
     Fill,
     OrderLookup,
     OrderRejected,
+    format_decimal,
     new_client_oid,
     to_decimal,
 )
@@ -154,6 +159,23 @@ def _symbol_parts(symbol: str) -> tuple[str, str]:
     if not base or not quote:
         raise UnsafePlan(f"not a KuCoin symbol: {symbol!r}")
     return base, quote
+
+
+def _matched_size(placed: object | None) -> Decimal | None:
+    """What the placement's own answer said matched, once matching was done.
+
+    KuCoin's synchronous order answer states ``status`` and ``dealSize``;
+    only a "done" order's size is final.  ``None`` when there is no such
+    answer (the hedge was found by a lookup) or it did not say.
+    """
+    if placed is None or str(getattr(placed, "status", "") or "").lower() != "done":
+        return None
+    size = getattr(placed, "deal_size", None)
+    return size if isinstance(size, Decimal) else None
+
+
+matched_size = _matched_size
+"""The same rule for any other IOC order the scripts place (the inventory buy)."""
 
 
 @dataclass
@@ -348,12 +370,25 @@ class CycleRunner:
             outcome.reason = f"hedge cannot be placed: {problem}"
             return outcome
 
+        journal.event("cycle_begin", direction=direction, cex_symbol=cex_symbol, cex_side=cex_side,
+                      cex_price=cex_price, hedge_limit=limit, hedge_ceiling=ceiling, chain=plan.chain,
+                      dex=plan.dex, kind=plan.kind, token_in=plan.token_in, token_out=plan.token_out,
+                      amount_in_raw=plan.amount_in_raw, quoted_out_raw=plan.quoted_out_raw,
+                      min_out_raw=plan.min_out_raw, deadline=plan.deadline, notional_usd=notional_usd)
         # -- leg one: the swap, which may revert for free -------------------
         try:
             outcome.dex = await self.trader.execute(plan, notional_usd)
-        except (UnsafePlan, LimitBreached, TradingHalted) as exc:
+        except (UnsafePlan, LimitBreached, TradingHalted, RpcError) as exc:
+            # execute raises only before anything is sent (once a transaction
+            # is out it returns, unknown if it must): a read that failed on
+            # the way is a refusal, not a transaction of unknown fate
             outcome.reason = f"swap refused: {exc}"
+            journal.event("cycle_swap", refused=str(exc))
             return outcome
+        dex = outcome.dex
+        journal.event("cycle_swap", sent=dex.sent, succeeded=dex.succeeded, unknown=dex.unknown,
+                      mined=dex.mined, tx_hash=dex.tx_hash, block=dex.block_number, gas_used=dex.gas_used,
+                      simulated_out_raw=dex.simulated_out_raw, reason=dex.reason)
 
         if outcome.dex.unknown:
             return self._unknown_swap(outcome, plan)
@@ -427,6 +462,9 @@ class CycleRunner:
         await self._measure(plan, outcome.dex)
         delivered_raw = self._delivery(outcome, plan)
         measured = outcome.dex.delivered_out_raw is not None
+        journal.event("swap_delivered", tx_hash=outcome.dex.tx_hash, delivered_out_raw=outcome.dex.delivered_out_raw,
+                      source=outcome.dex.delivery_source, simulated_out_raw=outcome.dex.simulated_out_raw,
+                      quoted_out_raw=plan.quoted_out_raw, min_out_raw=plan.min_out_raw, used_raw=delivered_raw)
         if buys_on_dex:
             if delivered_raw <= 0:
                 # Paid and received nothing measurable. Selling tokens that
@@ -452,22 +490,36 @@ class CycleRunner:
             )
             hedge = ceiling
 
-        order_id, unknown = await self._place_hedge(
+        journal.event("cycle_hedge", cex_symbol=cex_symbol, side=cex_side, size=hedge, limit=limit,
+                      decided_price=cex_price, base_moved=base_moved, ceiling=ceiling)
+        order_id, unknown, placed = await self._place_hedge(
             outcome, cex_symbol, cex_side, hedge, limit
         )
+        journal.event("cycle_hedge_placed", order_id=order_id, unknown=unknown,
+                      status=getattr(placed, "status", None), deal_size=getattr(placed, "deal_size", None),
+                      cancelled_size=getattr(placed, "cancelled_size", None),
+                      client_oid=outcome.cex_client_oid)
 
         fill: Fill | None = None
         if order_id:
             outcome.cex_order_id = order_id
             try:
+                # KuCoin reads an order only with its market. The placement's
+                # own answer says what matched; the order's record adds the
+                # funds and the fee, and the two must agree.
                 fill = await self.cex.confirm_fill(
-                    order_id, checks=FILL_CHECKS, delay=FILL_CHECK_DELAY
+                    order_id, cex_symbol, checks=FILL_CHECKS, delay=FILL_CHECK_DELAY,
+                    matched_size=_matched_size(placed),
                 )
             except Exception as exc:  # noqa: BLE001 - placed, fill unknown
                 unknown = True
+                journal.event("cycle_fill", order_id=order_id, unknown=True, error=str(exc))
                 outcome.reason = f"hedge {order_id} was placed but its fill is unknown: {exc}"
 
         if fill is not None:
+            journal.event("cycle_fill", order_id=order_id, size=fill.size, funds=fill.funds, fee=fill.fee,
+                          fee_currency=fill.fee_currency, active=fill.active, cancelled=fill.cancelled,
+                          hedge_size=hedge, limit=limit, decided_price=cex_price, raw=fill.raw)
             outcome.fill = fill.raw
             outcome.cex_filled = fill.size > 0
             outcome.residual_base = base_moved - fill.size
@@ -533,6 +585,15 @@ class CycleRunner:
             problem = rules.refusal(
                 size=rules.round_size(_to_units(least, base_decimals)), price=price
             )
+            protection = getattr(rules, "price_limit_rate", None)
+            if not problem and protection and to_decimal(self.cex_margin_bps) / 10_000 >= protection:
+                # KuCoin cancels a limit order priced past the market's
+                # protection threshold: the hedge would fill nothing.
+                problem = (
+                    f"the hedge's limit is {self.cex_margin_bps:g} bps past the decided price, at or "
+                    f"beyond {cex_symbol}'s price protection of {format_decimal(protection * 10_000)} bps: KuCoin "
+                    "would cancel it unfilled"
+                )
             if problem or self.rails is None:
                 return problem, None
             if rules.quote_currency not in USD_QUOTES:
@@ -559,22 +620,26 @@ class CycleRunner:
         cex_side: str,
         size: Decimal,
         limit: Decimal,
-    ) -> tuple[str, bool]:
-        """Place the hedge exactly once; return (order id, unknown).
+    ) -> tuple[str, bool, object | None]:
+        """Place the hedge exactly once; return (order id, unknown, placement).
 
-        One clientOid for the hedge's whole life.  A refusal is final unless
-        it was for rate.  A send with no clear answer is looked up, active
-        and settled, and never sent again: not finding it proves nothing,
-        because a settled order is invisible to the clientOid lookup and
-        can lag the done list, so the hedge is left unknown and the cycle
-        halts for a human.
+        ``placement`` is the trader's answer to the order itself (its
+        ``status`` and ``dealSize``), or ``None`` when the hedge was found by
+        a lookup or not placed.  One clientOid for the hedge's whole life.
+        A refusal is final unless it was for rate.  A send with no clear
+        answer is looked up, active and settled, and never sent again: not
+        finding it proves nothing -- placement is asynchronous, and an
+        order can lag both KuCoin's clientOid lookup and its done list --
+        so the hedge is left unknown and the cycle halts for a human.
         """
         client_oid = new_client_oid()
         outcome.cex_client_oid = client_oid
         for attempt in range(1 + CEX_RETRIES):
             try:
+                # closing: the swap has settled, so a halt must not refuse
+                # the one order that closes it (SafetyRails.check)
                 order = await self.cex.place_limit_ioc(
-                    cex_symbol, cex_side, size, limit, client_id=client_oid
+                    cex_symbol, cex_side, size, limit, client_id=client_oid, closing=True
                 )
             except OrderRejected as exc:
                 # The exchange answered: this order does not exist. A rate
@@ -584,33 +649,33 @@ class CycleRunner:
                 if exc.rate_limited and attempt < CEX_RETRIES:
                     await asyncio.sleep(CEX_RETRY_DELAY)
                     continue
-                return "", False
+                return "", False, None
             except Exception as exc:  # noqa: BLE001 - may have been sent: fate unknown
                 logger.warning("CEX leg attempt %d has no answer: %s", attempt + 1, exc)
                 lookup = await self._locate(client_oid, cex_symbol)
                 if lookup.state == FOUND:
                     outcome.reason = ""
-                    return str(lookup.order.get("id") or ""), False
+                    return str(lookup.order.get("id") or ""), False, None
                 outcome.reason = (
                     f"the hedge {client_oid} was sent with no answer ({exc}) and could not "
                     f"be found: {lookup.detail}. It may have filled; it was not sent again"
                 )
-                return "", True
+                return "", True, None
             if getattr(order, "dry", False):
                 # A settled swap hedged by a rehearsal: nothing was sent, so
                 # the position the swap opened is open. The arming check in
                 # run() keeps a configured runner from getting here.
                 outcome.reason = "the hedge was only rehearsed after a real swap"
-                return "", False
-            return order.order_id, False
-        return "", False
+                return "", False, None
+            return order.order_id, False, order
+        return "", False, None
 
     async def _locate(self, client_oid: str, cex_symbol: str) -> OrderLookup:
         """Look for an order whose answer was lost, a few times, a moment apart.
 
-        ``FOUND`` as soon as either the active lookup or the market's done
-        orders show it; otherwise ``UNKNOWN``.  Only the finding is used:
-        the order's fill is then read by its id like any other.
+        ``FOUND`` as soon as either the clientOid lookup or the market's
+        done orders show it; otherwise ``UNKNOWN``.  Only the finding is
+        used: the order's fill is then read by its id like any other.
         """
         last = OrderLookup(UNKNOWN, detail="not looked up")
         for attempt in range(CEX_LOOKUPS):
@@ -711,10 +776,17 @@ class CycleRunner:
             # open and the bot stops, because the loss limit cannot see what
             # this cycle cost.
             outcome.reason = f"cycle complete but its P&L cannot be booked: {exc}"
+            journal.event("cycle_pnl", booked=False, error=str(exc))
             if self.rails is not None:
                 self.rails.record("unbooked", outcome.as_dict())
                 self.rails.halt(outcome.reason)
             return outcome
+        # the same arithmetic as the booking, so the parts add up to it exactly
+        journal.event("cycle_pnl", booked=True, pnl_usd=outcome.pnl_usd, cex_side=cex_side, cex_base=cex_base,
+                      cex_quote=cex_quote, cex_price=cex_price, prices_usd=prices_usd,
+                      residual_base=outcome.residual_base, **self._pnl_parts(
+                          fill, outcome.residual_base, cex_side, cex_base, cex_quote,
+                          cex_price, dex_quote_usd, gas_usd, prices_usd))
         if self.rails is not None:
             self.rails.note_settled(outcome.pnl_usd)
             self.rails.record("cycle", outcome.as_dict())
@@ -857,6 +929,27 @@ class CycleRunner:
         that cannot be priced raises rather than being booked as free,
         since a loss limit fed a missing cost stops too late.
         """
+        parts = CycleRunner._pnl_parts(
+            fill, residual_base, cex_side, cex_base, cex_quote, cex_price, dex_quote_usd, gas_usd, prices_usd
+        )
+        return (parts["dex_usd"] + parts["cex_usd"] - parts["fee_usd"] - parts["gas_usd"]
+                + parts["residual_usd"])
+
+    @staticmethod
+    def _pnl_parts(
+        fill: Fill,
+        residual_base: Decimal,
+        cex_side: str,
+        cex_base: str,
+        cex_quote: str,
+        cex_price: float,
+        dex_quote_usd: float,
+        gas_usd: float,
+        prices_usd: dict[str, float],
+    ) -> dict[str, float]:
+        """The realised P&L's parts in dollars, signed as money in: the swap's
+        quote flow, the hedge's quote flow, the fee and the gas (both costs,
+        subtracted), and the remainder marked at the decided price."""
         quote_usd = prices_usd[cex_quote]
         funds = float(fill.funds) * quote_usd
         cex_quote_flow = funds if cex_side == "sell" else -funds
@@ -872,4 +965,5 @@ class CycleRunner:
             raise UnsafePlan(f"the exchange charged its fee in {fee_currency}, which has no price")
         residual = float(residual_base) * cex_price * quote_usd
         residual_flow = residual if cex_side == "sell" else -residual
-        return dex_quote_usd + cex_quote_flow - fee_usd - gas_usd + residual_flow
+        return {"dex_usd": dex_quote_usd, "cex_usd": cex_quote_flow, "fee_usd": fee_usd, "gas_usd": gas_usd,
+                "residual_usd": residual_flow}

@@ -91,7 +91,7 @@ class FakeCex:
         self.calls: list[dict] = []
         self.lookups: list[tuple] = []
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.calls.append(
             {"symbol": symbol, "side": side, "size": size_base, "price": limit_price,
              "client_oid": client_id}
@@ -102,7 +102,7 @@ class FakeCex:
             raise RuntimeError("no answer")
         return FakeOrder(dry=self.dry)
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         size = self.calls[-1]["size"]
         return Fill(order_id=order_id, size=size, funds=size * Decimal("0.505"),
                     fee=Decimal("0.05"), fee_currency="USDT", active=False,
@@ -232,6 +232,32 @@ class TestTheHappyPath:
         assert outcome.cex_filled is True
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("status, matched", [("done", Decimal(100)), ("open", None), ("", None)])
+    async def test_the_fill_is_read_on_its_market_against_the_placements_answer(self, status, matched):
+        """KuCoin reads an order only with its symbol, and the synchronous
+        placement already says what matched once it is done: both reach the
+        read of the fill.  An order still open has matched nothing final."""
+
+        class AnsweringCex(FakeCex):
+            def __init__(self):
+                super().__init__()
+                self.reads: list[tuple] = []
+
+            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
+                order = await super().place_limit_ioc(symbol, side, size_base, limit_price, client_id)
+                order.status, order.deal_size = status, Decimal(size_base)
+                return order
+
+            async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
+                self.reads.append((order_id, symbol, matched_size))
+                return await super().confirm_fill(order_id, symbol, checks, delay, matched_size)
+
+        runner = CycleRunner(trader=FakeTrader(_settled()), cex=AnsweringCex())
+        outcome = await _run(runner)
+        assert outcome.complete is True
+        assert runner.cex.reads == [("ord-1", SYMBOL, matched)]
+
+    @pytest.mark.asyncio
     async def test_a_dex_buy_is_hedged_by_a_cex_sell_and_vice_versa(self):
         """KuCoin's own convention: leaving a cycle we know the tokens."""
         sell = _runner(_settled())
@@ -331,7 +357,7 @@ class TestTheHalfDoneCycle:
         """Both legs done, books not: stop rather than book the fee as free."""
 
         class OddFeeCex(FakeCex):
-            async def confirm_fill(self, order_id, checks=1, delay=0.0):
+            async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
                 size = self.calls[-1]["size"]
                 return Fill(order_id=order_id, size=size, funds=Decimal("50.5"),
                             fee=Decimal("0.01"), fee_currency="XYZ", active=False)
@@ -353,7 +379,7 @@ class TestAnInterruptionAfterTheSwapIsRecorded:
     @pytest.mark.parametrize("interruption", [asyncio.CancelledError, KeyboardInterrupt])
     async def test_an_interrupted_hedge_is_exposed_unknown_and_halts(self, interruption):
         class InterruptedCex(FakeCex):
-            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+            async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
                 self.calls.append({"client_oid": client_id})
                 raise interruption()
 
@@ -394,7 +420,7 @@ class TestAnInterruptionAfterTheSwapIsRecorded:
     @pytest.mark.asyncio
     async def test_an_interruption_while_reading_the_fill_leaves_it_unknown(self):
         class InterruptedFill(FakeCex):
-            async def confirm_fill(self, order_id, checks=1, delay=0.0):
+            async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
                 raise KeyboardInterrupt()
 
         rails = FakeRails()

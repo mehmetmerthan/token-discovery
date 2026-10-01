@@ -98,7 +98,7 @@ class FakeFillCex:
         self.fee_currency = fee_currency
         self.placed: list[dict] = []
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.placed.append({"symbol": symbol, "side": side, "size": size_base, "price": limit_price})
 
         class _Order:
@@ -107,7 +107,7 @@ class FakeFillCex:
 
         return _Order()
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         return Fill.from_status({
             "id": order_id,
             "isActive": False,

@@ -387,12 +387,22 @@ class TestTheReconciliationIsSizedToTheCycle:
         differences, reading = reconcile_cycle(expected, actual, _tolerances(), _kcs(expected, outcome))
         assert differences == [] and reading == "fee in KCS"
 
-    def test_a_kcs_deduction_of_the_whole_fee_is_not_that_reading(self):
+    def test_a_kcs_deduction_beyond_the_fee_is_not_that_reading(self):
+        """The share of the fee KuCoin takes in KCS is a range since the first
+        live fill paid 56%, not the 80% its help page states (2026-10-01); a
+        deduction worth more than the fee is still not a fee."""
         _, expected, outcome = _books()
         actual = dict(expected)
         actual["kucoin USDT"] += Decimal("0.12")
-        actual["kucoin KCS"] -= Decimal("0.12") / Decimal(10)
+        actual["kucoin KCS"] -= Decimal("0.12") * Decimal("1.5") / Decimal(10)
         assert reconcile_cycle(expected, actual, _tolerances(), _kcs(expected, outcome))[0]
+
+    def test_the_share_the_first_live_fill_paid_is_that_reading(self):
+        _, expected, outcome = _books()
+        actual = dict(expected)
+        actual["kucoin USDT"] += Decimal("0.12")
+        actual["kucoin KCS"] -= Decimal("0.12") * Decimal("0.56") / Decimal(10)
+        assert reconcile_cycle(expected, actual, _tolerances(), _kcs(expected, outcome))[0] == []
 
     def test_a_balance_not_read_after_the_cycle_is_a_difference(self):
         _, expected, _ = _books()
@@ -468,14 +478,18 @@ class TestAMalformedReceiptAnswer:
 
 
 class TestKuCoinCodesOnAnOrder:
-    WHERE = "POST /api/v1/orders"
+    WHERE = "POST /api/v1/hf/orders/sync"
 
-    @pytest.mark.parametrize("code", ["500000", "230005", "102426", "123456"])
+    @pytest.mark.parametrize("code", ["500000", "230005", "102426", "123456", "400413"])
     def test_an_ambiguous_code_on_a_write_is_uncertain(self, code):
         with pytest.raises(OrderUncertain):
             read_answer("POST", self.WHERE, 200, {"code": code, "msg": "?"})
 
-    @pytest.mark.parametrize("code", ["200004", "230003", "400100", "900001", "200001", "400005"])
+    @pytest.mark.parametrize("code", [
+        "200004", "230003", "400100", "900001", "200001", "400005",
+        "102421",  # insufficient account balance, the HF order endpoints' code
+        "600203",  # the symbol is not enabled for trading
+    ])
     def test_a_code_that_proves_refusal_is_a_refusal(self, code):
         with pytest.raises(OrderRejected) as caught:
             read_answer("POST", self.WHERE, 200, {"code": code, "msg": "no"})
@@ -513,7 +527,7 @@ class TestKuCoinCodesOnAnOrder:
             symbol_rules = staticmethod(serve_loose_rules)
 
             async def place_limit_ioc(self, *args, **kwargs):
-                read_answer("POST", "POST /api/v1/orders", 200, {"code": "500000", "msg": "Internal"})
+                read_answer("POST", "POST /api/v1/hf/orders/sync", 200, {"code": "500000", "msg": "Internal"})
 
             async def find_order(self, client_oid, symbol=None):
                 return OrderLookup(UNKNOWN, detail="not among the latest 0")
@@ -597,7 +611,7 @@ class FillingCex:
     def __init__(self):
         self.orders: list[dict] = []
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.orders.append({"side": side, "size": Decimal(size_base), "price": Decimal(limit_price)})
 
         class _Order:
@@ -606,7 +620,7 @@ class FillingCex:
 
         return _Order()
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         order = self.orders[-1]
         size = order["size"].quantize(Decimal("0.0001"), rounding="ROUND_FLOOR")
         return Fill(order_id=order_id, size=size, funds=size * order["price"], fee=Decimal(0),

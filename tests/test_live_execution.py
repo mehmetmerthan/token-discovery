@@ -104,15 +104,19 @@ class _Session:
         self.signed: list[str] = []
 
     def request(self, method, url, data=None, headers=None):
-        if method == "GET" and headers and "/api/v1/accounts" in url:
+        if method == "GET" and headers and ("/api/v1/accounts" in url or "/api/v1/hf/accounts/opened" in url):
             self.signed.append(f"GET {url.split('api.kucoin.com', 1)[1]}")
+            opened = "/api/v1/hf/accounts/opened" in url
 
             class _Balances:
                 status = 200
 
                 async def json(self, content_type=None):
+                    if opened:  # KuCoin's documented answer: a boolean
+                        return {"code": "200000", "data": False}
                     return {"code": "200000", "data": [
-                        {"currency": "USDT", "type": "trade", "available": "12.5"},
+                        {"id": "548674591753", "currency": "USDT", "type": "trade",
+                         "balance": "12.5", "available": "12.5", "holds": "0"},
                     ]}
 
             class _BalancesContext:
@@ -168,8 +172,11 @@ class TestUnarmedNeverTransmits:
         session = _Session()
         trader = KuCoinTrader(session, CREDS, armed=False)
         assert await trader.accounts() == {"USDT": 12.5}
-        assert session.signed == ["GET /api/v1/accounts?type=trade"]
-        assert trader.requests_sent == 1
+        # Where the balances are is asked first (trade here), once.
+        assert session.signed == ["GET /api/v1/hf/accounts/opened", "GET /api/v1/accounts?type=trade"]
+        assert await trader.accounts() == {"USDT": 12.5}
+        assert session.signed[2:] == ["GET /api/v1/accounts?type=trade"]
+        assert trader.requests_sent == 3
         assert trader.dry_requests == 0
 
     @pytest.mark.asyncio

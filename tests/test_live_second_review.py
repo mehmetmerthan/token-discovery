@@ -161,7 +161,7 @@ class _KcsFeeCex:
     def __init__(self):
         self.size = Decimal(0)
 
-    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None):
+    async def place_limit_ioc(self, symbol, side, size_base, limit_price, client_id=None, closing=False):
         self.size = Decimal(size_base)
 
         class Order:
@@ -170,7 +170,7 @@ class _KcsFeeCex:
 
         return Order()
 
-    async def confirm_fill(self, order_id, checks=1, delay=0.0):
+    async def confirm_fill(self, order_id, symbol, checks=1, delay=0.0, matched_size=None):
         return Fill(order_id=order_id, size=self.size, funds=self.size * Decimal("0.5"),
                     fee=Decimal("0.01"), fee_currency="KCS", active=False,
                     raw={"id": order_id, "dealSize": str(self.size), "dealFunds": str(self.size * Decimal("0.5")),

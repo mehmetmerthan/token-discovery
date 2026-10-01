@@ -512,6 +512,19 @@ class EvmRpcClient:
             raise RpcError(f"eth_blockNumber failed: {body}")
         return int(body["result"], 16)
 
+    async def logs(self, chain: str, address: str, from_block: int, to_block: int) -> list[dict]:
+        """Every event one contract emitted in a block range, oldest first."""
+        got = await self._result(
+            chain, "eth_getLogs",
+            [{"address": address, "fromBlock": hex(from_block), "toBlock": hex(to_block)}],
+        )
+        return got if isinstance(got, list) else []
+
+    async def transaction(self, chain: str, tx_hash: str) -> dict | None:
+        """A transaction as the chain holds it (sender, gas price), or None."""
+        got = await self._result(chain, "eth_getTransactionByHash", [tx_hash])
+        return got if isinstance(got, dict) else None
+
     # -- the write path -----------------------------------------------------
     #
     # Everything above this line reads. Everything below can spend money, so

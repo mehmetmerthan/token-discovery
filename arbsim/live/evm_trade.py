@@ -51,6 +51,8 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+
+import aiohttp
 from decimal import Decimal
 from fractions import Fraction
 
@@ -63,6 +65,7 @@ from ..exchanges.evm_rpc import (
     decode_address,
     decode_uint,
 )
+from . import journal
 from .dex_quote import ROUTERS, SOLIDLY_ROUTERS, decode_amounts_out
 from .safety import APPROVAL, CANCEL, SWAP, LimitBreached, TradingHalted
 from .wallet import Wallet
@@ -158,6 +161,118 @@ class LiveRpc(EvmRpcClient):
         return str(
             await self._result(chain, "eth_call", [{"to": to, "data": data}, block_tag])
         )
+
+
+class PrivateSendRpc(LiveRpc):
+    """``LiveRpc`` whose broadcasts go to private, MEV-protected endpoints.
+
+    A swap sent to the public mempool can be sandwiched: a bot sees it, buys
+    ahead of it and sells after it, taking everything the swap's minimum
+    allows.  The replay of this project's recordings showed that if that
+    happened to every swap the strategy's result turned from positive to
+    negative.  So a signed transaction is sent only to the endpoints named in
+    ``send_endpoints`` for its chain, which pass it to block builders without
+    showing it to the public mempool.
+
+    Everything else -- nonces, gas prices, simulations, receipts -- is read from
+    the public endpoints exactly as before: a private endpoint is trusted to
+    carry the transaction, not to describe the chain.  A chain with no private
+    endpoint named is refused rather than sent publicly by default; the caller
+    names ``PUBLIC_SEND`` for it explicitly if that is what it wants.
+    """
+
+    PUBLIC_SEND = "public"
+
+    def __init__(self, *args, send_endpoints: dict[str, tuple[str, ...]] | None = None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.send_endpoints = {k.lower(): tuple(v) for k, v in (send_endpoints or {}).items()}
+        self.sent_via: list[tuple[str, str]] = []
+        self.send_checked: dict[str, str] = {}
+
+    async def check_send_route(self, chain: str, expected_chain_id: int | None) -> None:
+        """Refuse, before anything is signed or recorded, a chain with no
+        private endpoint, and a private endpoint that serves another chain.
+
+        Called by ``EvmTrader`` ahead of every send: a route found missing only
+        inside the broadcast was recorded as a transaction of unknown fate and
+        halted the bot over something never sent.  ``eth_chainId`` is a read,
+        asked once per endpoint; a relay that does not answer reads is noted and
+        allowed (the signature carries the chain id, so another chain refuses it).
+        """
+        urls = self.send_route(chain)
+        if urls == (self.PUBLIC_SEND,) or expected_chain_id is None:
+            return
+        for url in urls:
+            if url in self.send_checked:
+                continue
+            try:
+                body = await self._post_to(url, {"jsonrpc": "2.0", "id": 1, "method": "eth_chainId", "params": []})
+                answer = body.get("result") if isinstance(body, dict) else None
+                reported = int(str(answer), 16) if answer is not None else None
+            except Exception as exc:  # noqa: BLE001 - a relay may not serve reads
+                self.send_checked[url] = f"chain id not asked ({type(exc).__name__})"
+                continue
+            if reported is None:
+                self.send_checked[url] = "chain id not answered"
+                continue
+            if reported != expected_chain_id:
+                raise UnsafePlan(
+                    f"the private endpoint {url} serves chain {reported}, not {chain} ({expected_chain_id}): "
+                    "refusing to send there"
+                )
+            self.send_checked[url] = "chain id matches"
+
+    def send_route(self, chain: str) -> tuple[str, ...]:
+        """The endpoints a transaction on ``chain`` is sent to."""
+        urls = self.send_endpoints.get(chain.lower())
+        if not urls:
+            raise UnsafePlan(
+                f"no private endpoint is named for {chain}: refusing to broadcast to the public "
+                f"mempool, where a swap can be sandwiched (name one, or '{self.PUBLIC_SEND}' "
+                "to send publicly on purpose)"
+            )
+        return urls
+
+    async def send_raw(self, chain: str, raw_hex: str) -> str:
+        urls = self.send_route(chain)
+        if urls == (self.PUBLIC_SEND,):
+            self.sent_via.append((chain, self.PUBLIC_SEND))
+            return await super().send_raw(chain, raw_hex)
+        if not raw_hex.startswith("0x"):
+            raw_hex = "0x" + raw_hex
+        payload = {"jsonrpc": "2.0", "id": 1, "method": "eth_sendRawTransaction", "params": [raw_hex]}
+        refusals: list[str] = []
+        for url in urls:
+            started = time.time()
+            try:
+                body = await self._post_to(url, payload)
+            except Exception as exc:  # noqa: BLE001 - try the next private endpoint
+                refusals.append(f"{url}: {type(exc).__name__}: {exc}")
+                journal.event("relay_send", chain=chain, url=url, ok=False, seconds=round(time.time() - started, 4),
+                              error=f"{type(exc).__name__}: {exc}")
+                continue
+            journal.event("relay_send", chain=chain, url=url, ok=isinstance(body, dict) and "result" in body,
+                          seconds=round(time.time() - started, 4), answer=body)
+            if isinstance(body, dict) and "result" in body:
+                self.sent_via.append((chain, url))
+                return str(body["result"])
+            error = body.get("error") if isinstance(body, dict) else body
+            message = str(error.get("message", "") if isinstance(error, dict) else error).lower()
+            if "already known" in message or "known transaction" in message:
+                # the same signed bytes reached it before: it is on its way
+                self.sent_via.append((chain, url))
+                return transaction_hash(raw_hex)
+            refusals.append(f"{url}: {error}")
+        raise RpcUnavailable(
+            f"eth_sendRawTransaction: no private endpoint on {chain} took it: " + "; ".join(refusals)
+        )
+
+    async def _post_to(self, url: str, payload: dict) -> object:
+        session = getattr(self, "_session", None)
+        if session is None:
+            raise RpcUnavailable("the RPC client is not open")
+        async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=10)) as response:
+            return await response.json(content_type=None)
 
 # -- ERC20 ------------------------------------------------------------------
 
@@ -288,10 +403,59 @@ DEADLINE_SECONDS = 120
 """Short on purpose.  A long deadline lets a transaction sit in the
 mempool until the gap it was built for has gone, then execute anyway."""
 
+DEADLINE_SECONDS_BY_CHAIN: dict[str, int] = {
+    "bsc": 20,
+    "arbitrum": 30,
+    "base": 30,
+    "optimism": 30,
+    "avalanche": 30,
+    "ethereum": 120,
+}
+"""The swap deadline per chain.  120 s was set for 3-second blocks; BSC now
+makes a block every 0.45 s, so 120 s is about 270 blocks in which a swap
+could still land on a market that has long moved, and a private relay drops
+an unincluded transaction after about 100 blocks anyway (BlockRazor).  20 s is
+about 44 BSC blocks.  A chain not listed keeps ``DEADLINE_SECONDS``."""
+
+DEADLINE_MARGINS: dict[str, float] = {"bsc": 10.0, "arbitrum": 10.0, "base": 15.0, "optimism": 15.0}
+
+
+def deadline_seconds_for(chain: str) -> int:
+    return DEADLINE_SECONDS_BY_CHAIN.get(chain.lower(), DEADLINE_SECONDS)
+
+
+def deadline_margin_for(chain: str) -> float:
+    return DEADLINE_MARGINS.get(chain.lower(), DEADLINE_MARGIN)
+
+
+MIN_RECEIPT_WAIT = 10.0
+"""The shortest wait for a sent transaction's receipt, whatever its deadline."""
+
+BSC_MIN_GAS_PRICE_WEI = 50_000_000
+"""0.05 gwei: the floor BSC's private relays accept (BlockRazor documents it)."""
+
 RECEIPT_TIMEOUT = 120.0
 """Seconds a sent transaction is waited for before its outcome is unknown."""
 
 RECEIPT_INTERVAL = 2.0
+
+RECEIPT_INTERVALS: dict[str, float] = {
+    "bsc": 0.25,
+    "arbitrum": 0.25,
+    "base": 0.5,
+    "optimism": 0.5,
+    "avalanche": 0.5,
+    "ethereum": 1.0,
+}
+"""How often a sent transaction's receipt is asked for, by chain: about half a
+block.  The hedge goes out only once the swap is known to be mined, so a 2 s
+poll on a chain with 0.45 s blocks left the exchange order a second or more
+behind the swap -- the part of the cycle the measurements showed costs the most.
+A chain not listed keeps ``RECEIPT_INTERVAL``."""
+
+
+def receipt_interval_for(chain: str) -> float:
+    return RECEIPT_INTERVALS.get(chain.lower(), RECEIPT_INTERVAL)
 
 DEADLINE_MARGIN = 30.0
 """How long past a swap's own deadline its receipt is still looked for.
@@ -656,7 +820,7 @@ class SwapPlan:
             if not self.quote_usd > 0:
                 raise UnsafePlan("a quote token needs its dollar price")
         if not self.deadline:
-            self.deadline = int(time.time()) + DEADLINE_SECONDS
+            self.deadline = int(time.time()) + deadline_seconds_for(self.chain)
 
     @property
     def slippage_bps(self) -> float:
@@ -804,8 +968,12 @@ class EvmTrader:
     ``DEFAULT_MAX_GAS_PRICE_WEI``.  It cannot be switched off: zero used to
     disable it, and was the default."""
     receipt_timeout: float = RECEIPT_TIMEOUT
-    receipt_interval: float = RECEIPT_INTERVAL
-    deadline_margin: float = DEADLINE_MARGIN
+    receipt_interval: float | None = None
+    """Seconds between receipt reads; ``None`` takes the chain's own
+    (``RECEIPT_INTERVALS``)."""
+    deadline_margin: float | None = None
+    """Seconds past a swap's deadline its receipt is still looked for; ``None``
+    takes the chain's own (``DEADLINE_MARGINS``)."""
     _verified_routers: dict[tuple[str, str, str, str], str] = field(default_factory=dict)
     _decimals: dict[tuple[str, str], int] = field(default_factory=dict)
     _sealed: bool = field(default=False, init=False, repr=False, compare=False)
@@ -1159,6 +1327,10 @@ class EvmTrader:
                 reason=f"swap could not be simulated: {exc}",
                 extra_gas_wei=approval_gas,
             )
+        journal.event("swap_simulated", chain=plan.chain, token_in=plan.token_in, token_out=plan.token_out,
+                      amount_in_raw=plan.amount_in_raw, quoted_out_raw=plan.quoted_out_raw,
+                      simulated_out_raw=simulated, min_out_raw=plan.min_out_raw, deadline=plan.deadline,
+                      below_minimum=simulated < plan.min_out_raw)
         if simulated < plan.min_out_raw:
             return SwapResult(
                 reason=(
@@ -1178,7 +1350,8 @@ class EvmTrader:
             data=data,
             label="swap",
             notional_usd=max(derived, notional_usd or 0.0),
-            wait_until=plan.deadline + self.deadline_margin,
+            wait_until=plan.deadline + (self.deadline_margin if self.deadline_margin is not None
+                                        else deadline_margin_for(plan.chain)),
             deadline=plan.deadline,
         )
         result.simulated_out_raw = simulated
@@ -1215,6 +1388,7 @@ class EvmTrader:
         # the one that was true when it started.
         armed = self.armed
         kind = APPROVAL if label == "approve" else SWAP
+        await self._check_send_route(chain)
         if self.rails is not None:
             # Unarmed, every cap but arming is still checked, so a rehearsal
             # is refused exactly where the armed run would be.
@@ -1251,6 +1425,10 @@ class EvmTrader:
         await self._price_gas(chain, transaction)
 
         raw = self.wallet.sign_transaction(transaction)
+        journal.event("tx_built", label=label, chain=chain, to=to, nonce=nonce, gas=transaction.get("gas"),
+                      gas_estimate=gas, fees={k: transaction[k] for k in FEE_FIELDS if k in transaction},
+                      tx_hash=transaction_hash(raw), notional_usd=round(notional_usd, 6), armed=armed,
+                      data_bytes=max(0, len(str(data)) // 2 - 1))
 
         if not armed:
             logger.warning(
@@ -1329,9 +1507,13 @@ class EvmTrader:
                 reason=f"{label} not sent: the books could not be written first"
             )
 
-        timeout = self.receipt_timeout
         if wait_until is not None:
-            timeout = max(timeout, wait_until - time.time())
+            # A swap mined after its deadline reverts, so once the deadline and
+            # its margin are past the wait can end: at 0.45 s blocks the old
+            # floor of two minutes was some 270 blocks of waiting for nothing.
+            timeout = max(wait_until - time.time(), min(self.receipt_timeout, MIN_RECEIPT_WAIT))
+        else:
+            timeout = self.receipt_timeout
         try:
             result = await self._send_and_confirm(chain, raw, tx_hash, label, timeout)
         except Exception as exc:  # noqa: BLE001 - after a send, every failure is one state
@@ -1376,6 +1558,7 @@ class EvmTrader:
         all the same, and only its absence leaves the outcome unknown.
         """
         doubt = ""
+        sent_at = time.time()
         try:
             answered = await self.rpc.send_raw(chain, raw)
         except Exception as exc:  # noqa: BLE001 - the chain, not the send, decides
@@ -1387,11 +1570,23 @@ class EvmTrader:
                 logger.error("%s on %s: %s", label, chain, doubt)
             else:
                 logger.info("sent %s on %s: %s", label, chain, tx_hash)
-        result = await self.wait_for(
-            chain, tx_hash, timeout=timeout, interval=self.receipt_interval
-        )
+        interval = self.receipt_interval
+        if interval is None:
+            interval = receipt_interval_for(chain)
+        journal.event("tx_sent", label=label, chain=chain, tx_hash=tx_hash, doubt=doubt,
+                      seconds=round(time.time() - sent_at, 4))
+        result = await self.wait_for(chain, tx_hash, timeout=timeout, interval=interval)
         if result.unknown and doubt:
             result.reason = f"{doubt}; {result.reason}"
+        receipt = result.receipt if isinstance(result.receipt, dict) else {}
+        try:
+            tx_index = int(str(receipt.get("transactionIndex")), 16) if receipt.get("transactionIndex") else None
+        except ValueError:
+            tx_index = None
+        journal.event("tx_outcome", label=label, chain=chain, tx_hash=tx_hash, mined=result.mined,
+                      succeeded=result.succeeded, unknown=result.unknown, block=result.block_number,
+                      tx_index=tx_index, gas_used=result.gas_used, effective_gas_price=result.effective_gas_price,
+                      seconds_since_send=round(time.time() - sent_at, 4), reason=result.reason)
         return result
 
     def _unknown(self, chain: str, label: str, tx_hash: str, nonce: int, detail: str) -> None:
@@ -1407,6 +1602,14 @@ class EvmTrader:
             {"stage": "unknown", "chain": chain, "tx": tx_hash, "nonce": nonce, "detail": detail},
         )
         self.rails.halt(note)
+
+    async def _check_send_route(self, chain: str) -> None:
+        """A client that sends privately (``PrivateSendRpc``) is asked, before
+        anything is signed or recorded, whether it can send on ``chain``; one
+        that cannot raises ``UnsafePlan`` here, where nothing has happened yet."""
+        check = getattr(self.rpc, "check_send_route", None)
+        if check is not None:
+            await check(chain, CHAIN_IDS.get(chain.lower()))
 
     async def _current_fees(self, chain: str) -> dict:
         return await current_fees(self.rpc, chain)
@@ -1570,6 +1773,7 @@ class EvmTrader:
         armed = self.armed
         if self.rails is not None:
             self.rails.check(0.0, kind=CANCEL, rehearsal=not armed)
+        await self._check_send_route(chain)
         mined = await self.rpc.nonce(chain, self.wallet.address, "latest")
         if nonce < mined:
             raise UnsafePlan(
@@ -1594,6 +1798,11 @@ async def current_fees(rpc: object, chain: str) -> dict:
     A read: the trader prices its sends with it, and the status tool prices
     the cancel it prints with the same answer.
     """
+    if chain.lower() == "bsc":
+        # BSC reports a base fee of 0, which made a type-2 transaction whose fee
+        # cap is its tip; whether the private relays take type-2 is unconfirmed,
+        # a legacy price is taken everywhere, and they refuse under 0.05 gwei.
+        return {"gasPrice": max(int(await rpc.gas_price(chain)), BSC_MIN_GAS_PRICE_WEI)}
     base = await rpc.base_fee(chain)
     tip = await rpc.max_priority_fee(chain) if base is not None else None
     if base is not None and tip is not None:

@@ -8,9 +8,20 @@ one -- whose balances the classic endpoint reads as empty -- was never asked.
 
 Now a signed GET is sent armed or not (only POST and DELETE wait for
 arming), the key version comes from the environment ("2" by default), and a
-preflight reads the key's permissions, the account type, the balances, the
-symbols' rules and the clock.  A key that can withdraw, or an account this
-trader cannot trade correctly, is refused, and no order follows the refusal.
+preflight reads the key's record, the account's mode and type, the
+balances, the symbols' rules, the fees and the clock.
+
+KuCoin's research of 2026-09-29 (``docs/research/kucoin-api-2026.md``)
+changed three things here.  The permission check was a search for the word
+"withdraw", and KuCoin calls its withdrawal permission ``Transfer``: a key
+that could withdraw passed, and the fixtures used a made-up "Withdrawal".
+It is an allowlist now -- General and Spot, nothing else -- and the fixtures
+use KuCoin's own values.  The high-frequency flag no longer refuses an
+account: every classic account orders through ``/api/v1/hf/orders``, and the
+flag only says whether its balances are under ``trade_hf`` or ``trade``.  And
+two refusals are new: an account in the Unified (UTA) mode, which orders
+through an API this trader does not speak, and a key of any KuCoin site but
+the global one.  Every answer below is shaped as KuCoin documents it.
 """
 
 from __future__ import annotations
@@ -20,6 +31,7 @@ from decimal import Decimal
 
 import pytest
 
+from arbsim.config import FeeConfig
 from arbsim.live.credentials import (
     KUCOIN_KEY,
     KUCOIN_KEY_VERSION,
@@ -39,19 +51,33 @@ CREDS = KuCoinCredentials(key="apikey", secret="apisecret", passphrase="passphra
 SECRETS = ("apisecret", "passphrase")
 
 POP_RULES = {
-    "symbol": "POP-USDT", "baseCurrency": "POP", "quoteCurrency": "USDT",
-    "baseMinSize": "100", "quoteMinSize": "0.1", "baseIncrement": "1",
-    "quoteIncrement": "0.000001", "priceIncrement": "0.000001", "minFunds": "0.1",
-    "enableTrading": True,
+    "symbol": "POP-USDT", "name": "POP-USDT", "baseCurrency": "POP", "quoteCurrency": "USDT",
+    "feeCurrency": "USDT", "market": "ALTS", "baseMinSize": "100", "quoteMinSize": "0.1",
+    "baseMaxSize": "10000000000", "quoteMaxSize": "99999999", "baseIncrement": "1",
+    "quoteIncrement": "0.000001", "priceIncrement": "0.000001", "priceLimitRate": "0.05",
+    "minFunds": "0.1", "isMarginEnabled": False, "enableTrading": True, "feeCategory": 3,
+    "makerFeeCoefficient": "1.00", "takerFeeCoefficient": "1.00", "st": False,
 }
+"""``GET /api/v2/symbols/POP-USDT``, as observed on 2026-09-29."""
+
+POP_STATS = {
+    "time": 1759132800000, "symbol": "POP-USDT", "buy": "0.001483", "sell": "0.001493",
+    "changeRate": "-0.0114", "changePrice": "-0.000017", "high": "0.00152", "low": "0.00146",
+    "vol": "36210000", "volValue": "53803.2", "last": "0.001488", "averagePrice": "0.0015",
+    "takerFeeRate": "0.001", "makerFeeRate": "0.001", "takerCoefficient": "3", "makerCoefficient": "3",
+}
+"""``GET /api/v1/market/stats?symbol=POP-USDT``: the class fee the engine reads."""
 
 
 class Account:
     """KuCoin as the preflight sees it.  Records every request; places nothing
-    unless ``accept_orders``."""
+    unless ``accept_orders``.  Balances sit under the account type the
+    ``hf`` flag names, and the other one reads empty, as KuCoin's does."""
 
     def __init__(self, permission="General,Spot", api_version=2, hf=False,
-                 balances=None, skew_ms=0, key_error=False, accept_orders=False):
+                 balances=None, skew_ms=0, key_error=False, accept_orders=False,
+                 mode="CLASSIC", mode_error=False, site="global", region="TR",
+                 opened_error=False, taker="0.003", fees_error=False, stats_error=False):
         self.permission = permission
         self.api_version = api_version
         self.hf = hf
@@ -59,6 +85,14 @@ class Account:
         self.skew_ms = skew_ms
         self.key_error = key_error
         self.accept_orders = accept_orders
+        self.mode = mode
+        self.mode_error = mode_error
+        self.site = site
+        self.region = region
+        self.opened_error = opened_error
+        self.taker = taker
+        self.fees_error = fees_error
+        self.stats_error = stats_error
         self.requests: list[tuple[str, str, bool]] = []
 
     def request(self, method, url, data=None, headers=None):
@@ -88,20 +122,41 @@ class Account:
         if method == "GET" and endpoint == "/api/v1/user/api-key":
             if self.key_error:
                 return response({"code": "400003", "msg": "KC-API-KEY not exists"}, 401)
-            return ok({"remark": "arbsim", "apiKey": "apikey", "apiVersion": self.api_version,
-                       "permission": self.permission, "ipWhitelist": "", "isMaster": True})
+            record = {"remark": "arbsim", "apiKey": "68d4a2645******3841d", "apiVersion": self.api_version,
+                      "permission": self.permission, "ipWhitelist": "203.0.113.7", "createdAt": 1758765668000,
+                      "uid": 165000215, "isMaster": True, "region": self.region, "kycStatus": 1}
+            if self.site is not None:
+                record["siteType"] = self.site
+            return ok(record)
+        if method == "GET" and endpoint == "/api/ua/v2/account/mode":
+            if self.mode_error:
+                return response({"code": "400007", "msg": "Access denied, require more permission"})
+            return ok({"selfAccountMode": self.mode, "unifiedSubAccount": [], "classicSubAccount": []})
         if method == "GET" and endpoint == "/api/v1/hf/accounts/opened":
+            if self.opened_error:
+                return response({"code": "500000", "msg": "Internal Server Error"}, 503)
             return ok(self.hf)
         if method == "GET" and endpoint.startswith("/api/v1/accounts?type="):
             kind = endpoint.split("=", 1)[1]
-            return ok([{"currency": c, "type": kind, "available": a, "balance": a, "holds": "0"}
-                       for c, a in self.balances.items()])
+            held = kind == ("trade_hf" if self.hf else "trade")
+            return ok([{"id": f"a{n}", "currency": c, "type": kind, "balance": a, "available": a, "holds": "0"}
+                       for n, (c, a) in enumerate(self.balances.items())] if held else [])
         if method == "GET" and endpoint.startswith("/api/v2/symbols/"):
             return ok(POP_RULES)
+        if method == "GET" and endpoint == "/api/v1/trade-fees?symbols=POP-USDT":
+            if self.fees_error:
+                return response({"code": "400007", "msg": "Access denied"})
+            return ok([{"symbol": "POP-USDT", "takerFeeRate": self.taker, "makerFeeRate": self.taker}])
+        if method == "GET" and endpoint == "/api/v1/market/stats?symbol=POP-USDT":
+            if self.stats_error:
+                raise OSError("unreachable")
+            return ok(POP_STATS)
         if method == "GET" and endpoint == "/api/v1/timestamp":
             return ok(int(time.time() * 1000) - self.skew_ms)
-        if method == "POST" and endpoint == "/api/v1/orders" and self.accept_orders:
-            return ok({"orderId": "ord-1"})
+        if method == "POST" and endpoint == "/api/v1/hf/orders/sync" and self.accept_orders:
+            return ok({"orderId": "ord-1", "clientOid": "h1", "orderTime": 1759132800000,
+                       "originSize": "1000", "dealSize": "1000", "remainSize": "0",
+                       "canceledSize": "0", "status": "done", "matchTime": 1759132800002})
         raise AssertionError(f"unexpected {method} {endpoint}")
 
 
@@ -114,7 +169,11 @@ class TestReadsGoOutUnarmedOrdersDoNot:
         assert balances == {"USDT": Decimal("250.5"), "POP": Decimal("3000")}
         result = await trader.place_limit_ioc("POP-USDT", "sell", 1000, 0.05)
         assert result.dry is True
-        assert [m for m, _, signed in account.requests if signed] == ["GET"]
+        assert result.request.endpoint == "/api/v1/hf/orders/sync"
+        # where the balances are, then the balances; the order is not sent
+        assert [endpoint for _, endpoint, signed in account.requests if signed] == [
+            "/api/v1/hf/accounts/opened", "/api/v1/accounts?type=trade",
+        ]
         assert all(method == "GET" for method, _, _ in account.requests)
 
 
@@ -137,57 +196,160 @@ class TestTheKeyVersion:
 
 class TestThePreflight:
     @pytest.mark.asyncio
-    async def test_a_trade_only_key_on_a_classic_account_passes(self):
+    async def test_a_general_and_spot_key_on_a_classic_account_passes(self):
         account = Account()
         trader = KuCoinTrader(account, CREDS, armed=False)
         report = await trader.preflight(["POP-USDT"], {"USDT": 100, "POP": "2000"})
         assert report.ok, report.problems
-        assert report.account_type == "classic"
+        assert report.account_mode == "CLASSIC"
+        assert report.site_type == "global" and report.region == "TR"
+        assert report.account_type == "classic" and report.balance_account == "trade"
         assert report.can_withdraw is False
         assert report.permissions == ["General", "Spot"]
+        assert report.refused_permissions == []
         assert report.key_version == "2"
+        assert report.ip_restricted is True
         assert report.balances["USDT"] == Decimal("250.5")
         assert report.rules["POP-USDT"].base_increment == Decimal("1")
+        assert report.rules["POP-USDT"].price_limit_rate == Decimal("0.05")
         assert abs(report.clock_skew_ms) < 1_000
         assert trader.key_refusal == ""
         assert all(method == "GET" for method, _, _ in account.requests)
 
     @pytest.mark.asyncio
     async def test_a_key_that_can_withdraw_is_refused_and_no_order_follows(self):
-        account = Account(permission="General,Spot,Withdrawal", accept_orders=True)
+        """KuCoin reports the withdrawal permission as Transfer."""
+        account = Account(permission="General,Spot,Transfer", accept_orders=True)
         trader = KuCoinTrader(account, CREDS, armed=True, rails=OpenRails())
         report = await trader.preflight(["POP-USDT"])
         assert report.ok is False
         assert report.can_withdraw is True
-        assert "withdraw" in report.problems[0]
+        assert report.refused_permissions == ["Transfer"]
+        assert "withdraw" in report.problems[0] and "Transfer" in report.problems[0]
         with pytest.raises(OrderRejected, match="preflight"):
             await trader.place_limit_ioc("POP-USDT", "sell", 1000, 0.05, client_id="h1")
         assert all(method == "GET" for method, _, _ in account.requests)
 
     @pytest.mark.asyncio
-    async def test_a_high_frequency_account_is_refused_and_its_own_balances_read(self):
+    async def test_a_universal_transfer_key_is_refused_though_it_cannot_withdraw(self):
+        """InnerTransfer moves funds between accounts, not off the exchange;
+        the allowlist refuses it all the same."""
+        trader = KuCoinTrader(Account(permission="General,Spot,InnerTransfer"), CREDS, armed=False)
+        report = await trader.preflight(["POP-USDT"])
+        assert report.can_withdraw is False
+        assert report.refused_permissions == ["InnerTransfer"]
+        assert "InnerTransfer" in trader.key_refusal
+        with pytest.raises(OrderRejected, match="preflight"):
+            await trader.place_limit_ioc("POP-USDT", "sell", 1000, 0.05)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("permission, refused", [
+        ("General,Spot,Transfer", ["Transfer"]),
+        ("General,Spot,InnerTransfer", ["InnerTransfer"]),
+        ("General,Spot,FlexTransfers", ["FlexTransfers"]),
+        ("General,Spot,Margin", ["Margin"]),
+        ("General,Spot,Futures", ["Futures"]),
+        ("General,Spot,Unified", ["Unified"]),
+        ("General,Spot,Earn", ["Earn"]),
+        ("General,Spot,SomethingKuCoinAddsLater", ["SomethingKuCoinAddsLater"]),
+        # KuCoin's own example record
+        ("General,Futures,Unified,Spot,Earn,InnerTransfer,Margin",
+         ["Futures", "Unified", "Earn", "InnerTransfer", "Margin"]),
+    ])
+    async def test_any_permission_but_general_and_spot_is_refused(self, permission, refused):
+        trader = KuCoinTrader(Account(permission=permission), CREDS, armed=False)
+        report = await trader.preflight(["POP-USDT"])
+        assert report.ok is False
+        assert report.refused_permissions == refused
+        assert "beyond General and Spot" in trader.key_refusal
+
+    @pytest.mark.asyncio
+    async def test_the_allowlist_ignores_case_and_spacing(self):
+        trader = KuCoinTrader(Account(permission="general, SPOT"), CREDS, armed=False)
+        report = await trader.preflight(["POP-USDT"])
+        assert report.ok, report.problems
+
+    @pytest.mark.asyncio
+    async def test_a_high_frequency_flag_selects_the_trade_hf_balances_and_is_not_refused(self):
+        """The flag says where the balances are; orders go to /api/v1/hf/orders
+        either way.  Its balances are read from trade_hf, never from trade."""
         account = Account(hf=True)
         trader = KuCoinTrader(account, CREDS, armed=False)
-        report = await trader.preflight(["POP-USDT"])
-        assert report.account_type == "hf"
-        assert any("high-frequency" in problem for problem in report.problems)
+        report = await trader.preflight(["POP-USDT"], {"USDT": 100})
+        assert report.ok, report.problems
+        assert report.account_type == "hf" and report.balance_account == "trade_hf"
+        assert report.balances["USDT"] == Decimal("250.5")
         assert ("GET", "/api/v1/accounts?type=trade_hf", True) in account.requests
-        assert "high-frequency" in trader.key_refusal
+        assert ("GET", "/api/v1/accounts?type=trade", True) not in account.requests
+        assert trader.key_refusal == ""
+        # remembered: a later read without an account type reads the same one
+        before = len(account.requests)
+        assert (await trader.accounts())["USDT"] == 250.5
+        assert account.requests[before:] == [("GET", "/api/v1/accounts?type=trade_hf", True)]
+
+    @pytest.mark.asyncio
+    async def test_an_unreadable_account_type_refuses_and_reads_no_balance(self):
+        """Reading the wrong account reads empty, which would pass for a
+        shortfall; so nothing is read."""
+        account = Account(opened_error=True)
+        trader = KuCoinTrader(account, CREDS, armed=False)
+        report = await trader.preflight(["POP-USDT"], {"USDT": 100})
+        assert "account type" in trader.key_refusal
+        assert not any(endpoint.startswith("/api/v1/accounts") for _, endpoint, _ in account.requests)
+        assert any("not read" in problem for problem in report.problems)
+
+    @pytest.mark.asyncio
+    async def test_a_unified_account_is_refused(self):
+        """A Unified Trading Account orders through /api/ua/v2/..., which this
+        trader does not speak.  KuCoin 5.0 migrates accounts from October 2026."""
+        account = Account(mode="UNIFIED", accept_orders=True)
+        trader = KuCoinTrader(account, CREDS, armed=True, rails=OpenRails())
+        report = await trader.preflight(["POP-USDT"])
+        assert report.account_mode == "UNIFIED"
+        assert report.ok is False
+        assert "UNIFIED" in trader.key_refusal and "UTA" in trader.key_refusal
+        with pytest.raises(OrderRejected, match="preflight"):
+            await trader.place_limit_ioc("POP-USDT", "sell", 1000, 0.05, client_id="h1")
+        assert all(method == "GET" for method, _, _ in account.requests)
+
+    @pytest.mark.asyncio
+    async def test_an_account_mode_that_cannot_be_read_is_a_refusal(self):
+        trader = KuCoinTrader(Account(mode_error=True), CREDS, armed=False)
+        await trader.preflight(["POP-USDT"])
+        assert "account mode" in trader.key_refusal
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("site, words", [
+        ("turkey", "https://api.kucoin.tr"),
+        ("europe", "siteType europe"),
+        ("australia", "siteType australia"),
+        ("thailand", "siteType thailand"),
+        (None, "does not say"),
+    ])
+    async def test_a_key_of_any_site_but_the_global_one_is_refused(self, site, words):
+        trader = KuCoinTrader(Account(site=site), CREDS, armed=False)
+        report = await trader.preflight(["POP-USDT"])
+        assert report.ok is False
+        assert words in trader.key_refusal
+        assert "api.kucoin.com" in trader.key_refusal
 
     @pytest.mark.asyncio
     async def test_a_key_record_that_cannot_be_read_is_a_refusal(self):
-        """An unverified key is not a verified one."""
+        """An unverified key is not a verified one; a key declared at the
+        wrong version is the likely cause, and the refusal says so."""
         trader = KuCoinTrader(Account(key_error=True), CREDS, armed=False)
         report = await trader.preflight(["POP-USDT"])
         assert report.ok is False
         assert "could not be read" in trader.key_refusal
+        assert "KUCOIN_API_KEY_VERSION=3" in trader.key_refusal
 
     @pytest.mark.asyncio
     async def test_a_key_without_spot_trading_or_of_another_version_is_named(self):
         trader = KuCoinTrader(Account(permission="General", api_version=3), CREDS, armed=False)
         report = await trader.preflight(["POP-USDT"])
         assert any("spot" in problem for problem in report.problems)
-        assert any("version 3" in problem for problem in report.problems)
+        assert any("version 3" in problem and "KUCOIN_API_KEY_VERSION=3" in problem
+                   for problem in report.problems)
 
     @pytest.mark.asyncio
     async def test_short_balances_and_a_far_clock_are_named_but_do_not_bar_the_key(self):
@@ -199,12 +361,38 @@ class TestThePreflight:
         assert trader.key_refusal == ""
 
 
+class TestTheFeeIsReadNotAssumed:
+    @pytest.mark.asyncio
+    async def test_the_accounts_fee_and_the_tickers_class_fee_are_both_read(self):
+        account = Account()
+        report = await KuCoinTrader(account, CREDS, armed=False).preflight(["POP-USDT"])
+        check = report.fees["POP-USDT"]
+        assert check.taker == Decimal("0.003") and check.maker == Decimal("0.003")
+        assert check.class_taker == Decimal("0.003")  # 0.001 x class coefficient 3
+        assert check.problems == []
+        assert ("GET", "/api/v1/trade-fees?symbols=POP-USDT", True) in account.requests
+        assert ("GET", "/api/v1/market/stats?symbol=POP-USDT", False) in account.requests
+
+    @pytest.mark.asyncio
+    async def test_a_fee_that_differs_or_cannot_be_read_is_reported_not_refused(self):
+        """A fee is a cost, not a safety property: the operator judges it."""
+        report = await KuCoinTrader(Account(taker="0.0025"), CREDS, armed=False).preflight(["POP-USDT"])
+        assert report.ok, report.problems
+        assert report.fees["POP-USDT"].taker == Decimal("0.0025")
+        broken = await KuCoinTrader(Account(fees_error=True, stats_error=True), CREDS,
+                                    armed=False).preflight(["POP-USDT"])
+        assert broken.ok, broken.problems
+        check = broken.fees["POP-USDT"]
+        assert check.taker is None and check.class_taker is None
+        assert len(check.problems) == 2
+
+
 class TestTheCycleHearsTheRefusal:
     @pytest.mark.asyncio
     async def test_a_refused_key_stops_the_cycle_before_the_swap(self):
         """A hedge that will be refused after the swap is an unhedged
         position; the same refusal before it costs nothing."""
-        account = Account(permission="General,Spot,Withdrawal")
+        account = Account(permission="General,Spot,Transfer")
         cex = KuCoinTrader(account, CREDS, armed=False)
         await cex.preflight(["POP-USDT"])
 
@@ -239,22 +427,54 @@ class TestTheCommand:
         from scripts.kucoin_preflight import run
 
         account = Account()
-        status, lines = await run(account, CREDS, ["POP-USDT"], {"USDT": Decimal("100")})
+        status, lines = await run(account, CREDS, ["POP-USDT"], {"USDT": Decimal("100")},
+                                  FeeConfig(holds_kcs=False))
         text = "\n".join(lines)
         assert status == 0
-        assert "PASS" in text and "classic" in text
+        assert "PASS" in text
+        assert "CLASSIC" in text and "global" in text and "under trade" in text
+        assert "price protection 5%" in text
+        assert "account 0.3%; class fee 0.3%; decision 0.3%" in text
+        assert "WARNING" not in text
         assert not any(secret in text for secret in SECRETS)
         assert all(method == "GET" for method, _, _ in account.requests)
+
+    @pytest.mark.asyncio
+    async def test_the_kcs_discount_is_shown_and_warned_when_no_kcs_is_held(self):
+        """Fees with the KCS discount (--kcs-discount; the code's defaults hold
+        it too): the decision is 0.24% where the account's rate is 0.3%, since
+        KuCoin applies the discount after the fill -- said as a note, not a
+        warning -- and an account holding no KCS gets the full fee: warned."""
+        from scripts.kucoin_preflight import run
+
+        status, lines = await run(Account(), CREDS, ["POP-USDT"], {})
+        text = "\n".join(lines)
+        assert status == 0
+        assert "decision 0.24%" in text and "before the KCS discount" in text
+        assert "WARNINGS" in text and "holds no KCS" in text
 
     @pytest.mark.asyncio
     async def test_it_fails_a_key_that_can_withdraw(self):
         from scripts.kucoin_preflight import run
 
         status, lines = await run(
-            Account(permission="General,Spot,Withdrawal"), CREDS, ["POP-USDT"], {}
+            Account(permission="General,Spot,Transfer"), CREDS, ["POP-USDT"], {}
         )
         assert status == 1
         assert any("withdraw" in line for line in lines)
+        assert any("refused: Transfer" in line for line in lines)
+
+    @pytest.mark.asyncio
+    async def test_it_fails_a_unified_account_and_a_turkiye_key(self):
+        from scripts.kucoin_preflight import run
+
+        status, lines = await run(Account(mode="UNIFIED", site="turkey", region="TR"), CREDS,
+                                  ["POP-USDT"], {})
+        text = "\n".join(lines)
+        assert status == 1
+        assert "account mode      UNIFIED" in text
+        assert "site              turkey (KYC region TR)" in text
+        assert "api.kucoin.tr" in text
 
     def test_needs_are_exact_decimals(self):
         from scripts.kucoin_preflight import parse_needs
