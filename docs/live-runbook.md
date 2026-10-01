@@ -17,10 +17,11 @@ Commands run from `C:\Projects\Finance\token-discovery` in CMD, with
 **Once:**
 
 1. **KuCoin API key.** API Management, create a key with the **General** and
-   **Spot trading** permissions only (not Transfer, which is withdrawal; not
-   Margin or Futures), restricted to this computer's IP address. Note its
-   passphrase and version (new keys are 3). In the fee settings turn "Pay
-   fees with KCS" off.
+   **Spot trading** permissions (not Margin or Futures; not yet Transfer,
+   which is withdrawal: the preflight refuses it until the multi-route
+   system's transfer step needs it, and KuCoin then requires an IP whitelist
+   on the key). Note its passphrase and version (new keys are 3). "Pay fees
+   with KCS" may be on: run with `--kcs-discount` (fee step 4 below).
 2. **The key file** `%USERPROFILE%\arbsim-keys\.env`, created with empty
    values: `notepad %USERPROFILE%\arbsim-keys\.env`, paste the key, secret
    and passphrase after the `=` signs, save. It lives outside the project so
@@ -207,21 +208,18 @@ and a tenth of a cent of KCS. It does not test a source of profit.
      price.
    - Nothing else. No NFTs, no LP positions, no approvals the operator did
      not make through this tool.
-4. **The fee: turn "Pay Fees with KCS" off for the $10–50 test, and set
-   `holds_kcs: false`.**
+4. **The fee: with "Pay Fees with KCS" on (the operator's setting since
+   2026-10-01), run with `--kcs-discount` and hold some KCS.**
+   - Seen on the first real fill: the fill reports its fee in USDT, USDT is
+     not charged it, and KCS worth 56% of it is taken instead (KuCoin's help
+     page says 80%). The KCS may come from the Trading or the Funding
+     account; the balances read both. The reconciliation accepts a KCS
+     deduction worth 30–105% of the fee and reports the fee as paid.
    - With KCS pay off, the fill's own fee in USDT is the whole cost of the
-     hedge and no KCS balance moves, so the P&L and the reconciliation read
-     one figure. With it on, KuCoin's help page says a fee is recorded as the
-     original fee in USDT, a KCS deduction of 80% of it, and a USDT rebate of
-     the original; it also says the KCS may be taken from the Funding
-     account, which the reconciliation does not read. The reconciliation
-     accepts either reading of the fill and prints which one matched, but
-     none of this has been seen on a real fill, so the test should not
-     depend on it.
-   - `live_once` decides with the full class fee (POP's class 3: 30 bps,
-     not 24) unless it is run with `--kcs-discount`; it sets `holds_kcs`
+     hedge; leave `--kcs-discount` out.
+   - `live_once` and `live_run` decide with the full class fee (POP's class
+     3: 30 bps, not 24) unless run with `--kcs-discount`; `holds_kcs` comes
      from that option, not from `config.yaml` (changed 2026-09-29, `0f569cb`).
-     With KCS pay off, as above, leave the option out.
    - The preflight reads the account's actual taker fee on the symbol
      (`GET /api/v1/trade-fees`) and prints it beside the class fee the
      engine reads from the ticker and the fee `live_once` decides with,
