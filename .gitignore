@@ -1,13 +1,44 @@
-out/
-data/cache/
+# Only the code goes to GitHub: the arbsim package, the scripts, the tests, the
+# configuration, the README and the live runbook. Everything a run writes, and
+# every report or evidence file, stays on this machine.
+
+# -- the Python environment --------------------------------------------------
+venv/
+.venv/
+env/
 __pycache__/
 *.pyc
 .pytest_cache/
 .coverage
-runs/
-.claude/worktrees/
 
-# the operator's keys: never in the repository (arbsim/live/envfile.py keeps them in %USERPROFILE%\arbsim-keys)
+# -- what runs write ---------------------------------------------------------
+runs/
+out/
+data/cache/
+journal/
+*.jsonl
+*.jsonl.gz
+*.gz
+*.log
+*.out
+*.err
+*.csv
+*.pkl
+
+# -- reports, evidence and research documents --------------------------------
+# (local copies are kept; docs/live-runbook.md, the operating manual, is not a report)
+docs/*
+!docs/live-runbook.md
+audit*/
+arbsim/docs/
+CLAUDE.md
+*.pdf
+
+# -- tools ------------------------------------------------------------------
+.claude/
+
+# -- the operator's keys: never in the repository ----------------------------
+# (arbsim/live/envfile.py keeps them in %USERPROFILE%\arbsim-keys)
 .env
 *.env
 arbsim-keys/
