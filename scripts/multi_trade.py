@@ -186,6 +186,9 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     parser.add_argument("--test-route", action="append", default=[], metavar="SYMBOL",
                         help="fund this KuCoin symbol's route at its smallest whatever its score: a test of the "
                              "machinery with real money (e.g. WOD-USDT)")
+    parser.add_argument("--new-day-start", action="store_true",
+                        help="forget the day's starting value kept from an earlier session today (after moving "
+                             "money by hand): the daily loss limit counts from now")
     parser.add_argument("--kcs-discount", action="store_true",
                         help="price KuCoin's fee with the KCS discount (only with 'Pay fees with KCS' on)")
     parser.add_argument("--env-file", type=str, default="",
@@ -266,6 +269,11 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
 
     store = Store(args.db)
     held.callback(store.close)
+    if args.new_day_start:
+        kept = store.meta("day_start")
+        store.set_meta("day_start", None)
+        journal.event("day_start_reset", kept=kept)
+        print(f"  the day's start {kept} is forgotten: the daily loss limit counts from this session's start")
     t, rows = store.latest_scores()
     if not rows or time.time() - t > 3 * 3600:
         print(f"  the scanner's list in {args.db} is {'missing' if not rows else f'{(time.time() - t) / 3600:.1f} h old'}: "

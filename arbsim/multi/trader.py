@@ -53,6 +53,7 @@ from .multicall import MULTICALL3, Call, multicall
 from .transfers import (
     CONFIRMED,
     DEPOSIT,
+    FAILED,
     REHEARSED,
     SENDING,
     SENT,
@@ -71,6 +72,10 @@ SELECTOR_GET_ETH_BALANCE = "0x4d2301cc"
 call as the tokens, so every wallet balance is read at one block."""
 IN_TRANSIT = (SENDING, SENT, CONFIRMED, UNCERTAIN)
 LATENCY_SAMPLES = 20
+DAY_START_WAIT_S = 1800.0
+"""How long the day's start waits for a transfer to land before it is taken anyway."""
+TRANSFER_BACKOFF_S = 1800.0
+"""A currency whose transfer failed is tried again after this."""
 UNPRICED_ROUNDS = 10
 """Funds rounds (minutes) a holding in play may go without a price before
 the trader halts: the daily loss limit must not quietly stop counting."""
@@ -250,6 +255,9 @@ class MultiTrader:
         self.ticker_mids: dict[str, float] = {}
         self.last_marks: dict[str, float] = {}
         self.unpriced_rounds = 0
+        self.day_waiting: dict[str, float] = {}
+        self.backoff: dict[str, float] = {}
+        """Currency -> when a transfer of it may be tried again, after one failed."""
         self.stuck: dict[str, str] = {}
         self.held_routes: set[str] = set(store.meta("held_routes") or []) if armed else set()
         """Routes once funded whose tokens are still held: read, valued and
@@ -364,14 +372,15 @@ class MultiTrader:
         """Every holding in play, money in transit included, at its mark."""
         return self.snapshot(balances, self.transit()).value
 
-    def value_the_portfolio(self, balances: dict[str, Decimal]) -> PortfolioSnapshot | None:
+    def value_the_portfolio(self, balances: dict[str, Decimal],
+                            transit: dict[str, Decimal] | None = None) -> PortfolioSnapshot | None:
         """One snapshot a minute in the journal (the report chains them: what
         the prices did to the holdings, minute by minute), the first and the
         latest kept for the session's own split; returned for the day's
         loss limit.  None for a dry run on simulated holdings."""
         if not self.value_holdings:
             return None
-        transit = self.transit()
+        transit = self.transit() if transit is None else transit
         snap = self.snapshot(balances, transit)
         if self.first_snapshot is None and snap.value < 0.9 * self.settings.capital_usd:
             self.out(f"  the holdings on both venues are worth ${snap.value:,.2f}, less than the "
@@ -398,7 +407,7 @@ class MultiTrader:
             return "the session's time is up (--hours)"
         return ""
 
-    def watch_the_day(self, snap: PortfolioSnapshot) -> None:
+    def watch_the_day(self, snap: PortfolioSnapshot, settling: bool = False) -> None:
         """The daily loss limit on the whole portfolio, price moves and money
         in transit included: its value at the start of the UTC day against
         now.  The day's start is kept in the state file (armed), so a
@@ -422,6 +431,13 @@ class MultiTrader:
                 self.day, self.day_start_value = today, float(kept["value"])
                 self.out(f"  the day began at ${self.day_start_value:,.2f} (kept from an earlier session today)")
             else:
+                if settling:
+                    # a transfer is landing: it can be counted twice for a
+                    # round (in the wallet and in transit), and a start taken
+                    # then would read the whole day as a fall
+                    first = self.day_waiting.setdefault(today, self.clock())
+                    if self.clock() - first < DAY_START_WAIT_S:
+                        return
                 self.day, self.day_start_value = today, value
                 if self.armed:
                     self.store.set_meta("day_start", {"day": today, "value": value})
@@ -482,13 +498,14 @@ class MultiTrader:
             self.in_flight = False
 
     async def _manage_funds(self, now: float) -> None:
-        if self.simulated_kucoin is None:
+        if self.simulated_kucoin is None and self.armed:
             await self.executor.advance_all()
             self.note_transfer_blocks()
         balances = await self.read_balances()
-        snap = self.value_the_portfolio(balances)
+        transit = self.transit()
+        snap = self.value_the_portfolio(balances, transit)
         if snap is not None:
-            self.watch_the_day(snap)
+            self.watch_the_day(snap, settling=bool(transit))
         if self.rails.is_halted()[0]:
             return
         self.prune_held(balances)
@@ -526,7 +543,8 @@ class MultiTrader:
             base = spec["base"]
             held = sum((balances.get(f"{venue} {base}", Decimal(0)) for venue in ("wallet", "kucoin", "funding")),
                        Decimal(0))
-            if float(held) * self.mark(base) < 1.0:
+            price = self.mark(base)
+            if price > 0 and float(held) * price < 1.0:  # no price: not known to be dust, kept
                 gone.add(rid)
         if gone:
             self.held_routes -= gone
@@ -545,22 +563,27 @@ class MultiTrader:
         own accounts."""
         if self.simulated_kucoin is not None:
             return False
-        amount = balances.get("funding USDT", Decimal(0))
-        if amount < 1:
-            return False
-        try:
-            answer = await self.executor.funds.flex_transfer("USDT", amount, "MAIN", "TRADE", new_client_oid())
-        except (OrderRejected, OrderUncertain) as exc:
-            journal.event("funding_sweep", amount=amount, error=f"{type(exc).__name__}: {exc}")
-            self.out(f"  {amount} USDT in KuCoin's Funding account could not be moved to Trading: {exc}")
-            return False
-        dry = bool(answer.get("dry"))
-        journal.event("funding_sweep", amount=amount, dry=dry, answer=answer)
-        if dry:
-            self.dry_move("funding USDT", -amount)
-            self.dry_move("kucoin USDT", amount)
-        self.out(f"  moved {format_decimal(amount)} USDT from KuCoin's Funding account to Trading" + (" [dry]" if dry else ""))
-        return True
+        busy = {t["currency"] for t in self.executor.open_transfers()}
+        for currency in sorted(self.in_play() - {"KCS"} - busy):
+            amount = balances.get(f"funding {currency}", Decimal(0))
+            # a token a failed withdrawal left in Funding comes back too
+            if amount <= 0 or float(amount) * self.mark(currency) < 1.0:
+                continue
+            try:
+                answer = await self.executor.funds.flex_transfer(currency, amount, "MAIN", "TRADE", new_client_oid())
+            except (OrderRejected, OrderUncertain) as exc:
+                journal.event("funding_sweep", currency=currency, amount=amount, error=f"{type(exc).__name__}: {exc}")
+                self.out(f"  {amount} {currency} in KuCoin's Funding account could not be moved to Trading: {exc}")
+                continue
+            dry = bool(answer.get("dry"))
+            journal.event("funding_sweep", currency=currency, amount=amount, dry=dry, answer=answer)
+            if dry:
+                self.dry_move(f"funding {currency}", -amount)
+                self.dry_move(f"kucoin {currency}", amount)
+            self.out(f"  moved {format_decimal(amount)} {currency} from KuCoin's Funding account to Trading"
+                     + (" [dry]" if dry else ""))
+            return True
+        return False
 
     async def ioc(self, symbol: str, side: str, size: Decimal, why: str) -> bool:
         """One IOC on KuCoin at the touch plus the margin, as every order here."""
@@ -618,7 +641,8 @@ class MultiTrader:
             base, mid = spec["base"], self.mid(spec["symbol"])
             if mid <= 0:
                 continue
-            held = balances.get(f"wallet {base}", Decimal(0)) + balances.get(f"kucoin {base}", Decimal(0))
+            held = sum((balances.get(f"{venue} {base}", Decimal(0)) for venue in ("wallet", "kucoin", "funding")),
+                       Decimal(0))  # a token on its way back from Funding is held, not short
             short_usd = entry.token_usd - float(held) * mid
             if short_usd >= self.settings.min_trade_usd:
                 usd = min(short_usd, self.settings.max_trade_usd)
@@ -792,14 +816,22 @@ class MultiTrader:
         wanted = sorted(({t.currency for t in targets} | returns) - busy)
         facts = await self.currency_facts(wanted) if wanted else {}
         for target in targets:
-            # a deposit KuCoin would not credit is never planned
-            if target.deposit and self.depositable(target.currency, target.token, facts) and \
-                    target.currency in facts:
-                facts[target.currency] = replace(facts[target.currency], deposit_enabled=False)
+            fact = facts.get(target.currency)
+            if fact is None:
+                continue
+            # a deposit KuCoin would not credit is never planned, and a token
+            # KuCoin now sends from another contract is not withdrawn
+            if target.deposit and self.depositable(target.currency, target.token, facts):
+                facts[target.currency] = fact = replace(fact, deposit_enabled=False)
+            if target.token and fact.contract != target.token.lower():
+                facts[target.currency] = replace(fact, withdraw_enabled=False, deposit_enabled=False)
+        waiting = {c for c, until in self.backoff.items() if now < until}
+        busy = busy | waiting
         intent = self.returning(balances, busy, facts)
         if intent is None and targets:
             wallet = {t.currency: balances.get(f"wallet {t.currency}", Decimal(0)) for t in targets}
-            kucoin = {t.currency: balances.get(f"kucoin {t.currency}", Decimal(0)) for t in targets}
+            kucoin = {t.currency: balances.get(f"kucoin {t.currency}", Decimal(0))
+                      + balances.get(f"funding {t.currency}", Decimal(0)) for t in targets}
             self.low_since = track_lows(targets, wallet, kucoin, self.low_since, now)
             if self._fresh_allocation:
                 # Patience waits for trading to refill a side for free; just
@@ -820,6 +852,9 @@ class MultiTrader:
             transfer = await self.executor.deposit(intent.currency, intent.token, intent.decimals, intent.amount,
                                                    intent.usd, intent.purpose)
         self.summary.transfers += 1
+        if transfer["status"] == FAILED:
+            # not sent: tried again in half an hour, not every minute
+            self.backoff[intent.currency] = now + TRANSFER_BACKOFF_S
         if transfer["status"] == REHEARSED:
             to, source = ("wallet", "kucoin") if intent.kind == "withdraw" else ("kucoin", "wallet")
             self.dry_move(f"{source} {intent.currency}", -intent.amount)
@@ -983,6 +1018,8 @@ class MultiTrader:
     async def run(self) -> MultiSummary:
         journal.event("multi_start", armed=self.armed, settings=asdict(self.settings))
         last_refresh = 0.0
+        # the first funds round 15 s in: the books and tickers have arrived
+        self._last_funds = self.clock() - self.settings.funds_every_s + 15.0
         try:
             while True:
                 reason = self.stop_reason()
@@ -1002,6 +1039,8 @@ class MultiTrader:
                     if now - self._last_funds >= self.settings.funds_every_s:
                         self._last_funds = now
                         await self.manage_funds(now)
+                    if self.stop_reason():
+                        continue  # asked to stop (or halted) during the round: no new cycle
                     await self.trade_once(now)
                 except (OrderRejected, OrderUncertain, RuntimeError) as exc:
                     journal.event("step_error", error=f"{type(exc).__name__}: {exc}")

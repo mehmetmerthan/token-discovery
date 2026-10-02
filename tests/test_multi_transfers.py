@@ -170,10 +170,17 @@ def test_a_withdrawal_is_written_down_sent_once_and_followed_to_the_wallet(tmp_p
     assert [a.get("stage") for a in audit if a["event"] == "withdraw"] == ["intent", "sent"]
     assert [(h["from"], h["to"]) for h in t["history"]] == [("planned", "sending"), ("sending", "sent")]
     t = asyncio.run(run.advance(t))
-    assert t["status"] == CONFIRMED and t["tx_hash"] == "0x" + "77" * 32
-    t = asyncio.run(run.advance(t))
-    assert t["status"] == CREDITED
+    # KuCoin's SUCCESS is followed by the receipt in the same look: never a
+    # round counted both in the wallet and in transit
+    assert t["status"] == CREDITED and t["tx_hash"] == "0x" + "77" * 32
+    assert [h["to"] for h in t["history"]][-2:] == ["confirmed", "credited"]
     assert store.transfers([CREDITED])[0]["id"] == t["id"]
+    store.close()
+    # not mined yet where we look: confirmed, and in transit until it is
+    run, store, rails = executor(tmp_path / "later", KuCoin())
+    run.rpc = Rpc(found=False)
+    t = asyncio.run(run.advance(asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))))
+    assert t["status"] == CONFIRMED
     store.close()
 
 
@@ -437,4 +444,17 @@ def test_a_credited_withdrawal_raises_the_block_the_wallet_is_read_at(tmp_path):
     t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
     t = asyncio.run(run.advance(asyncio.run(run.advance(t))))
     assert t["status"] == CREDITED and run.min_block == 100
+    store.close()
+
+
+
+def test_a_dry_run_settles_nothing_on_a_shared_state_file(tmp_path):
+    from arbsim.multi.transfers import PLANNED, new_transfer
+
+    run, store, rails = executor(tmp_path, KuCoin(), armed=False)
+    planned = new_transfer(WITHDRAW, "USDT", Decimal("50"), 50.0, "float", 0.0, address=WALLET)
+    planned["status"] = PLANNED
+    store.save_transfer(planned)                       # an armed run's record, mid-send
+    assert asyncio.run(run.advance_all()) == []
+    assert store.transfers()[0]["status"] == PLANNED
     store.close()

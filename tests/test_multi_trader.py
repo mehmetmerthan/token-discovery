@@ -448,3 +448,100 @@ def test_a_route_no_longer_funded_is_kept_until_its_tokens_are_dust(tmp_path):
     trader.prune_held({"kucoin WOD": Decimal(100)})                    # $0.56: dust
     assert RID not in trader.held_routes and RID not in trader.specs and store.meta("held_routes") == []
     store.close()
+
+
+
+def test_a_route_without_a_price_is_never_taken_for_dust(tmp_path):
+    trader, store, rails = trader_for(tmp_path, armed=True)
+    trader.specs = {RID: spec()}
+    trader.held_routes = {RID}
+    trader.books.books.pop("WOD-USDT")                               # no book, no ticker, no last price
+    trader.prune_held({"kucoin WOD": Decimal(5_000_000)})
+    assert RID in trader.held_routes and RID in trader.specs
+    store.close()
+
+
+def test_the_day_starts_once_a_landing_transfer_has_landed(tmp_path):
+    from arbsim.multi.trader import DAY_START_WAIT_S
+
+    now = [1_790_000_000.0]
+    trader, store, rails = trader_for(tmp_path, armed=True)
+    trader.clock = lambda: now[0]
+    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(400)}), settling=True)
+    assert trader.day == "" and store.meta("day_start") is None, "not while money is landing"
+    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(300)}), settling=False)
+    assert trader.day_start_value == 300.0 and store.meta("day_start")["value"] == 300.0
+    # a transfer that never stops landing does not keep the limit off for long
+    later, store2, rails2 = trader_for(tmp_path / "b", armed=True)
+    later.clock = lambda: now[0]
+    later.watch_the_day(later.snapshot({"kucoin USDT": Decimal(300)}), settling=True)
+    now[0] += DAY_START_WAIT_S + 1
+    later.watch_the_day(later.snapshot({"kucoin USDT": Decimal(300)}), settling=True)
+    assert later.day_start_value == 300.0
+    store.close()
+    store2.close()
+
+
+def test_a_token_left_in_funding_is_held_and_moved_back(tmp_path):
+    cex = Cex(trading={"USDT": Decimal(300)})
+    executor = Executor()
+    calls = []
+
+    class Moves(Funds):
+        async def flex_transfer(self, currency, amount, source, target, client_oid):
+            calls.append((currency, amount, source, target))
+            return {"dry": True}
+
+    executor.funds = Moves()
+    trader, store, rails = trader_for(tmp_path, cex=cex, executor=executor, rpc=WalletRpc(tokens=(0, 0)))
+    trader.specs = {RID: spec()}
+    trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=120.0,
+                                    max_trade_usd=30.0)}
+    balances = {"kucoin USDT": Decimal(300), "funding WOD": Decimal(21400)}     # $120 of WOD in Funding
+    assert asyncio.run(trader.inventory_orders(balances)) is False and cex.orders == [], "held, not short"
+    assert asyncio.run(trader.sweep_funding(balances)) is True
+    assert calls == [("WOD", Decimal(21400), "MAIN", "TRADE")]
+    store.close()
+
+
+def test_a_transfer_that_failed_waits_before_the_next_try(tmp_path):
+    class Failing(Executor):
+        async def deposit(self, currency, token, decimals, amount, usd, purpose):
+            return {"status": "failed", "reason": "not sent: a test"}
+
+    executor = Failing()
+    executor.funds = Funds()
+    trader, store, rails = trader_for(tmp_path, executor=executor)
+    trader.specs = {RID: spec()}
+    trader.funded = {}
+    now = time.time()
+    asyncio.run(trader.rotate({"wallet WOD": Decimal(20000)}, now))
+    assert trader.backoff["WOD"] > now + 1000
+    store.close()
+
+
+def test_a_stop_asked_for_during_a_funds_round_starts_no_cycle(tmp_path):
+    now = [1_790_000_000.0]
+    trader, store, rails = trader_for(tmp_path)
+    trader.clock = lambda: now[0]
+
+    async def sleep(seconds):
+        now[0] += seconds
+
+    trader.sleep = sleep
+    traded, stopped_at = [], []
+
+    async def funds_round(t):
+        trader.stop_requested = True                                   # Ctrl+C during the round
+        stopped_at.append(now[0])
+
+    async def trade(t):
+        traded.append(now[0])
+        return False
+
+    trader.manage_funds = funds_round
+    trader.trade_once = trade
+    summary = asyncio.run(trader.run())
+    assert summary.stopped.startswith("stopped by the operator")
+    assert stopped_at and all(t < stopped_at[0] for t in traded), "no cycle after the stop"
+    store.close()

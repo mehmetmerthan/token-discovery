@@ -314,8 +314,11 @@ class TransferExecutor:
             item = await self.funds.withdrawal(transfer["kucoin_id"])
             state = str(item.get("status") or "")
             if state == "SUCCESS" and item.get("walletTxId"):
-                return self.save(transfer, status=CONFIRMED, tx_hash=str(item["walletTxId"]).split("@")[0],
-                                 fee=str(item.get("fee") or transfer.get("fee") or ""))
+                transfer = self.save(transfer, status=CONFIRMED, tx_hash=str(item["walletTxId"]).split("@")[0],
+                                     fee=str(item.get("fee") or transfer.get("fee") or ""))
+                # usually mined already: credited in the same look, so the
+                # money is never counted in the wallet and in transit at once
+                return await self.advance(transfer)
             if state == "FAILURE":
                 return self.save(transfer, status=FAILED, reason=f"KuCoin: {item.get('failureReason')} "
                                                                 f"{item.get('failureReasonMsg') or ''}".strip())
@@ -367,6 +370,10 @@ class TransferExecutor:
         return self.save(transfer, status=UNCERTAIN, reason=note)
 
     async def advance_all(self) -> list[dict]:
+        """Every open transfer, one look each -- by an armed run only: a dry
+        run on the same state file must not settle the armed run's records."""
+        if not self.funds.armed:
+            return []
         out = []
         for transfer in self.open_transfers():
             try:
