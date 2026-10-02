@@ -318,3 +318,33 @@ def test_lows_are_tracked_from_when_they_began():
     lows = track_lows([WOD_TARGET], {"WOD": Decimal(1000)}, {"WOD": Decimal(9000)}, lows, now=9.0)
     assert lows == {"wallet:WOD": 5.0}
     assert track_lows([WOD_TARGET], {"WOD": Decimal(4000)}, {"WOD": Decimal(9000)}, lows, now=12.0) == {}
+
+
+def test_the_owner_closes_an_uncertain_transfer_with_a_note(tmp_path, capsys):
+    from decimal import Decimal as D
+
+    from scripts import multi_transfers
+    from arbsim.multi.store import Store
+    from arbsim.multi.transfers import new_transfer
+
+    db = tmp_path / "s.db"
+    store = Store(db)
+    lost = new_transfer("withdraw", "USDT", D("50"), 50.0, "float", 1000.0)
+    lost.update(status="uncertain", reason="no clear answer")
+    done = new_transfer("deposit", "WOD", D("1000"), 5.6, "WOD back", 1001.0)
+    done.update(status="credited")
+    store.save_transfer(lost)
+    store.save_transfer(done)
+    store.close()
+    assert multi_transfers.main(["--db", str(db)]) == 0
+    assert "OPEN (1)" in capsys.readouterr().out
+    assert multi_transfers.main(["--db", str(db), "--resolve", lost["id"][:8], "--as", "failed"]) == 1, \
+        "a note is required"
+    assert multi_transfers.main(["--db", str(db), "--resolve", done["id"][:8], "--as", "failed", "--note", "x"]) == 1
+    assert multi_transfers.main(["--db", str(db), "--resolve", lost["id"][:8], "--as", "failed",
+                                 "--note", "not in KuCoin's withdrawal history by its remark"]) == 0
+    store = Store(db)
+    (closed,) = [t for t in store.transfers() if t["id"] == lost["id"]]
+    store.close()
+    assert closed["status"] == "failed" and "withdrawal history" in closed["reason"]
+    assert closed["history"][-1]["from"] == "uncertain" and closed["history"][-1]["to"] == "failed"

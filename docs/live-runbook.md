@@ -1,13 +1,15 @@
 # Live runbook: running the route, and what to do when it goes wrong
 
 **Live trading was authorised by the operator on 2026-09-29** ("Do everything
-necessary to get it running live"). One command can send real orders:
-`scripts/live_run.py` with `--arm`, and only after its gate passes and the
-operator types the session's phrase at the terminal (section "Running live").
-Every other script builds its traders with `armed=False` as a literal, and
-`tests/test_live_scripts.py` fails if that changes or if `live_run` arms any
-other way. The sections after "Running live" are the single-cycle tools, the
-checks, and the recovery steps.
+necessary to get it running live"). Two commands can send real orders, each
+only with `--arm`, after the same gate passes and the operator types the
+session's phrase at the terminal: `scripts/live_run.py` (one route, section
+"Running live") and, since 2026-10-02, `scripts/multi_trade.py` (the
+multi-route system, which also moves money between the venues; section
+"Running the multi-route system"). Every other script builds its traders with
+`armed=False` as a literal, and `tests/test_live_scripts.py` fails if that
+changes or if either arms any other way. The sections after these two are the
+single-cycle tools, the checks, and the recovery steps.
 
 ## Running live
 
@@ -129,6 +131,92 @@ the wallet, and the wallet held none. For both directions at $10:
 The router keeps an allowance of up to ten cycles' input after a session.
 If you stop for good, revoke it with any wallet tool.
 
+## Running the multi-route system (since 2026-10-02)
+
+Two processes, each in its own CMD window, sharing `runs\multi\state.db`:
+the **scanner** (`scripts/multi_scan.py`: watches every KuCoin + BSC route
+and the MEXC and Gate ones, paper-trades them at our latency, writes the list
+every 10 minutes; no key) and the **trader** (`scripts/multi_trade.py`:
+funds what the list's allocation says, moves money between KuCoin and the
+wallet, trades). The trader will not start on a list older than 3 hours.
+
+**Once:**
+
+1. The KuCoin key of "Running live" step 1: General, Spot trading, Withdraw
+   (`Transfer`) and Universal Transfer (`FlexTransfers`). KuCoin requires an
+   IP whitelist on a key that can withdraw: this machine's IP. Into the key
+   file as in step 2.
+2. `python -m scripts.kucoin_preflight --symbols WOD-USDT,BNB-USDT,KCS-USDT`
+   must end `RESULT: PASS` and say the key can withdraw.
+3. Money: deposit USDT to KuCoin. What lands in the Funding account the
+   trader moves to Trading itself (Universal Transfer). What already sits on
+   both venues counts toward `--capital` (the trader says so when the
+   holdings are worth less than 90% of it). Deposit before a session, never
+   during one.
+
+**Window 1, the scanner -- keep it running:**
+`python -m scripts.multi_scan --hours 0` (until Ctrl+C). The trader stops
+funding new routes once the list is 3 hours old.
+
+**Window 2, the trader:**
+
+- Dry run, sends nothing (with the key it reads both venues and builds every
+  order and transfer it would make, signs the deposits, sends none):
+  `python -m scripts.multi_trade --capital 300 --test-route WOD-USDT --kcs-discount --hours 0.5`
+- Armed: the same with `--arm` and without `--hours` (it runs until
+  stopped). It prints the allocation and the caps, then asks for the phrase
+  `LIVE MULTI 300.00 LOSS 10.00 WOD ` and a four-digit code.
+- Caps: `--max-trade` (default $50; the rails allow at most $100),
+  `--max-transfer` ($100; at most $500), `--max-daily-loss` ($10; at most
+  $50; the whole portfolio's fall over the UTC day, price moves included),
+  `--patience-minutes` (10).
+
+**What it does by itself:**
+
+- every 30 minutes, the allocation from the latest list: routes, token
+  dollars, trade size, each route's USDT batch, gas and KCS floats;
+- every minute: follows open transfers; buys or sells inventory on KuCoin
+  (one IOC at a time, at most one trade's worth); keeps BNB for gas and KCS
+  for fees; approves the routers; then at most one transfer. A side below one
+  trade's worth for `--patience-minutes` (at once just after an allocation)
+  is refilled from the other venue: KuCoin to the wallet by withdrawal (only
+  ever to the wallet in the key file), the wallet to KuCoin by a token
+  transfer to KuCoin's deposit address;
+- every second: the live decision on every funded route; the best trade is
+  carried out as `live_run`'s cycle (the swap sent privately, then one IOC
+  hedge, then the reconciliation), one cycle at a time. A route whose money
+  is in transit is not traded.
+
+**What the allocator funds (2026-10-02).** KuCoin charges 1 USDT for every
+USDT withdrawal on BEP20 (minimum 10). A route that buys on chain drains the
+wallet's USDT, which only comes back by withdrawal; it pays only with a large
+USDT batch in the wallet. On the evidence of 2026-10-02 nothing clears its
+hurdle below about $5,000. `--test-route SYMBOL` funds that one route at its
+smallest ($20 of tokens, $10 trades) whatever it expects: a test of the
+machinery with real money, which expects to lose its transfer fees.
+
+**Stop:** Ctrl+C (after the current step; a second press stops at once,
+except during a cycle); create `runs\multi\live\KILL`; or by itself at
+`--hours` or `--max-cycles`, at the daily loss limit, or on a halt: a
+reconciliation that disagrees, an exposed swap, a transfer of unknown fate.
+
+**After, or whenever:**
+
+- `python -m scripts.multi_report`: money per route and in total, price moves
+  apart, transfers, idle capital, return beside T-bills; dry runs apart.
+- `python -m scripts.live_report --dir runs/multi/live/journal`: the latest
+  session, cycle by cycle.
+- `python -m scripts.multi_transfers`: the transfers. One of unknown fate:
+  look it up (KuCoin's withdrawal or deposit history; its remark is `arbsim`
+  and the first 12 characters of its id; or the chain by its hash), then
+  `python -m scripts.multi_transfers --resolve <id> --as credited|failed --note "..."`,
+  then "Clearing a halt" below with `--live-dir runs/multi/live`.
+- `python -m scripts.live_status --live-dir runs/multi/live`: must end
+  `NOTHING OPEN.`
+
+**While it runs, do not** deposit, withdraw or trade by hand on either venue,
+and do not run `live_run` on the same wallet (one armed session per wallet).
+
 **What a live test can show.** The project's verdict of 2026-09-23 stands.
 At this polling speed and fee tier, no route clears its costs by enough to
 be a business. POP, the one route that passed, is capped by KuCoin's book.
@@ -151,6 +239,11 @@ and a tenth of a cent of KCS. It does not test a source of profit.
 | `python -m scripts.live_report` | reads one run's journal and prints its timeline, the P&L split by cause, the latencies, the market after the hedge and the swaps around ours (see "The journal"); a `live_run` session cycle by cycle | nothing: it reads a file |
 | `python -m scripts.live_run` | the live loop (section "Running live"); without `--arm` a dry run of the same loop | with `--arm` and the typed phrase: swaps, hedges, the inventory buy and router approvals |
 | `python -m scripts.new_wallet` | writes a new wallet's key into the key file and prints its address | nothing |
+| `python -m scripts.multi_scan` | the scanner: every route watched, paper-traded and ranked; the list every 10 minutes | nothing (public data only) |
+| `python -m scripts.multi_rank` | prints the list from the state file, with every figure of a route (`--route`) | nothing |
+| `python -m scripts.multi_trade` | the multi-route trader; without `--arm` a dry run of it | with `--arm` and the typed phrase: swaps, hedges, inventory orders, approvals, withdrawals and deposits |
+| `python -m scripts.multi_report` | the multi-route money: per route and in total, price apart, transfers, idle capital, return | nothing: it reads files |
+| `python -m scripts.multi_transfers` | lists the transfers; `--resolve` closes one of unknown fate after the owner looked it up | nothing: it writes the local state file |
 
 ## Preconditions, all of them, before any authorised session
 

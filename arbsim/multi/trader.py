@@ -432,6 +432,8 @@ class MultiTrader:
         self.watch_the_day(balances)
         if self.rails.is_halted()[0]:
             return
+        if await self.sweep_funding(balances):
+            return  # the balances have changed
         if await self.inventory_orders(balances):
             return  # one order a round: the balances have changed
         if await self.floors(balances):
@@ -439,6 +441,31 @@ class MultiTrader:
         await self.approvals()
         if self.simulated_kucoin is None:
             await self.rotate(balances, now)
+
+    async def sweep_funding(self, balances: dict[str, Decimal]) -> bool:
+        """USDT the owner deposits lands in KuCoin's Funding account; the
+        hedges and inventory trade from Trading.  What is there moves across
+        (``FlexTransfers``) -- all of it, so an attempt repeated after an
+        unclear answer finds nothing left to move, and both are the owner's
+        own accounts."""
+        if self.simulated_kucoin is not None:
+            return False
+        amount = balances.get("funding USDT", Decimal(0))
+        if amount < 1:
+            return False
+        try:
+            answer = await self.executor.funds.flex_transfer("USDT", amount, "MAIN", "TRADE", new_client_oid())
+        except (OrderRejected, OrderUncertain) as exc:
+            journal.event("funding_sweep", amount=amount, error=f"{type(exc).__name__}: {exc}")
+            self.out(f"  {amount} USDT in KuCoin's Funding account could not be moved to Trading: {exc}")
+            return False
+        dry = bool(answer.get("dry"))
+        journal.event("funding_sweep", amount=amount, dry=dry, answer=answer)
+        if dry:
+            self.dry_move("funding USDT", -amount)
+            self.dry_move("kucoin USDT", amount)
+        self.out(f"  moved {format_decimal(amount)} USDT from KuCoin's Funding account to Trading" + (" [dry]" if dry else ""))
+        return True
 
     async def ioc(self, symbol: str, side: str, size: Decimal, why: str) -> bool:
         """One IOC on KuCoin at the touch plus the margin, as every order here."""

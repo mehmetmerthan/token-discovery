@@ -1,6 +1,7 @@
 """The scanner: every KuCoin + BSC route watched every second, paper-traded, ranked.
 
     python -m scripts.multi_scan --hours 12 [--db runs/multi/state.db]
+    python -m scripts.multi_scan --hours 0         (until stopped: run it beside the trader)
 
 Read-only and keyless: KuCoin's, MEXC's and Gate's public websocket books,
 BSC pools by Multicall3 on public endpoints, the pools' own quoters.  Each
@@ -96,7 +97,7 @@ async def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="multi_scan", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--db", default=DEFAULT_DB)
-    parser.add_argument("--hours", type=float, default=12.0)
+    parser.add_argument("--hours", type=float, default=12.0, help="stop after this long (0: until stopped)")
     parser.add_argument("--min-tvl", type=float, default=UniverseSettings.min_pool_tvl_usd)
     parser.add_argument("--max-notional", type=float, default=PaperSettings.max_notional)
     parser.add_argument("--min-profit", type=float, default=PaperSettings.min_profit_usd)
@@ -229,7 +230,7 @@ async def main(argv: list[str] | None = None) -> int:
             keeper = asyncio.create_task(upkeep())
             taxes = asyncio.create_task(fill_taxes())
             try:
-                stats = await scanner.run(until=time.time() + args.hours * 3600.0)
+                stats = await scanner.run(until=time.time() + args.hours * 3600.0 if args.hours > 0 else float("inf"))
             finally:
                 keeper.cancel()
                 taxes.cancel()

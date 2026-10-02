@@ -290,3 +290,24 @@ def test_holdings_short_of_the_capital_are_reported_once(tmp_path):
     trader.value_the_portfolio({"kucoin USDT": Decimal(57)})
     assert len([s for s in said if "less than the $300.00 of --capital" in s]) == 1
     store.close()
+
+
+def test_usdt_deposited_to_funding_is_moved_to_trading(tmp_path):
+    class Funds:
+        def __init__(self):
+            self.calls = []
+
+        async def flex_transfer(self, currency, amount, source, target, client_oid):
+            self.calls.append((currency, amount, source, target))
+            return {"dry": True, "fields": {}}
+
+    executor = Executor()
+    executor.funds = Funds()
+    trader, store, rails = trader_for(tmp_path, executor=executor)
+    trader.specs = {RID: spec()}
+    assert asyncio.run(trader.sweep_funding({"funding USDT": Decimal("0.5")})) is False, "dust stays"
+    assert asyncio.run(trader.sweep_funding({"funding USDT": Decimal(250)})) is True
+    assert executor.funds.calls == [("USDT", Decimal(250), "MAIN", "TRADE")]
+    balances = asyncio.run(trader.read_balances())
+    assert balances["kucoin USDT"] == Decimal(550) and balances["funding USDT"] == Decimal(-250)  # the dry ledger
+    store.close()
