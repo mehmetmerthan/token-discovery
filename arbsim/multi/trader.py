@@ -73,6 +73,8 @@ call as the tokens, so every wallet balance is read at one block."""
 IN_TRANSIT = (SENDING, SENT, CONFIRMED, UNCERTAIN)
 LATENCY_SAMPLES = 20
 TRANSFER_BACKOFF_S = 1800.0
+MOVE_BACK_WAIT_S = 2 * 3600.0
+"""How long a refund or a moved shortfall is waited for in Funding."""
 """A currency whose transfer failed is tried again after this."""
 UNPRICED_ROUNDS = 10
 """Funds rounds (minutes) a holding in play may go without a price before
@@ -502,10 +504,17 @@ class MultiTrader:
         snap = self.value_the_portfolio(balances, transit)
         if snap is not None:
             self.watch_the_day(snap)
-        self.funds_ran = True
+            # trading waits until the day has really been compared: an
+            # unpriced round returns before it
+            if self.day == time.strftime("%Y-%m-%d", time.gmtime(self.clock())):
+                self.funds_ran = True
+        else:
+            self.funds_ran = True  # simulated holdings: nothing to value
         if self.rails.is_halted()[0]:
             return
         self.prune_held(balances)
+        if self.armed and self.simulated_kucoin is None and await self.move_backs(balances, now):
+            return
         if await self.sweep_funding(balances):
             return  # the balances have changed
         if await self.inventory_orders(balances):
@@ -517,22 +526,34 @@ class MultiTrader:
             await self.rotate(balances, now)
             self.note_transfer_blocks()
 
-    async def move_back(self, transfer: dict) -> None:
-        """A withdrawal that moved its shortfall from Trading to Funding and
-        then was not sent: the amount goes back to Trading, where the hedges
-        and the inventory are counted from."""
-        moved = to_decimal(transfer.get("moved_from_trading") or "0")
-        if moved <= 0:
-            return
-        try:
-            answer = await self.executor.funds.flex_transfer(transfer["currency"], moved, "MAIN", "TRADE",
-                                                            new_client_oid())
-        except (OrderRejected, OrderUncertain) as exc:
-            journal.event("move_back", currency=transfer["currency"], amount=moved, error=str(exc))
-            self.out(f"  {moved} {transfer['currency']} moved to Funding for a withdrawal not sent could not go "
-                     f"back to Trading: {exc} (it counts as held there; move it on KuCoin's site)")
-            return
-        journal.event("move_back", currency=transfer["currency"], amount=moved, dry=bool(answer.get("dry")))
+    async def move_backs(self, balances: dict[str, Decimal], now: float) -> bool:
+        """Money a withdrawal left in Funding goes back to Trading, where the
+        hedges and the inventory are counted from: the shortfall it moved
+        there (even when that move had no clear answer), or KuCoin's refund
+        of a withdrawal it failed.  As much as Funding holds, up to what is
+        due, once per transfer; the owner's own Funding holdings are never
+        touched.  Nothing arrived within two hours: the record is closed."""
+        for transfer in self.executor.returns_due():
+            currency = transfer["currency"]
+            due = to_decimal(transfer.get("moved_from_trading") or "0") + to_decimal(
+                transfer.get("refund_expected") or "0")
+            amount = min(due, balances.get(f"funding {currency}", Decimal(0)))
+            if amount <= 0:
+                if now - float(transfer.get("updated_at") or now) > MOVE_BACK_WAIT_S:
+                    self.executor.mark_moved_back(transfer, Decimal(0), "nothing arrived in Funding")
+                continue
+            try:
+                answer = await self.executor.funds.flex_transfer(currency, amount, "MAIN", "TRADE", new_client_oid())
+            except (OrderRejected, OrderUncertain) as exc:
+                journal.event("move_back", currency=currency, amount=amount, error=str(exc))
+                self.out(f"  {amount} {currency} left in Funding by withdrawal {transfer['id'][:8]} could not go "
+                         f"back to Trading: {exc} (it counts as held; tried again next round)")
+                return False
+            self.executor.mark_moved_back(transfer, amount, f"moved back to Trading ({answer.get('orderId', '')})")
+            self.out(f"  moved {format_decimal(amount)} {currency} back from Funding to Trading (withdrawal "
+                     f"{transfer['id'][:8]} was not sent or KuCoin failed it)")
+            return True
+        return False
 
     def note_transfer_blocks(self) -> None:
         """The wallet is read no older than the latest block a transfer of
@@ -869,9 +890,9 @@ class MultiTrader:
                                                    intent.usd, intent.purpose)
         self.summary.transfers += 1
         if transfer["status"] == FAILED:
-            # not sent: tried again in half an hour, not every minute
+            # not sent: tried again in half an hour, not every minute (and
+            # what it moved to Funding goes back next round: ``move_backs``)
             self.backoff[intent.currency] = now + TRANSFER_BACKOFF_S
-            await self.move_back(transfer)
         if transfer["status"] == REHEARSED:
             to, source = ("wallet", "kucoin") if intent.kind == "withdraw" else ("kucoin", "wallet")
             self.dry_move(f"{source} {intent.currency}", -intent.amount)

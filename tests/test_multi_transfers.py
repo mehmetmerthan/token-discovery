@@ -458,3 +458,30 @@ def test_a_dry_run_settles_nothing_on_a_shared_state_file(tmp_path):
     assert asyncio.run(run.advance_all()) == []
     assert store.transfers()[0]["status"] == PLANNED
     store.close()
+
+
+
+def test_money_a_withdrawal_may_have_left_in_funding_is_on_its_record(tmp_path):
+    # KuCoin fails a withdrawal it had accepted: its refund is due back
+    kucoin = KuCoin(withdrawal_status="FAILURE")
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.advance(asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))))
+    assert t["status"] == FAILED and t["refund_expected"] == "100"
+    assert [d["id"] for d in run.returns_due()] == [t["id"]]
+    run.mark_moved_back(t, Decimal(100), "moved back")
+    assert run.returns_due() == []
+    store.close()
+    # the move to Funding had no clear answer and the withdrawal was not sent:
+    # the record says it may be there
+    unclear = KuCoin(available="50", trading="300")
+    run, store, rails = executor(tmp_path / "unclear", unclear)
+
+    async def lost(*args, **kwargs):
+        from arbsim.live.kucoin_trade import OrderUncertain
+        raise OrderUncertain("read timed out")
+
+    run.funds.flex_transfer = lost
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == FAILED and t["moved_from_trading"] == "50"
+    assert [d["id"] for d in run.returns_due()] == [t["id"]]
+    store.close()

@@ -200,9 +200,12 @@ class TransferExecutor:
         try:
             answer = await self.funds.flex_transfer(currency, short, "TRADE", "MAIN", uuid.uuid4().hex)
         except (OrderRejected, OrderUncertain) as exc:
+            # refused: nothing moved; unclear: it may have, and the record
+            # says so, so the trader moves it back if it is in Funding
+            maybe = short if isinstance(exc, OrderUncertain) else Decimal(0)
             return (f"KuCoin lets {format_decimal(available)} {currency} be withdrawn, {format_decimal(amount)} "
                     f"asked, and {format_decimal(short)} could not be moved from Trading to Funding ({exc})",
-                    Decimal(0))
+                    maybe)
         journal.event("withdraw_funding", currency=currency, moved=short, dry=bool(answer.get("dry")))
         if answer.get("dry"):
             return "", short  # unarmed: the move is rehearsed with the withdrawal
@@ -320,8 +323,10 @@ class TransferExecutor:
                 # money is never counted in the wallet and in transit at once
                 return await self.advance(transfer)
             if state == "FAILURE":
-                return self.save(transfer, status=FAILED, reason=f"KuCoin: {item.get('failureReason')} "
-                                                                f"{item.get('failureReasonMsg') or ''}".strip())
+                # KuCoin gives a failed withdrawal back to the account it drew on
+                return self.save(transfer, status=FAILED, refund_expected=transfer["amount"],
+                                 reason=f"KuCoin: {item.get('failureReason')} "
+                                        f"{item.get('failureReasonMsg') or ''}".strip())
             return self.save(transfer, kucoin_status=state)
         if kind == WITHDRAW and status == CONFIRMED:
             receipt = await self.rpc.receipt(self.chain, transfer["tx_hash"])
@@ -368,6 +373,16 @@ class TransferExecutor:
                 "before anything else, then close it with multi_transfers --resolve")
         self.rails.halt(note)
         return self.save(transfer, status=UNCERTAIN, reason=note)
+
+    def returns_due(self) -> list[dict]:
+        """Withdrawals not sent or failed whose money may wait in Funding: a
+        shortfall moved from Trading for them, or KuCoin's refund."""
+        return [t for t in self.store.transfers([FAILED])
+                if t["kind"] == WITHDRAW and not t.get("moved_back")
+                and (t.get("moved_from_trading") or t.get("refund_expected"))]
+
+    def mark_moved_back(self, transfer: dict, amount: Decimal, note: str) -> dict:
+        return self.save(transfer, moved_back=format_decimal(amount), moved_back_note=note)
 
     async def advance_all(self) -> list[dict]:
         """Every open transfer, one look each -- by an armed run only: a dry

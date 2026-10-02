@@ -90,6 +90,13 @@ class Executor:
     async def advance_all(self):
         return []
 
+    def returns_due(self):
+        return [t for t in getattr(self, "due", []) if not t.get("moved_back")]
+
+    def mark_moved_back(self, transfer, amount, note):
+        transfer["moved_back"] = str(amount)
+        return transfer
+
 
 class WalletRpc:
     """Multicall3 for the wallet: BNB first, then each token, at ``block``."""
@@ -496,11 +503,18 @@ def test_a_token_left_in_funding_is_held_and_moved_back(tmp_path):
     balances = {"kucoin USDT": Decimal(300), "funding WOD": Decimal(21400)}     # $120 of WOD in Funding
     assert asyncio.run(trader.inventory_orders(balances)) is False and cex.orders == [], "held, not short"
     assert asyncio.run(trader.sweep_funding(balances)) is False, "a coin in Funding may be the owner's own"
-    # what a withdrawal moved to Funding and then did not send goes back at once
-    asyncio.run(trader.move_back({"currency": "WOD", "moved_from_trading": "21400"}))
-    assert calls == [("WOD", Decimal(21400), "MAIN", "TRADE")]
-    asyncio.run(trader.move_back({"currency": "WOD"}))
-    assert len(calls) == 1, "nothing moved, nothing to move back"
+    # what a withdrawal moved to Funding and did not send goes back, once,
+    # and no more than the record says is due (the owner's own stays)
+    now = time.time()
+    executor.due = [{"id": "t" * 32, "currency": "WOD", "moved_from_trading": "20000", "updated_at": now}]
+    assert asyncio.run(trader.move_backs(balances, now)) is True
+    assert calls == [("WOD", Decimal(20000), "MAIN", "TRADE")]
+    assert asyncio.run(trader.move_backs(balances, now)) is False and len(calls) == 1
+    # a refund that never arrives is waited for two hours, then closed
+    executor.due = [{"id": "u" * 32, "currency": "USDT", "refund_expected": "50", "updated_at": now}]
+    assert asyncio.run(trader.move_backs({}, now + 60)) is False and not executor.due[0].get("moved_back")
+    asyncio.run(trader.move_backs({}, now + 3 * 3600))
+    assert executor.due[0]["moved_back"] == "0"
     store.close()
 
 
@@ -550,4 +564,19 @@ def test_a_stop_asked_for_during_a_funds_round_starts_no_cycle(tmp_path):
     assert summary.stopped.startswith("stopped by the operator")
     assert traded and stopped_at and all(t < stopped_at[0] for t in traded), "no cycle after the stop"
     assert all(t >= rounds[0] for t in traded), "no cycle before the first funds round"
+    store.close()
+
+
+
+def test_no_cycle_until_the_day_has_really_been_compared(tmp_path):
+    trader, store, rails = trader_for(tmp_path)
+    trader.specs = {RID: spec()}
+    trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=20.0,
+                                    max_trade_usd=10.0)}
+    trader.books.books.pop("WOD-USDT")                               # WOD unpriced: the day cannot be compared
+    asyncio.run(trader.manage_funds(time.time()))
+    assert trader.funds_ran is False
+    trader.books.books["WOD-USDT"] = book(0.00560, 0.00562, "WOD-USDT")
+    asyncio.run(trader.manage_funds(time.time()))
+    assert trader.funds_ran is True
     store.close()

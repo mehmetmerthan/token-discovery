@@ -366,9 +366,10 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
         return 1
     print(f"\n  {'ARMED: trading with real money' if armed else 'DRY RUN: nothing will be sent'}\n")
 
+    kept_day_start = None
     if armed and args.new_day_start:
         # after the gate and the typed phrase: the owner's word, on the record
-        kept = store.meta("day_start")
+        kept = kept_day_start = store.meta("day_start")
         store.set_meta("day_start", None)
         journal.event("day_start_reset", kept=kept)
         print(f"  the day's start {kept} is forgotten: the daily loss limit counts from this session's start")
@@ -377,7 +378,7 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
                         max_daily_loss_usd=args.max_daily_loss, max_orders_per_day=2_000,
                         max_transfer_usd=args.max_transfer)
     if armed and args.new_day_start:
-        rails.record("day_start_reset", {"stage": "reset", "kept": store.meta("day_start"), "by": "--new-day-start"})
+        rails.record("day_start_reset", {"stage": "reset", "kept": kept_day_start, "by": "--new-day-start"})
     cex = KuCoinTrader(session, credentials or PLACEHOLDER_CREDENTIALS, armed=armed, rails=rails)
     if credentials is not None:
         second = await cex.preflight(["BNB-USDT", "KCS-USDT"])
