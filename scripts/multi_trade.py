@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import aiohttp  # noqa: E402
 
 from arbsim.exchanges.http import HttpClient  # noqa: E402
+from arbsim.exchanges.kucoin import KuCoinClient  # noqa: E402
 from arbsim.live import envfile, journal  # noqa: E402
 from arbsim.live import wallet as wallet_module  # noqa: E402
 from arbsim.live.credentials import KuCoinCredentials, MissingCredentials, load_kucoin  # noqa: E402
@@ -119,7 +120,7 @@ def _install_stop(trader: MultiTrader) -> Callable:
             signal.signal(signal.SIGINT, previous)
             raise KeyboardInterrupt
         if trader.stop_requested:
-            print("\n  a cycle is in flight: it stops as soon as its hedge is done")
+            print("\n  a cycle or a funds round is in flight: it stops as soon as that is done")
             return
         trader.stop_requested = True
         print("\n  Ctrl+C: stopping after the current step (press again to stop at once, "
@@ -400,7 +401,7 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
                          executor=executor, rails=rails, config=decider.config, settings=trader_settings,
                          armed=armed, wallet_address=wallet.address, live_dir=live_dir,
                          simulated_kucoin=None if credentials is not None else {"USDT": Decimal(str(args.capital))},
-                         value_holdings=not simulated)
+                         value_holdings=not simulated, read_tickers=KuCoinClient(http).fetch_tickers)
     if credentials is None:
         print(f"  no KuCoin key: the dry run takes KuCoin's Trading account to hold ${args.capital:,.2f} of USDT "
               "and moves nothing between the venues (a transfer needs the key)")

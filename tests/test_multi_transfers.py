@@ -41,8 +41,10 @@ class KuCoin:
     """KuCoin's funding endpoints as documented; records every request."""
 
     def __init__(self, *, withdraw_enabled=True, available="500", withdraw_answer="ok", history=None,
-                 deposits=None, addresses=None, withdrawal_status="SUCCESS"):
+                 deposits=None, addresses=None, withdrawal_status="SUCCESS", trading="0"):
         self.withdraw_enabled, self.available = withdraw_enabled, available
+        self.trading = trading
+        """What the Trading account holds beyond the quota's availableAmount."""
         self.withdraw_answer = withdraw_answer
         self.history = history if history is not None else []
         self.deposits = deposits if deposits is not None else []
@@ -85,9 +87,21 @@ class KuCoin:
                        "isWithdrawEnabled": self.withdraw_enabled, "precision": 6, "chain": "BEP20",
                        "limitBTCAmount": "0", "usedBTCAmount": "0", "quotaCurrency": "USDT",
                        "limitQuotaCurrencyAmount": "0", "usedQuotaCurrencyAmount": "0", "lockedAmount": "0"})
+        if method == "POST" and path == "/api/v3/accounts/universal-transfer":
+            moved = Decimal(body["amount"])
+            if body["fromAccountType"] != "TRADE" or moved > Decimal(self.trading):
+                return {"code": "200004", "msg": "Balance insufficient!"}
+            self.trading = str(Decimal(self.trading) - moved)
+            self.available = str(Decimal(self.available) + moved)
+            return ok({"orderId": "f1"})
         if method == "POST" and path == "/api/v3/withdrawals":
             if self.withdraw_answer == "refused":
                 return {"code": "429000", "msg": "Too many requests"}
+            if self.withdraw_answer == "no id":
+                self.history.append({"id": "w9", "currency": body["currency"], "chain": "bsc",
+                                     "status": "PROCESSING", "address": body["toAddress"], "amount": body["amount"],
+                                     "fee": "1", "walletTxId": None, "remark": body["remark"], "createdAt": 0})
+                return ok({})
             self.history.append({"id": "w1", "currency": body["currency"], "chain": "bsc", "status": "PROCESSING",
                                  "address": body["toAddress"], "amount": body["amount"], "fee": "1",
                                  "walletTxId": None, "remark": body["remark"], "createdAt": 0})
@@ -120,11 +134,13 @@ class Wallet:
 
 
 class Rpc:
-    def __init__(self, status="0x1") -> None:
-        self.status = status
+    def __init__(self, status="0x1", found=True) -> None:
+        self.status, self.found = status, found
 
     async def receipt(self, chain, tx_hash):
-        return {"status": self.status, "transactionHash": tx_hash}
+        if not self.found:
+            return None
+        return {"status": self.status, "transactionHash": tx_hash, "blockNumber": "0x64"}
 
 
 async def no_sleep(seconds):
@@ -164,7 +180,6 @@ def test_a_withdrawal_is_written_down_sent_once_and_followed_to_the_wallet(tmp_p
 @pytest.mark.parametrize("kucoin, amount, why", [
     (KuCoin(withdraw_enabled=False), "100", "closed"),
     (KuCoin(), "5", "minimum"),
-    (KuCoin(available="50"), "100", "lets 50"),
 ])
 def test_a_withdrawal_kucoin_would_refuse_is_never_sent(tmp_path, kucoin, amount, why):
     run, store, rails = executor(tmp_path, kucoin)
@@ -348,3 +363,78 @@ def test_the_owner_closes_an_uncertain_transfer_with_a_note(tmp_path, capsys):
     store.close()
     assert closed["status"] == "failed" and "withdrawal history" in closed["reason"]
     assert closed["history"][-1]["from"] == "uncertain" and closed["history"][-1]["to"] == "failed"
+
+
+def test_a_shortfall_in_funding_is_moved_from_trading_first(tmp_path):
+    """KuCoin's site withdraws from Funding; the trader keeps its USDT in
+    Trading.  The shortfall moves across, the quota is read again, then the
+    withdrawal goes; with nothing to move, nothing is sent."""
+    kucoin = KuCoin(available="50", trading="300")
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == SENT and t["moved_from_trading"] == "50"
+    posts = [r for r in kucoin.requests if r[0] == "POST"]
+    assert [r[1] for r in posts] == ["/api/v3/accounts/universal-transfer", "/api/v3/withdrawals"]
+    assert posts[0][2]["fromAccountType"] == "TRADE" and posts[0][2]["toAccountType"] == "MAIN"
+    store.close()
+    empty = KuCoin(available="50", trading="0")
+    run, store, rails = executor(tmp_path / "empty", empty)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == FAILED and "could not be moved from Trading" in t["reason"]
+    assert [r[1] for r in empty.requests if r[0] == "POST"] == ["/api/v3/accounts/universal-transfer"]
+    store.close()
+
+
+def test_an_accepted_withdrawal_without_its_id_is_looked_up_not_sent_again(tmp_path):
+    kucoin = KuCoin(withdraw_answer="no id")
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == SENT and t["kucoin_id"] == "w9", "found in the history by its remark"
+    assert len([r for r in kucoin.requests if r[0] == "POST"]) == 1
+    store.close()
+
+
+def test_a_transfer_a_stopped_run_left_behind_is_settled_or_halts(tmp_path):
+    from arbsim.multi.transfers import PLANNED, SENDING, new_transfer
+
+    kucoin = KuCoin()
+    run, store, rails = executor(tmp_path, kucoin)
+    planned = new_transfer(WITHDRAW, "USDT", Decimal("50"), 50.0, "float", 0.0, address=WALLET)
+    planned["status"] = PLANNED
+    store.save_transfer(planned)
+    assert asyncio.run(run.advance(planned))["status"] == FAILED, "planned: nothing was sent"
+    # a withdrawal stopped while sending, which KuCoin did take: found by its remark
+    sending = new_transfer(WITHDRAW, "USDT", Decimal("50"), 50.0, "float", 0.0, address=WALLET)
+    sending["status"] = SENDING
+    kucoin.history.append({"id": "w5", "currency": "USDT", "chain": "bsc", "status": "PROCESSING",
+                           "address": WALLET, "amount": "50", "fee": "1", "walletTxId": None,
+                           "remark": sending["remark"], "createdAt": 0})
+    store.save_transfer(sending)
+    found = asyncio.run(run.advance(sending))
+    assert found["status"] == SENT and found["kucoin_id"] == "w5" and not rails.is_halted()[0]
+    # a deposit stopped while sending, its hash never written down: a halt
+    deposit = new_transfer(DEPOSIT, "WOD", Decimal("1000"), 5.6, "back", 0.0, token="0x" + "01" * 20)
+    deposit["status"] = SENDING
+    store.save_transfer(deposit)
+    left = asyncio.run(run.advance(deposit))
+    halted, why = rails.is_halted()
+    assert left["status"] == UNCERTAIN and halted and "audit log" in why
+    store.close()
+
+
+def test_a_deposit_at_the_cap_is_sent_with_its_rounded_dollars(tmp_path):
+    wallet = Wallet(SwapResult(sent=True, succeeded=True, tx_hash="0x" + "99" * 32, block_number=123))
+    run, store, rails = executor(tmp_path, KuCoin(), wallet=wallet, max_transfer=100.0)
+    t = asyncio.run(run.deposit("USDT", USDT, 18, Decimal("100"), 100.00000000000001, "float"))
+    assert t["status"] == CONFIRMED and wallet.calls[0][4] == 100.0
+    assert run.min_block == 123, "the wallet is read no older than our deposit"
+    store.close()
+
+
+def test_a_credited_withdrawal_raises_the_block_the_wallet_is_read_at(tmp_path):
+    kucoin = KuCoin()
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    t = asyncio.run(run.advance(asyncio.run(run.advance(t))))
+    assert t["status"] == CREDITED and run.min_block == 100
+    store.close()

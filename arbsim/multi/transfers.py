@@ -41,7 +41,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from decimal import ROUND_FLOOR, Decimal, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 
 from ..live import journal
 from ..live.kucoin_trade import OrderRejected, OrderUncertain, format_decimal, to_decimal
@@ -105,6 +105,10 @@ class TransferExecutor:
         self.wallet_address = wallet_address
         self.chain = chain
         self.clock, self.sleep = clock, sleep
+        self.min_block = 0
+        """The latest block a transfer of ours was seen mined in: the trader
+        reads the wallet no older than this (a lagging node would still show
+        the wallet before it, and the rotation would move the money again)."""
 
     # -- the record ----------------------------------------------------------------
 
@@ -154,17 +158,19 @@ class TransferExecutor:
             problem = f"{format_decimal(amount)} {currency} is under KuCoin's minimum {quotas.get('withdrawMinSize')}"
         elif amount <= to_decimal(str(quotas.get("withdrawMinFee") or "0")):
             problem = f"{format_decimal(amount)} {currency} does not cover the {quotas.get('withdrawMinFee')} fee"
-        elif to_decimal(str(quotas.get("availableAmount") or "0")) < amount:
-            problem = (f"KuCoin lets {quotas.get('availableAmount')} {currency} be withdrawn now, "
-                       f"{format_decimal(amount)} asked")
         problem = problem or self._clear(transfer)
+        if not problem:
+            problem, moved = await self._make_available(currency, amount, quotas, precision)
+            if moved:
+                transfer["moved_from_trading"] = format_decimal(moved)
         if problem:
             return self.save(transfer, status=FAILED, reason=f"not sent: {problem}")
         self.save(transfer, status=PLANNED)
         if self.funds.armed:
             intent = {"stage": "intent", "id": transfer["id"], "currency": currency, "amount": transfer["amount"],
                       "to": self.wallet_address, "remark": transfer["remark"], "usd": transfer["usd"]}
-            if self.rails.record("withdraw", intent) is False or self.rails.note_order(usd, kind=TRANSFER) is False:
+            if self.rails.record("withdraw", intent) is False or \
+                    self.rails.note_order(transfer["usd"], kind=TRANSFER) is False:
                 return self.save(transfer, status=FAILED, reason="not sent: the rails could not record it first")
         self.save(transfer, status=SENDING)
         try:
@@ -180,6 +186,32 @@ class TransferExecutor:
                              request=answer.get("fields"))
         self.rails.record("withdraw", {"stage": "sent", "id": transfer["id"], "withdrawal_id": answer["withdrawalId"]})
         return self.save(transfer, status=SENT, kucoin_id=answer["withdrawalId"], sent_at=self.clock())
+
+    async def _make_available(self, currency: str, amount: Decimal, quotas: dict,
+                              precision: int) -> tuple[str, Decimal]:
+        """Make ``amount`` withdrawable: when KuCoin's quota says less is
+        available, move the shortfall from the Trading account to Funding
+        (FlexTransfers) and read the quota again.  Returns (problem, moved)."""
+        available = to_decimal(str(quotas.get("availableAmount") or "0"))
+        if available >= amount:
+            return "", Decimal(0)
+        step = Decimal(1).scaleb(-precision)
+        short = ((amount - available) / step).to_integral_value(rounding=ROUND_CEILING) * step
+        try:
+            answer = await self.funds.flex_transfer(currency, short, "TRADE", "MAIN", uuid.uuid4().hex)
+        except (OrderRejected, OrderUncertain) as exc:
+            return (f"KuCoin lets {format_decimal(available)} {currency} be withdrawn, {format_decimal(amount)} "
+                    f"asked, and {format_decimal(short)} could not be moved from Trading to Funding ({exc})",
+                    Decimal(0))
+        journal.event("withdraw_funding", currency=currency, moved=short, dry=bool(answer.get("dry")))
+        if answer.get("dry"):
+            return "", short  # unarmed: the move is rehearsed with the withdrawal
+        again = await self.funds.quotas(currency, self.chain)
+        now_available = to_decimal(str(again.get("availableAmount") or "0"))
+        if now_available < amount:
+            return (f"KuCoin lets {format_decimal(now_available)} {currency} be withdrawn after moving "
+                    f"{format_decimal(short)} from Trading, {format_decimal(amount)} asked"), short
+        return "", short
 
     async def resolve_withdrawal(self, transfer: dict) -> dict:
         """Find a withdrawal whose request had no clear answer, by its remark.
@@ -223,7 +255,9 @@ class TransferExecutor:
             return self.save(transfer, status=FAILED, reason=f"not sent: {problem}")
         self.save(transfer, status=SENDING)
         try:
-            result = await self.evm.transfer_token(self.chain, token, address, amount_raw, usd)
+            # the rounded dollars the rails were cleared with: an unrounded
+            # $100.00000000000001 is over a $100 cap and would be refused
+            result = await self.evm.transfer_token(self.chain, token, address, amount_raw, transfer["usd"])
         except Exception as exc:  # noqa: BLE001 - EvmTrader raises only before anything is sent
             return self.save(transfer, status=FAILED, reason=f"not sent: {type(exc).__name__}: {exc}")
         tx_hash = result.tx_hash or ((result.rehearsed or [{}])[0].get("tx_hash") if result.rehearsed else "")
@@ -238,8 +272,9 @@ class TransferExecutor:
         if not result.succeeded:
             return self.save(transfer, status=FAILED, tx_hash=tx_hash, sent_at=self.clock(),
                              reason=f"reverted on chain: {result.reason}")
+        self.min_block = max(self.min_block, int(result.block_number or 0))
         return self.save(transfer, status=CONFIRMED, tx_hash=tx_hash, sent_at=self.clock(),
-                         reason=f"mined in block {result.block_number}")
+                         block=int(result.block_number or 0), reason=f"mined in block {result.block_number}")
 
     async def deposit_address(self, currency: str) -> str:
         """KuCoin's Trading-account address for ``currency`` on BSC, kept once read."""
@@ -259,6 +294,13 @@ class TransferExecutor:
     async def advance(self, transfer: dict) -> dict:
         """One look at an open transfer; returns it as it now stands."""
         status, kind = transfer["status"], transfer["kind"]
+        # A run does one transfer at a time and finishes it before the next
+        # round, so a record still planned or sending was left by a run that
+        # was stopped in the middle of it.
+        if status == PLANNED:
+            return self.save(transfer, status=FAILED, reason="interrupted before sending: nothing was sent")
+        if status == SENDING:
+            return await self.interrupted(transfer)
         if status == UNCERTAIN and kind == WITHDRAW and not transfer.get("kucoin_id"):
             return await self.resolve_withdrawal(transfer)
         if status in (SENT, CONFIRMED) and self.clock() - float(transfer.get("sent_at") or transfer["created_at"]) \
@@ -281,7 +323,9 @@ class TransferExecutor:
         if kind == WITHDRAW and status == CONFIRMED:
             receipt = await self.rpc.receipt(self.chain, transfer["tx_hash"])
             if receipt and str(receipt.get("status")) in ("0x1", "1"):
-                return self.save(transfer, status=CREDITED, credited_at=self.clock())
+                block = int(str(receipt.get("blockNumber") or "0x0"), 16)
+                self.min_block = max(self.min_block, block)
+                return self.save(transfer, status=CREDITED, credited_at=self.clock(), block=block)
             return transfer
         if kind == DEPOSIT and status == CONFIRMED:
             items = await self.funds.deposits(transfer["currency"], int((transfer["created_at"] - 120.0) * 1000))
@@ -297,6 +341,30 @@ class TransferExecutor:
                 return self.save(transfer, status=UNCERTAIN, reason=note)
             return self.save(transfer, kucoin_status=state)
         return transfer
+
+    async def interrupted(self, transfer: dict) -> dict:
+        """A transfer whose send a stopped run left unanswered.  A withdrawal
+        is looked up by its remark (found: followed; not found: a halt).  A
+        deposit is looked up by its hash; without one written down, the
+        audit log holds it, and the owner looks."""
+        if transfer["kind"] == WITHDRAW:
+            transfer = self.save(transfer, status=UNCERTAIN, reason="the run stopped while sending it")
+            return await self.resolve_withdrawal(transfer)
+        tx_hash = transfer.get("tx_hash") or ""
+        receipt = await self.rpc.receipt(self.chain, tx_hash) if tx_hash else None
+        if receipt:
+            if str(receipt.get("status")) in ("0x1", "1"):
+                block = int(str(receipt.get("blockNumber") or "0x0"), 16)
+                self.min_block = max(self.min_block, block)
+                return self.save(transfer, status=CONFIRMED, sent_at=self.clock(), block=block,
+                                 reason="found mined after the run that sent it stopped")
+            return self.save(transfer, status=FAILED, reason="reverted on chain (found after the run stopped)")
+        seen = f"its transaction {tx_hash} is not found" if tx_hash else "no hash was written to its record"
+        note = (f"deposit {transfer['id']} of {transfer['amount']} {transfer['currency']} was being sent when the "
+                f"run stopped and {seen}: the audit log (live_status) holds the transaction; look it up on chain "
+                "before anything else, then close it with multi_transfers --resolve")
+        self.rails.halt(note)
+        return self.save(transfer, status=UNCERTAIN, reason=note)
 
     async def advance_all(self) -> list[dict]:
         out = []
@@ -339,6 +407,9 @@ class CurrencyFacts:
     withdraw_fee: Decimal
     withdraw_min: Decimal
     deposit_min: Decimal = Decimal(0)
+    contract: str = ""
+    """The contract KuCoin credits on BSC ("" for the chain's own coin): a
+    token sent from another contract is not credited."""
 
 
 @dataclass

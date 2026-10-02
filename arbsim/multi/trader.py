@@ -71,6 +71,9 @@ SELECTOR_GET_ETH_BALANCE = "0x4d2301cc"
 call as the tokens, so every wallet balance is read at one block."""
 IN_TRANSIT = (SENDING, SENT, CONFIRMED, UNCERTAIN)
 LATENCY_SAMPLES = 20
+UNPRICED_ROUNDS = 10
+"""Funds rounds (minutes) a holding in play may go without a price before
+the trader halts: the daily loss limit must not quietly stop counting."""
 
 
 @dataclass
@@ -213,7 +216,8 @@ class MultiTrader:
     def __init__(self, *, store, decider, cycle_runner, cex, evm, rpc, books, executor, rails, config,
                  settings: TraderSettings, armed: bool, wallet_address: str, live_dir: Path,
                  clock=time.time, sleep=asyncio.sleep, out=print,
-                 simulated_kucoin: dict[str, Decimal] | None = None, value_holdings: bool = True) -> None:
+                 simulated_kucoin: dict[str, Decimal] | None = None, value_holdings: bool = True,
+                 read_tickers=None) -> None:
         self.store, self.decider, self.cycle_runner = store, decider, cycle_runner
         self.cex, self.evm, self.rpc, self.books, self.executor = cex, evm, rpc, books, executor
         self.rails, self.config, self.settings, self.armed = rails, config, settings, armed
@@ -240,6 +244,16 @@ class MultiTrader:
         self.low_since: dict[str, float] = {}
         self.approved: set[tuple[str, str]] = set()
         self.tickers: dict[str, dict] = {}
+        self.read_tickers = read_tickers
+        """``async () -> {symbol: ticker}``: KuCoin's tickers, read every
+        minute, so every currency in play has a price without a book."""
+        self.ticker_mids: dict[str, float] = {}
+        self.last_marks: dict[str, float] = {}
+        self.unpriced_rounds = 0
+        self.stuck: dict[str, str] = {}
+        self.held_routes: set[str] = set(store.meta("held_routes") or []) if armed else set()
+        """Routes once funded whose tokens are still held: read, valued and
+        wound down (sold or sent back) until only dust is left."""
         self.gas_price_wei = 50_000_000
         self.stop_requested = False
         self.in_flight = False
@@ -267,6 +281,26 @@ class MultiTrader:
             if mid > 0:
                 prices[currency] = mid
         return prices
+
+    def mark(self, currency: str) -> float:
+        """Dollars per unit: USDT 1; the KuCoin book's mid; the ticker's;
+        the last mark seen (a book gone quiet); 0 when never priced."""
+        if currency in ("USDT", "USDC"):
+            return 1.0
+        price = self.mid(f"{currency}-USDT") or self.ticker_mids.get(currency, 0.0)
+        if price > 0:
+            self.last_marks[currency] = price
+            return price
+        return self.last_marks.get(currency, 0.0)
+
+    def in_play(self) -> set[str]:
+        """The currencies the system manages: USDT, gas, fees, and the tokens
+        of the routes funded or still held.  Anything else on either venue
+        (a promotion's coin, the owner's own holdings) is not its money."""
+        return {"USDT", "BNB", "KCS"} | {spec["base"] for spec in self.specs.values()}
+
+    def funded_bases(self) -> set[str]:
+        return {self.specs[rid]["base"] for rid in self.funded if rid in self.specs}
 
     def tokens(self) -> dict[str, tuple[str, int]]:
         """Every token the wallet may hold: the funded routes', those still
@@ -311,40 +345,34 @@ class MultiTrader:
         return out
 
     def snapshot(self, balances: dict[str, Decimal],
-                 transit: dict[str, Decimal] | None = None) -> PortfolioSnapshot | None:
-        """Every currency on both venues (wallet, Trading, Funding) and in
-        transit between them, summed, at its KuCoin mid (USDT 1); None when a
-        held currency has no price."""
-        holdings: dict[str, Decimal] = dict(transit or {})
+                 transit: dict[str, Decimal] | None = None) -> PortfolioSnapshot:
+        """Every currency in play on both venues (wallet, Trading, Funding)
+        and in transit between them, summed, each at its mark (``mark``).  A
+        currency never priced is marked 0 and listed as unpriced."""
+        play = self.in_play()
+        holdings: dict[str, Decimal] = {k: v for k, v in (transit or {}).items() if k in play}
         for key, amount in balances.items():
             if key == "funding KCS":
                 continue  # the Funding account's KCS is already in "kucoin KCS"
             currency = key.split(" ", 1)[1]
-            holdings[currency] = holdings.get(currency, Decimal(0)) + amount
-        prices = self.prices()
-        marks = {}
-        for currency, amount in holdings.items():
-            price = 1.0 if currency in ("USDT", "USDC") else prices.get(currency) or self.mid(f"{currency}-USDT")
-            if amount and not price:
-                return None
-            marks[currency] = price or 0.0
+            if currency in play:
+                holdings[currency] = holdings.get(currency, Decimal(0)) + amount
+        marks = {currency: self.mark(currency) for currency in holdings}
         return PortfolioSnapshot(t=self.clock(), holdings=holdings, marks=marks, token_mark_source="KuCoin mid")
 
-    def portfolio_value(self, balances: dict[str, Decimal]) -> float | None:
-        """Every holding at its KuCoin mid; None when a held currency has no price."""
-        snap = self.snapshot(balances)
-        return None if snap is None else snap.value
+    def portfolio_value(self, balances: dict[str, Decimal]) -> float:
+        """Every holding in play, money in transit included, at its mark."""
+        return self.snapshot(balances, self.transit()).value
 
-    def value_the_portfolio(self, balances: dict[str, Decimal]) -> None:
+    def value_the_portfolio(self, balances: dict[str, Decimal]) -> PortfolioSnapshot | None:
         """One snapshot a minute in the journal (the report chains them: what
         the prices did to the holdings, minute by minute), the first and the
-        latest kept for the session's own split."""
+        latest kept for the session's own split; returned for the day's
+        loss limit.  None for a dry run on simulated holdings."""
         if not self.value_holdings:
-            return
+            return None
         transit = self.transit()
         snap = self.snapshot(balances, transit)
-        if snap is None:
-            return
         if self.first_snapshot is None and snap.value < 0.9 * self.settings.capital_usd:
             self.out(f"  the holdings on both venues are worth ${snap.value:,.2f}, less than the "
                      f"${self.settings.capital_usd:,.2f} of --capital: deposit USDT to KuCoin's Trading account, "
@@ -354,6 +382,7 @@ class MultiTrader:
         self.last_snapshot = snap
         journal.event("portfolio", **snap.as_dict(), transit={k: str(v) for k, v in transit.items()},
                       armed=self.armed)
+        return snap
 
     # -- stops ---------------------------------------------------------------------------
 
@@ -369,17 +398,35 @@ class MultiTrader:
             return "the session's time is up (--hours)"
         return ""
 
-    def watch_the_day(self, balances: dict[str, Decimal]) -> None:
-        """The daily loss limit on the whole portfolio, price moves included:
-        its value at the start of the UTC day against now."""
-        value = self.portfolio_value(balances)
-        if value is None:
+    def watch_the_day(self, snap: PortfolioSnapshot) -> None:
+        """The daily loss limit on the whole portfolio, price moves and money
+        in transit included: its value at the start of the UTC day against
+        now.  The day's start is kept in the state file (armed), so a
+        restart after a halt does not begin a new budget.  A holding that
+        cannot be priced skips a round; ten in a row halt, so the limit never
+        quietly stops counting."""
+        unpriced = sorted(c for c, q in snap.holdings.items() if q and not snap.marks.get(c))
+        if unpriced:
+            self.unpriced_rounds += 1
+            journal.event("unpriced", currencies=unpriced, rounds=self.unpriced_rounds)
+            if self.unpriced_rounds >= UNPRICED_ROUNDS:
+                self.rails.halt(f"the portfolio cannot be valued: no price for {', '.join(unpriced)} for "
+                                f"{self.unpriced_rounds} rounds, so the daily loss limit cannot be watched")
             return
+        self.unpriced_rounds = 0
+        value = snap.value
         today = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
         if today != self.day:
-            self.day, self.day_start_value = today, value
-            journal.event("day_start", value_usd=round(value, 4))
-            return
+            kept = self.store.meta("day_start") if self.armed else None
+            if isinstance(kept, dict) and kept.get("day") == today:
+                self.day, self.day_start_value = today, float(kept["value"])
+                self.out(f"  the day began at ${self.day_start_value:,.2f} (kept from an earlier session today)")
+            else:
+                self.day, self.day_start_value = today, value
+                if self.armed:
+                    self.store.set_meta("day_start", {"day": today, "value": value})
+                journal.event("day_start", value_usd=round(value, 4))
+                return
         fall = (self.day_start_value or value) - value
         if fall >= self.settings.max_daily_loss_usd:
             self.rails.halt(f"the portfolio fell ${fall:,.2f} today (${self.day_start_value:,.2f} -> "
@@ -403,8 +450,11 @@ class MultiTrader:
         self.plan = plan
         self.funded = {e.route_id: e for e in plan.funded}
         routes = self.store.routes()
-        held = set(current) | set(self.funded)
+        held = set(current) | set(self.funded) | self.held_routes
         self.specs = {rid: routes[rid] for rid in held if rid in routes}
+        self.held_routes = set(self.specs)
+        if self.armed:
+            self.store.set_meta("held_routes", sorted(self.held_routes))
         self.decider.load([routes[rid] for rid in self.funded if rid in routes])
         if self.armed:
             # What is funded is real holdings: the scanner scores those routes
@@ -425,13 +475,23 @@ class MultiTrader:
     async def manage_funds(self, now: float) -> None:
         """One round: transfers followed, inventory bought or sold, gas and
         KCS above their floors, approvals, then at most one new transfer."""
+        self.in_flight = True  # a second Ctrl+C waits for the round: it may be sending money
+        try:
+            await self._manage_funds(now)
+        finally:
+            self.in_flight = False
+
+    async def _manage_funds(self, now: float) -> None:
         if self.simulated_kucoin is None:
             await self.executor.advance_all()
+            self.note_transfer_blocks()
         balances = await self.read_balances()
-        self.value_the_portfolio(balances)
-        self.watch_the_day(balances)
+        snap = self.value_the_portfolio(balances)
+        if snap is not None:
+            self.watch_the_day(snap)
         if self.rails.is_halted()[0]:
             return
+        self.prune_held(balances)
         if await self.sweep_funding(balances):
             return  # the balances have changed
         if await self.inventory_orders(balances):
@@ -441,6 +501,41 @@ class MultiTrader:
         await self.approvals()
         if self.simulated_kucoin is None:
             await self.rotate(balances, now)
+            self.note_transfer_blocks()
+
+    def note_transfer_blocks(self) -> None:
+        """The wallet is read no older than the latest block a transfer of
+        ours was seen mined in (a lagging node would show the wallet before
+        it, and the rotation would move the money again)."""
+        block = int(getattr(self.executor, "min_block", 0) or 0)
+        self.wallet.min_block = max(self.wallet.min_block, block)
+
+    def prune_held(self, balances: dict[str, Decimal]) -> None:
+        """A route no longer funded leaves once its token is down to dust
+        (under $1 on both venues), or once another funded route holds the
+        same token."""
+        funded_bases = self.funded_bases()
+        gone = set()
+        for rid in list(self.held_routes):
+            if rid in self.funded:
+                continue
+            spec = self.specs.get(rid)
+            if spec is None or spec["base"] in funded_bases:
+                gone.add(rid)
+                continue
+            base = spec["base"]
+            held = sum((balances.get(f"{venue} {base}", Decimal(0)) for venue in ("wallet", "kucoin", "funding")),
+                       Decimal(0))
+            if float(held) * self.mark(base) < 1.0:
+                gone.add(rid)
+        if gone:
+            self.held_routes -= gone
+            for rid in gone:
+                if rid not in self.funded:
+                    self.specs.pop(rid, None)
+            if self.armed:
+                self.store.set_meta("held_routes", sorted(self.held_routes))
+            journal.event("routes_wound_down", routes=sorted(gone))
 
     async def sweep_funding(self, balances: dict[str, Decimal]) -> bool:
         """USDT the owner deposits lands in KuCoin's Funding account; the
@@ -511,10 +606,14 @@ class MultiTrader:
 
     async def inventory_orders(self, balances: dict[str, Decimal]) -> bool:
         """Buy a funded route's shortfall on KuCoin; sell what a route no
-        longer funded holds there.  Each order at most one trade's worth."""
+        longer funded holds there.  Each order at most one trade's worth.
+        Nothing for a token with a transfer open (what is on its way would
+        be bought again), and nothing sold that a funded route holds."""
+        busy = {t["currency"] for t in self.executor.open_transfers()}
+        funded_bases = self.funded_bases()
         for rid, entry in self.funded.items():
             spec = self.specs.get(rid)
-            if spec is None:
+            if spec is None or spec["base"] in busy:
                 continue
             base, mid = spec["base"], self.mid(spec["symbol"])
             if mid <= 0:
@@ -527,7 +626,7 @@ class MultiTrader:
                     return await self.ioc(spec["symbol"], "buy", Decimal(str(usd / mid)),
                                           f"{base} inventory short by ${short_usd:,.2f}")
         for rid, spec in self.specs.items():
-            if rid in self.funded:
+            if rid in self.funded or spec["base"] in funded_bases or spec["base"] in busy:
                 continue
             base, mid = spec["base"], self.mid(spec["symbol"])
             held = balances.get(f"kucoin {base}", Decimal(0))
@@ -543,7 +642,8 @@ class MultiTrader:
         if self.plan is None or not self.funded:
             return False
         bnb, kcs = self.prices().get("BNB") or 0.0, self.prices().get("KCS") or 0.0
-        if bnb > 0:
+        busy = {t["currency"] for t in self.executor.open_transfers()}
+        if bnb > 0 and "BNB" not in busy:
             wallet_usd = float(balances.get("wallet BNB", Decimal(0))) * bnb
             kucoin_usd = float(balances.get("kucoin BNB", Decimal(0))) * bnb
             if wallet_usd + kucoin_usd < self.plan.gas_usd / 2:
@@ -623,40 +723,80 @@ class MultiTrader:
         return targets
 
     async def currency_facts(self, currencies: list[str]) -> dict[str, CurrencyFacts]:
+        """KuCoin's word, read now: the withdrawal side from the quotas, the
+        deposit side (open or not, minimum, the contract it credits) from the
+        currency's own record.  A currency KuCoin will not describe is not
+        moved."""
         out = {}
         for currency in currencies:
             try:
                 quotas = await self.executor.funds.quotas(currency)
+                chain = await self.executor.funds.currency_chain(currency)
             except (OrderRejected, OrderUncertain):
                 continue
-            spec = next((s for s in self.specs.values() if s["base"] == currency), {})
             out[currency] = CurrencyFacts(
                 withdraw_enabled=bool(quotas.get("isWithdrawEnabled")),
-                deposit_enabled=bool(spec.get("deposit_enabled", True)),
+                deposit_enabled=chain.get("isDepositEnabled") is True,
                 withdraw_fee=to_decimal(str(quotas.get("withdrawMinFee") or "0")),
                 withdraw_min=to_decimal(str(quotas.get("withdrawMinSize") or "0")),
-                deposit_min=to_decimal(str(spec.get("deposit_min") or "0")),
+                deposit_min=to_decimal(str(chain.get("depositMinSize") or "0")),
+                contract=str(chain.get("contractAddress") or "").lower(),
             )
         return out
 
-    def returning(self, balances: dict[str, Decimal], busy: set[str]) -> Intent | None:
+    def depositable(self, currency: str, token: str, facts: dict[str, CurrencyFacts]) -> str:
+        """Why ``currency`` cannot go to KuCoin now, or ""."""
+        fact = facts.get(currency)
+        if fact is None:
+            return f"KuCoin's record of {currency} on BSC is unread"
+        if not fact.deposit_enabled:
+            return f"KuCoin's deposits of {currency} on BSC are closed"
+        if token and fact.contract and fact.contract != token.lower():
+            return f"KuCoin credits {currency} from {fact.contract}, not {token}"
+        if token and not fact.contract:
+            return f"KuCoin names no BSC contract for {currency}"
+        return ""
+
+    def returning(self, balances: dict[str, Decimal], busy: set[str],
+                  facts: dict[str, CurrencyFacts]) -> Intent | None:
         """A route no longer funded: its wallet tokens go back to KuCoin, to
-        be sold there (``inventory_orders``)."""
+        be sold there (``inventory_orders``) -- only when KuCoin will credit
+        them (deposits open, its contract, above its minimum), and never a
+        token another funded route holds."""
+        funded_bases = self.funded_bases()
         for rid, spec in self.specs.items():
             base = spec["base"]
-            if rid in self.funded or base in busy:
+            if rid in self.funded or base in busy or base in funded_bases:
                 continue
             mid, held = self.mid(spec["symbol"]), balances.get(f"wallet {base}", Decimal(0))
-            if mid > 0 and float(held) * mid >= self.settings.min_trade_usd:
-                amount = min(held, Decimal(str(self.settings.max_transfer_usd / mid)))
-                return Intent(DEPOSIT, base, amount, float(amount) * mid, rid, f"{base} is no longer funded",
-                              spec["base_address"], int(spec["base_decimals"]))
+            if mid <= 0 or float(held) * mid < self.settings.min_trade_usd:
+                continue
+            why = self.depositable(base, spec["base_address"], facts)
+            amount = min(held, Decimal(str(self.settings.max_transfer_usd / mid)))
+            if not why and amount < facts[base].deposit_min:
+                why = f"{format_decimal(amount)} {base} is under KuCoin's deposit minimum {facts[base].deposit_min}"
+            if why:
+                if self.stuck.get(rid) != why:
+                    self.stuck[rid] = why
+                    journal.event("not_returned", route=rid, currency=base, reason=why)
+                    self.out(f"  {base} in the wallet stays there: {why}")
+                continue
+            return Intent(DEPOSIT, base, amount, min(self.settings.max_transfer_usd, float(amount) * mid), rid,
+                          f"{base} is no longer funded", spec["base_address"], int(spec["base_decimals"]))
         return None
 
     async def rotate(self, balances: dict[str, Decimal], now: float) -> None:
         targets = self.side_targets()
         busy = {t["currency"] for t in self.executor.open_transfers()}
-        intent = self.returning(balances, busy)
+        returns = {spec["base"] for rid, spec in self.specs.items() if rid not in self.funded}
+        wanted = sorted(({t.currency for t in targets} | returns) - busy)
+        facts = await self.currency_facts(wanted) if wanted else {}
+        for target in targets:
+            # a deposit KuCoin would not credit is never planned
+            if target.deposit and self.depositable(target.currency, target.token, facts) and \
+                    target.currency in facts:
+                facts[target.currency] = replace(facts[target.currency], deposit_enabled=False)
+        intent = self.returning(balances, busy, facts)
         if intent is None and targets:
             wallet = {t.currency: balances.get(f"wallet {t.currency}", Decimal(0)) for t in targets}
             kucoin = {t.currency: balances.get(f"kucoin {t.currency}", Decimal(0)) for t in targets}
@@ -668,7 +808,6 @@ class MultiTrader:
                 self._fresh_allocation = False
                 self.low_since = {k: min(v, now - self.settings.patience_s) for k, v in self.low_since.items()}
             candidates = [t for t in targets if t.currency not in busy]
-            facts = await self.currency_facts(sorted({t.currency for t in candidates}))
             intents = rotation(candidates, wallet, kucoin, facts, busy, self.low_since, now,
                                self.settings.patience_s, self.settings.max_transfer_usd)
             intent = intents[0] if intents else None
@@ -819,6 +958,23 @@ class MultiTrader:
             self.gas_price_wei = int(fees.get("gasPrice") or fees.get("maxFeePerGas") or self.gas_price_wei)
         except Exception:  # noqa: BLE001 - the last price serves
             pass
+        if self.read_tickers is not None:
+            try:
+                tickers = await self.read_tickers()
+            except Exception:  # noqa: BLE001 - the books and the last marks serve
+                tickers = None
+            if tickers:
+                self.tickers = tickers
+                self.ticker_mids = {}
+                for symbol, row in tickers.items():
+                    base, _, quote = symbol.partition("-")
+                    if quote == "USDT":
+                        try:
+                            mid = 0.5 * (float(row.get("buy")) + float(row.get("sell")))
+                        except (TypeError, ValueError):
+                            continue
+                        if mid > 0:
+                            self.ticker_mids[base] = mid
         routes = self.store.routes()
         for rid in list(self.specs):
             if rid in routes:

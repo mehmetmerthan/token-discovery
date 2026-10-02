@@ -26,9 +26,10 @@ docs-new, ``/rest/account-info/...``):
   amount, fee and walletTxId -- the transaction we sent.
 * ``POST /api/v3/accounts/universal-transfer`` (FlexTransfers, weight 4):
   between the account's own MAIN (Funding) and TRADE (Spot) accounts, with a
-  required clientOid.  KuCoin's help page says a withdrawal can draw on the
-  Funding or the Trading account; the quota's ``availableAmount`` says what
-  the API will let go, and a Flex Transfer moves the rest when it does not.
+  required clientOid.  Which account a withdrawal draws on is not settled in
+  our notes (KuCoin's site withdraws from Funding), so the executor reads
+  the quota's ``availableAmount`` and, when it is short, moves the shortfall
+  from Trading to Funding first, then reads it again.
 
 Every request goes through ``KuCoinTrader``: signed with its credentials,
 and a POST waits for arming (unarmed it returns the request it would send).
@@ -43,6 +44,7 @@ from urllib.parse import urlencode
 from ..live.kucoin_trade import (
     KuCoinTrader,
     OrderRejected,
+    OrderUncertain,
     format_decimal,
     sign_request,
     to_decimal,
@@ -109,7 +111,10 @@ class KuCoinFunds:
             return {"dry": True, "request": answer.get("request"), "fields": fields}
         data = answer.get("data")
         if not isinstance(data, dict) or not data.get("withdrawalId"):
-            raise OrderRejected(f"a withdrawal answer without its id: {answer!r}")
+            # KuCoin accepted the request (a refusal raises before this) and
+            # gave no id: the withdrawal may exist.  Uncertain, so it is looked
+            # up by its remark -- never "refused", which would send it again.
+            raise OrderUncertain(f"a withdrawal accepted without its id: {answer!r}")
         return data
 
     async def withdrawals(self, currency: str, start_ms: int, end_ms: int | None = None) -> list[dict]:
@@ -126,6 +131,15 @@ class KuCoinFunds:
         if not isinstance(data, dict):
             raise OrderRejected(f"unreadable withdrawal {withdrawal_id}: {data!r}")
         return data
+
+    async def currency_chain(self, currency: str, chain: str = CHAIN) -> dict:
+        """KuCoin's record of ``currency`` on ``chain`` (``GET /api/v3/currencies/{currency}``):
+        isDepositEnabled, depositMinSize, contractAddress, the withdrawal fee."""
+        payload = await self._get(with_query(f"/api/v3/currencies/{currency.upper()}", {"chain": chain}))
+        for row in ((payload.get("data") or {}).get("chains")) or []:
+            if isinstance(row, dict) and str(row.get("chainId") or "").lower() == chain:
+                return row
+        raise OrderRejected(f"KuCoin lists no {chain} chain for {currency}")
 
     # -- deposits ------------------------------------------------------------------
 

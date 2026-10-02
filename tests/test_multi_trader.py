@@ -16,7 +16,7 @@ from arbsim.live.safety import SafetyRails
 from arbsim.multi.allocator import RoutePlan
 from arbsim.multi.store import Store
 from arbsim.multi.trader import MultiTrader, TraderSettings, WalletReader
-from arbsim.multi.transfers import CONFIRMED, CREDITED, DEPOSIT
+from arbsim.multi.transfers import CONFIRMED, CREDITED, DEPOSIT, SENT, CurrencyFacts
 from tests.live_fakes import loose_rules
 from tests.test_multi_multicall import encode_results
 
@@ -103,6 +103,25 @@ class WalletRpc:
         answers = [(True, self.block.to_bytes(32, "big")), (True, self.bnb.to_bytes(32, "big"))]
         answers += [(True, amount.to_bytes(32, "big")) for amount in self.tokens]
         return encode_results(answers)
+
+
+FACTS = {"WOD": CurrencyFacts(withdraw_enabled=True, deposit_enabled=True, withdraw_fee=Decimal(90),
+                              withdraw_min=Decimal(180), deposit_min=Decimal(1), contract=WOD)}
+
+
+class Funds:
+    """KuCoin's quotas and currency record for WOD and USDT, as read."""
+
+    def __init__(self, deposit_enabled=True, contract=WOD, deposit_min="1") -> None:
+        self.deposit_enabled, self.contract, self.deposit_min = deposit_enabled, contract, deposit_min
+
+    async def quotas(self, currency, chain="bsc"):
+        return {"isWithdrawEnabled": True, "withdrawMinFee": "90", "withdrawMinSize": "180", "precision": 8}
+
+    async def currency_chain(self, currency, chain="bsc"):
+        contract = self.contract if currency == "WOD" else "0x55d398326f99059ff775485246999027b3197955"
+        return {"chainId": "bsc", "isDepositEnabled": self.deposit_enabled, "depositMinSize": self.deposit_min,
+                "contractAddress": contract}
 
 
 def spec(**over) -> dict:
@@ -218,7 +237,9 @@ def test_a_rehearsed_transfer_is_carried_in_the_dry_ledger(tmp_path):
         async def deposit(self, currency, token, decimals, amount, usd, purpose):
             return {"status": "rehearsed", "reason": "not armed: built and signed, not sent"}
 
-    trader, store, rails = trader_for(tmp_path, executor=Rehearsing())
+    executor = Rehearsing()
+    executor.funds = Funds()
+    trader, store, rails = trader_for(tmp_path, executor=executor)
     trader.specs = {RID: spec()}
     trader.funded = {}
     asyncio.run(trader.rotate({"wallet WOD": Decimal(20000)}, time.time()))
@@ -233,10 +254,10 @@ def test_the_daily_loss_limit_counts_price_moves(tmp_path):
     trader, store, rails = trader_for(tmp_path, settings=TraderSettings(capital_usd=300.0, max_daily_loss_usd=5.0))
     trader.specs = {RID: spec()}
     balances = {"wallet WOD": Decimal(10000), "kucoin USDT": Decimal(100)}
-    trader.watch_the_day(balances)                     # the day starts at $156.10
+    trader.watch_the_day(trader.snapshot(balances))    # the day starts at $156.10
     assert not rails.is_halted()[0]
     trader.books.books["WOD-USDT"] = book(0.0050, 0.00502, "WOD-USDT")   # WOD falls 10.7%
-    trader.watch_the_day(balances)
+    trader.watch_the_day(trader.snapshot(balances))
     halted, why = rails.is_halted()
     assert halted and "price moves included" in why
     store.close()
@@ -263,10 +284,11 @@ def test_a_route_no_longer_funded_sends_its_wallet_tokens_back(tmp_path):
     trader, store, rails = trader_for(tmp_path)
     trader.specs = {RID: spec()}
     trader.funded = {}
-    intent = trader.returning({"wallet WOD": Decimal(20000)}, busy=set())
+    intent = trader.returning({"wallet WOD": Decimal(20000)}, busy=set(), facts=FACTS)
     assert intent is not None and intent.kind == DEPOSIT and intent.currency == "WOD"
     assert float(intent.amount) * 0.00561 == pytest.approx(100.0, rel=0.01)   # at most one --max-transfer
-    assert trader.returning({"wallet WOD": Decimal(20000)}, busy={"WOD"}) is None
+    assert intent.usd <= 100.0, "never a hair over the cap the rails hold it to"
+    assert trader.returning({"wallet WOD": Decimal(20000)}, busy={"WOD"}, facts=FACTS) is None
     store.close()
 
 
@@ -314,4 +336,115 @@ def test_usdt_deposited_to_funding_is_moved_to_trading(tmp_path):
     assert executor.funds.calls == [("USDT", Decimal(250), "MAIN", "TRADE")]
     balances = asyncio.run(trader.read_balances())
     assert balances["kucoin USDT"] == Decimal(550) and balances["funding USDT"] == Decimal(-250)  # the dry ledger
+    store.close()
+
+
+
+def test_money_in_transit_is_no_loss_and_a_price_missing_is_never_a_silent_pass(tmp_path):
+    executor = Executor([{"currency": "USDT", "status": SENT, "amount": "100", "kind": "withdraw"}])
+    trader, store, rails = trader_for(tmp_path, executor=executor,
+                                      settings=TraderSettings(capital_usd=300.0, max_daily_loss_usd=10.0))
+    trader.specs = {RID: spec()}
+    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(200)}, {"USDT": Decimal(0)}))   # $200 at the start
+    # $100 left KuCoin for the wallet and has not arrived: still ours, no fall
+    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(100)}, trader.transit()))
+    assert not rails.is_halted()[0]
+    assert trader.portfolio_value({"kucoin USDT": Decimal(100)}) == pytest.approx(200.0)
+    # a token in play with no book, no ticker and no last price: skipped, then a halt
+    trader.books.books.pop("WOD-USDT")
+    for _ in range(9):
+        trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(100), "kucoin WOD": Decimal(1000)},
+                                             trader.transit()))
+    assert not rails.is_halted()[0]
+    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(100), "kucoin WOD": Decimal(1000)},
+                                         trader.transit()))
+    halted, why = rails.is_halted()
+    assert halted and "cannot be valued" in why
+    # a coin the system does not manage is not its money, priced or not
+    assert "PROMO" not in trader.snapshot({"funding PROMO": Decimal(5)}).holdings
+    store.close()
+
+
+def test_a_book_gone_quiet_is_marked_at_the_ticker_or_the_last_price(tmp_path):
+    async def tickers():
+        return {"WOD-USDT": {"buy": "0.0055", "sell": "0.0057"}, "BNB-USDT": {"buy": "770", "sell": "771"}}
+
+    trader, store, rails = trader_for(tmp_path)
+    trader.read_tickers = tickers
+    trader.specs = {RID: spec()}
+    assert trader.mark("WOD") == pytest.approx(0.00561)            # the book
+    trader.books.books.pop("WOD-USDT")
+    asyncio.run(trader.refresh(time.time()))
+    assert trader.mark("WOD") == pytest.approx(0.0056)             # the ticker
+    trader.ticker_mids = {}
+    assert trader.mark("WOD") == pytest.approx(0.0056)             # the last mark seen
+    store.close()
+
+
+def test_the_days_start_is_kept_across_a_restart(tmp_path):
+    settings = TraderSettings(capital_usd=300.0, max_daily_loss_usd=10.0)
+    trader, store, rails = trader_for(tmp_path, settings=settings, armed=True)
+    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(300)}))
+    store.close()
+    again, store, rails = trader_for(tmp_path, settings=settings, armed=True)   # same state file
+    again.watch_the_day(again.snapshot({"kucoin USDT": Decimal(285)}))
+    halted, why = rails.is_halted()
+    assert halted and "fell $15.00" in why, "a restart is not a new budget"
+    store.close()
+
+
+def test_nothing_is_bought_again_while_its_transfer_is_open(tmp_path):
+    cex = Cex(trading={"USDT": Decimal(300)})
+    executor = Executor([{"currency": "WOD", "status": SENT, "amount": "10000", "kind": "withdraw"}])
+    trader, store, rails = trader_for(tmp_path, cex=cex, executor=executor, rpc=WalletRpc(tokens=(0, 0)))
+    trader.specs = {RID: spec()}
+    trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=120.0,
+                                    max_trade_usd=30.0)}
+    balances = asyncio.run(trader.read_balances())
+    assert asyncio.run(trader.inventory_orders(balances)) is False and cex.orders == []
+    store.close()
+
+
+def test_tokens_go_back_only_where_kucoin_credits_them(tmp_path):
+    trader, store, rails = trader_for(tmp_path)
+    trader.specs = {RID: spec()}
+    trader.funded = {}
+    wallet = {"wallet WOD": Decimal(20000)}
+    closed = {"WOD": CurrencyFacts(True, False, Decimal(90), Decimal(180), Decimal(1), WOD)}
+    moved = {"WOD": CurrencyFacts(True, True, Decimal(90), Decimal(180), Decimal(1), "0x" + "02" * 20)}
+    high = {"WOD": CurrencyFacts(True, True, Decimal(90), Decimal(180), Decimal(10**9), WOD)}
+    assert trader.returning(wallet, set(), closed) is None
+    assert trader.returning(wallet, set(), moved) is None, "a migrated contract is never credited"
+    assert trader.returning(wallet, set(), high) is None
+    assert trader.returning(wallet, set(), {}) is None, "unread: nothing is sent"
+    assert trader.returning(wallet, set(), FACTS) is not None
+    store.close()
+
+
+def test_a_switch_between_two_pools_of_one_token_does_not_churn(tmp_path):
+    other = "kucoin:WOD-USDT:bsc:0xpool2"
+    cex = Cex(trading={"USDT": Decimal(300), "WOD": Decimal(10000)})
+    trader, store, rails = trader_for(tmp_path, cex=cex)
+    trader.specs = {RID: spec(), other: spec(route_id=other, pool="0xpool2")}
+    trader.funded = {other: RoutePlan(route_id=other, symbol="WOD-USDT", funded=True, token_usd=60.0,
+                                      max_trade_usd=30.0)}
+    balances = asyncio.run(trader.read_balances())
+    asyncio.run(trader.inventory_orders(balances))
+    assert not [o for o in cex.orders if o[1] == "sell"], "the funded pool's tokens are not sold"
+    assert trader.returning({"wallet WOD": Decimal(20000)}, set(), FACTS) is None
+    store.close()
+
+
+def test_a_route_no_longer_funded_is_kept_until_its_tokens_are_dust(tmp_path):
+    trader, store, rails = trader_for(tmp_path, armed=True)
+    store.write_scores(time.time(), [row()])
+    trader.allocate(time.time())
+    assert RID in trader.held_routes and store.meta("held_routes") == [RID]
+    store.write_scores(time.time(), [row(offlist=["KuCoin deposits closed on BEP20"])])
+    trader.allocate(time.time())
+    assert trader.funded == {} and RID in trader.specs, "unfunded, still read and wound down"
+    trader.prune_held({"kucoin WOD": Decimal(5000)})                   # $28.05: kept
+    assert RID in trader.held_routes
+    trader.prune_held({"kucoin WOD": Decimal(100)})                    # $0.56: dust
+    assert RID not in trader.held_routes and RID not in trader.specs and store.meta("held_routes") == []
     store.close()
