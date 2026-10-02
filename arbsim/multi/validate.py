@@ -33,12 +33,44 @@ def day_start(day: str) -> float:
     return float(calendar.timegm(time.strptime(day, "%Y-%m-%d")))
 
 
+def periods_with_evidence(store, hours: float = 24.0, chain: str = "bsc") -> list[float]:
+    """Starts of the UTC periods of ``hours`` (aligned to midnight) in which
+    routes of ``chain`` were watched, in order -- every period a watched
+    window overlaps, not only the one it began in."""
+    routes = store.routes()
+    span = hours * 3600.0
+    starts: set[float] = set()
+    for o in store.observations():
+        if routes.get(o["route_id"], {}).get("chain") != chain:
+            continue
+        t = float(o["start"]) // span * span
+        while t < float(o["end"]):
+            starts.add(t)
+            t += span
+    return sorted(starts)
+
+
+def clipped(obs: dict, start: float, end: float) -> dict | None:
+    """The part of a watched window inside [start, end), its seconds in
+    proportion; None when they do not meet."""
+    a, b = max(float(obs["start"]), start), min(float(obs["end"]), end)
+    if b <= a:
+        return None
+    length = float(obs["end"]) - float(obs["start"])
+    share = (b - a) / length if length > 0 else 1.0
+    return {**obs, "start": a, "end": b, "seconds": float(obs["seconds"]) * share}
+
+
+def period_label(start: float, hours: float) -> str:
+    if hours >= 24.0:
+        return utc_day(start)
+    end = start + hours * 3600.0
+    return f"{time.strftime('%Y-%m-%d %H:%M', time.gmtime(start))}-{time.strftime('%H:%M', time.gmtime(end))} UTC"
+
+
 def days_with_evidence(store, chain: str = "bsc") -> list[str]:
     """UTC days on which routes of ``chain`` were watched, in order."""
-    routes = store.routes()
-    days = {utc_day(float(o["start"])) for o in store.observations()
-            if routes.get(o["route_id"], {}).get("chain") == chain}
-    return sorted(days)
+    return [utc_day(start) for start in periods_with_evidence(store, 24.0, chain)]
 
 
 def as_of(store, t: float, params: ScoreParams, volatility: dict[str, float],
@@ -52,8 +84,9 @@ def as_of(store, t: float, params: ScoreParams, volatility: dict[str, float],
             trades.setdefault(trade["route_id"], []).append(trade)
     observations: dict[str, list] = {}
     for obs in store.observations(since=since):
-        if float(obs["start"]) < t:
-            observations.setdefault(obs["route_id"], []).append(obs)
+        before = clipped(obs, since, t)  # a window running past t counts only up to it
+        if before is not None:
+            observations.setdefault(obs["route_id"], []).append(before)
     episodes: dict[str, list] = {}
     for episode in store.episodes(since=since):
         if float(episode["start"]) < t:
@@ -82,11 +115,12 @@ def judged(store, start: float, end: float) -> dict[str, dict]:
         row["exposed"] += int(bool(trade["exposed"]))
         row["list"].append(trade)
     for obs in store.observations(since=start):
-        if not start <= float(obs["start"]) < end:
+        inside = clipped(obs, start, end)
+        if inside is None:
             continue
         row = out.setdefault(obs["route_id"], {"trades": 0, "delivered": 0.0, "exposed": 0, "hours": 0.0,
                                                "list": []})
-        row["hours"] += float(obs["seconds"]) / 3600.0
+        row["hours"] += float(inside["seconds"]) / 3600.0
     return out
 
 
@@ -155,11 +189,17 @@ def at_cap(trades: list[dict], cap: float) -> float:
 
 def check_day(store, day: str, earlier: list[str], capital: float, params: ScoreParams, alloc: AllocParams,
               volatility: dict[str, float], top: int = 5) -> DayCheck:
-    start = day_start(day)
+    return check_period(store, day_start(day), 24.0, earlier, capital, params, alloc, volatility, top)
+
+
+def check_period(store, start: float, hours: float, earlier: list[str], capital: float, params: ScoreParams,
+                 alloc: AllocParams, volatility: dict[str, float], top: int = 5) -> DayCheck:
+    """The list decided at ``start`` from the evidence before it, judged by
+    the paper trades of the ``hours`` after it."""
     rows = as_of(store, start, params, volatility)
     plan = allocate(rows, capital, alloc)
-    seen = judged(store, start, start + DAY_S)
-    check = DayCheck(day=day, decided_on=list(earlier))
+    seen = judged(store, start, start + hours * 3600.0)
+    check = DayCheck(day=period_label(start, hours), decided_on=list(earlier))
     for entry in plan.funded:
         got = seen.get(entry.route_id, {})
         check.funded.append({"route_id": entry.route_id, "symbol": entry.symbol, "cap": entry.max_trade_usd,
@@ -191,12 +231,14 @@ def check_day(store, day: str, earlier: list[str], capital: float, params: Score
 
 
 def check_all(store, capital: float, params: ScoreParams | None = None, alloc: AllocParams | None = None,
-              volatility: dict[str, float] | None = None, top: int = 5) -> list[DayCheck]:
-    """Every day with evidence after the first, decided on the days before it."""
+              volatility: dict[str, float] | None = None, top: int = 5, hours: float = 24.0) -> list[DayCheck]:
+    """Every period of ``hours`` with evidence after the first, decided on
+    the periods before it (6 hours: four judgements a day, not one)."""
     params = params or ScoreParams()
     alloc = alloc or AllocParams()
     if volatility is None:
         volatility = {b: v["sigma"] for b, v in (store.meta("volatility") or {}).items() if v.get("sigma")}
-    days = days_with_evidence(store)
-    return [check_day(store, day, days[:i], capital, params, alloc, volatility, top)
-            for i, day in enumerate(days) if i > 0]
+    starts = periods_with_evidence(store, hours)
+    labels = [period_label(s, hours) for s in starts]
+    return [check_period(store, start, hours, labels[:i], capital, params, alloc, volatility, top)
+            for i, start in enumerate(starts) if i > 0]

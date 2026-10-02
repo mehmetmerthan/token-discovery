@@ -81,4 +81,14 @@ def test_the_report(tmp_path, capsys):
     store.close()
     assert multi_validate.main(["--db", str(tmp_path / "s.db"), "--capital", "100000"]) == 0
     out = capsys.readouterr().out
-    assert "2026-10-06  (decided on 2026-10-05)" in out and "SUMMARY over 1 judged day(s)" in out
+    assert "2026-10-06  (decided on 2026-10-05)" in out and "SUMMARY over 1 judged period(s)" in out
+
+
+def test_six_hour_windows_judge_four_times_a_day(tmp_path):
+    store = store_with_two_days(tmp_path)
+    checks = check_all(store, 100_000.0, ScoreParams(), AllocParams(max_trade_usd=50.0), volatility={}, hours=6.0)
+    # the two watched days are eight windows, each judged on the ones before it
+    assert len(checks) == 7
+    assert checks[0].day == "2026-10-05 06:00-12:00 UTC"
+    assert checks[0].decided_on == ["2026-10-05 00:00-06:00 UTC"]
+    assert checks[-1].day.startswith("2026-10-06 18:00") and len(checks[-1].decided_on) == 7

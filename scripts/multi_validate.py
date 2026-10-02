@@ -2,6 +2,7 @@
 
     python -m scripts.multi_validate                          # $1,000 of capital, lambda 0.1
     python -m scripts.multi_validate --capital 5000 --lambda 0.025
+    python -m scripts.multi_validate --hours 6                # four judgements a day
 
 For each day with evidence after the first: the list scored that morning from
 the earlier days only, the routes the allocator would have funded from it,
@@ -42,6 +43,8 @@ def main(argv=None) -> int:
     ap.add_argument("--max-transfer", type=float, default=500.0)
     ap.add_argument("--lambda", dest="risk_lambda", type=float, default=ScoreParams.risk_lambda)
     ap.add_argument("--top", type=int, default=5)
+    ap.add_argument("--hours", type=float, default=24.0,
+                    help="the length of each judged period (6: four judgements a day)")
     a = ap.parse_args(argv)
     if not Path(a.db).exists():
         print(f"no state file at {a.db}")
@@ -49,7 +52,8 @@ def main(argv=None) -> int:
     store = Store(a.db)
     try:
         checks = check_all(store, a.capital, ScoreParams(risk_lambda=a.risk_lambda),
-                           AllocParams(max_trade_usd=a.max_trade, max_transfer_usd=a.max_transfer), top=a.top)
+                           AllocParams(max_trade_usd=a.max_trade, max_transfer_usd=a.max_transfer), top=a.top,
+                           hours=a.hours)
     finally:
         store.close()
     print("=" * 100)
@@ -58,7 +62,7 @@ def main(argv=None) -> int:
           f"${a.max_transfer:,.2f}, lambda {a.risk_lambda:g}; paper P&L, trading only")
     print("=" * 100)
     if not checks:
-        print("  fewer than two days of evidence: nothing to judge yet")
+        print("  fewer than two periods of evidence: nothing to judge yet")
         return 0
     for c in checks:
         print(f"\n  {c.day}  (decided on {', '.join(c.decided_on)})")
@@ -74,7 +78,7 @@ def main(argv=None) -> int:
         print(f"    every tradable route: {usd(c.tradable_delivered)} on {c.tradable_traded} routes that traded")
         corr = f"{c.rank_corr:+.2f}" if c.rank_corr is not None else "n/a"
         print(f"    score vs the day's return per $ of capital: Spearman {corr} over {c.rank_n} routes")
-    print("\n  SUMMARY over", len(checks), "judged day(s):")
+    print("\n  SUMMARY over", len(checks), "judged period(s):")
     print(f"    funded by the rule      {usd(sum(c.funded_delivered for c in checks))}")
     print(f"    the {a.top} best-scored      {usd(sum(c.top_delivered for c in checks))}")
     print(f"    every tradable route    {usd(sum(c.tradable_delivered for c in checks))}")
