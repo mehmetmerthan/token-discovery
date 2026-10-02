@@ -170,6 +170,14 @@ funding new routes once the list is 3 hours old.
   `--max-transfer` ($100; at most $500), `--max-daily-loss` ($10; at most
   $50; the whole portfolio's fall over the UTC day, price moves included),
   `--patience-minutes` (10).
+- The daily loss limit counts what the system manages: USDT, BNB, KCS and
+  its routes' tokens on both venues, money in transit included; anything
+  else on your account is not its money and is not counted. The day's
+  starting value is kept in the state file, so a restart after a halt does
+  not start a new budget. A holding it cannot price for 10 minutes halts it.
+- KuCoin's site withdraws from the Funding account: when KuCoin says less
+  is withdrawable than a transfer needs, the trader first moves the
+  shortfall from Trading to Funding (Universal Transfer), then withdraws.
 
 **What it does by itself:**
 
@@ -206,9 +214,12 @@ reconciliation that disagrees, an exposed swap, a transfer of unknown fate.
   apart, transfers, idle capital, return beside T-bills; dry runs apart.
 - `python -m scripts.live_report --dir runs/multi/live/journal`: the latest
   session, cycle by cycle.
-- `python -m scripts.multi_transfers`: the transfers. One of unknown fate:
-  look it up (KuCoin's withdrawal or deposit history; its remark is `arbsim`
-  and the first 12 characters of its id; or the chain by its hash), then
+- `python -m scripts.multi_transfers`: the transfers. A run stopped in the
+  middle of one leaves it to the next run, which looks it up by itself (a
+  withdrawal by its remark, a deposit by its hash). One of unknown fate
+  (`uncertain`, a halt): look it up (KuCoin's withdrawal or deposit
+  history; its remark is `arbsim` and the first 12 characters of its id; or
+  the chain by its hash), then
   `python -m scripts.multi_transfers --resolve <id> --as credited|failed --note "..."`,
   then "Clearing a halt" below with `--live-dir runs/multi/live`.
 - `python -m scripts.live_status --live-dir runs/multi/live`: must end
