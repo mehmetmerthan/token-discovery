@@ -255,6 +255,7 @@ and a tenth of a cent of KCS. It does not test a source of profit.
 | `python -m scripts.new_wallet` | writes a new wallet's key into the key file and prints its address | nothing |
 | `python -m scripts.multi_scan` | the scanner: every route watched, paper-traded and ranked; the list every 10 minutes | nothing (public data only) |
 | `python -m scripts.multi_rank` | prints the list from the state file, with every figure of a route (`--route`) | nothing |
+| `python -m scripts.multi_validate` | checks the ranking out of sample: each day's list decided on the days before, judged on the day (funded routes, the best-scored, every route; Spearman) | nothing: it reads the state file |
 | `python -m scripts.multi_trade` | the multi-route trader; without `--arm` a dry run of it | with `--arm` and the typed phrase: swaps, hedges, inventory orders, approvals, withdrawals and deposits |
 | `python -m scripts.multi_report` | the multi-route money: per route and in total, price apart, transfers, idle capital, return | nothing: it reads files |
 | `python -m scripts.multi_transfers` | lists the transfers; `--resolve` closes one of unknown fate after the owner looked it up | nothing: it writes the local state file |
