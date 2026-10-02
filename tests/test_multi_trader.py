@@ -179,8 +179,12 @@ def test_a_route_with_money_in_transit_is_not_traded(tmp_path):
     executor.transfers = [{"currency": "USDT", "status": CREDITED, "kind": DEPOSIT}]
     asyncio.run(trader.trade_once(time.time()))
     assert decider.asked == ([RID], {RID: 30.0})
-    trader.specs = {RID: spec(offlist=["KuCoin deposits closed on BEP20"])}
+    executor.transfers = [{"currency": "BNB", "status": CONFIRMED, "kind": "withdraw"}]
     del decider.asked
+    asyncio.run(trader.trade_once(time.time()))
+    assert not hasattr(decider, "asked"), "gas on its way to the wallet: the reconciliation would meet it"
+    executor.transfers = []
+    trader.specs = {RID: spec(offlist=["KuCoin deposits closed on BEP20"])}
     asyncio.run(trader.trade_once(time.time()))
     assert not hasattr(decider, "asked"), "a route gone off the list is not traded"
     store.close()

@@ -722,8 +722,11 @@ class MultiTrader:
             spec = self.specs.get(rid)
             if spec is None or spec.get("offlist") or now < self.busy_until.get(rid, 0.0):
                 continue
-            if spec["base"] in transit or "USDT" in transit:
-                continue  # money of this route is on its way between the venues
+            if transit & {spec["base"], "USDT", "BNB"}:
+                # money a cycle reconciles (its token, USDT, the wallet's gas)
+                # is on its way between the venues: its arrival mid-cycle
+                # would read as a balance the cycle cannot explain
+                continue
             caps[rid] = min(entry.max_trade_usd, self.settings.max_trade_usd)
         if not caps:
             return False
