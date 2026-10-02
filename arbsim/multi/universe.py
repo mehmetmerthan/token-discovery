@@ -73,6 +73,32 @@ FUTURES_ALIASES = {"XBT": "BTC"}
 TAX_RETRIES = 2
 TAX_RETRY_DELAY_S = 3.0
 
+GOPLUS_BSC = "https://api.gopluslabs.io/api/v1/token_security/56"
+GOPLUS_GAP_S = 2.5
+"""The free endpoint answers one address a call and rate-limits: one call
+every 2.5 s, a 90 s pause when it refuses."""
+GOPLUS_COOLDOWN_S = 90.0
+GOPLUS_MAX_AGE_S = 7 * 86_400.0
+
+MAX_PRICE_DIVERGENCE = 0.35
+"""The engine's filter (``FilterConfig.max_price_divergence``): a genuine gap
+is a few percent; a pool 35% from the market holds a different asset, or one
+of the two is stale.  MEXC publishes contracts without a chain, and on
+2026-10-02 its ESPORTS, BENQI and ZKJ matched BSC pools 50-95% away."""
+
+BRIDGES = {"kucoin": "BNB-USDT", "mexc": "BNBUSDT", "gate": "BNB_USDT"}
+"""Each venue's BNB market: the second hedge of a WBNB-quoted pool."""
+WATCHED_BRIDGES = {venue: symbol for venue, symbol in BRIDGES.items() if venue != "kucoin"}
+WATCHED_DISCOUNT = {"mexc": 0.20, "gate": 0.0}
+"""The platform-token discount the audit applied: MEXC 20% with MX held, Gate none."""
+WATCHED_RULES = {"baseIncrement": "0.00000001", "quoteIncrement": "0.00000001",
+                 "priceIncrement": "0.000000000001", "baseMinSize": "0", "quoteMinSize": "0", "minFunds": "0",
+                 "enableTrading": True}
+"""A watched market's order rules are not read: nothing is ever placed on it."""
+DEXSCREENER_TOKENS = "https://api.dexscreener.com/tokens/v1/bsc/"
+"""Up to 30 contracts a request; answers with each token's leading pair, which
+is enough to know whether a contract has a pool on BSC at all."""
+
 
 @dataclass
 class UniverseSettings:
@@ -235,16 +261,66 @@ def offlist_reasons(spec: dict) -> list[str]:
         reasons.append("the KuCoin market is closed to trading")
     if spec.get("chain_problem"):
         reasons.append(spec["chain_problem"])
-    if not spec.get("deposit_enabled") or not spec.get("withdraw_enabled"):
-        shut = [name for name, key in (("deposits", "deposit_enabled"), ("withdrawals", "withdraw_enabled"))
-                if not spec.get(key)]
-        reasons.append(f"KuCoin {' and '.join(shut)} closed on BEP20")
+    # a venue that does not publish its transfer status (MEXC) leaves it
+    # None: unknown, which the list says, not closed
+    shut = [name for name, key in (("deposits", "deposit_enabled"), ("withdrawals", "withdraw_enabled"))
+            if spec.get(key) is False]
+    if shut:
+        venue = "KuCoin" if spec.get("venue", "kucoin") == "kucoin" else str(spec["venue"]).upper()
+        reasons.append(f"{venue} {' and '.join(shut)} closed on BEP20")
     tax = spec.get("tax")
     if tax is None:
         reasons.append("transfer tax unverified: the token could not be probed")
     elif tax:
         reasons.append(f"transfer tax: {tax}")
+    simulated = spec.get("tax_sim")
+    if simulated:
+        if simulated.get("blocked"):
+            reasons.append(f"GoPlus: {simulated['blocked']}")
+        elif (simulated.get("buy") or 0.0) > 0 or (simulated.get("sell") or 0.0) > 0:
+            reasons.append(f"transfer tax {simulated.get('buy') or 0.0:.2%} buying, {simulated.get('sell') or 0.0:.2%} "
+                           "selling (GoPlus simulates a buy and a sell)")
+    divergence = spec.get("price_divergence")
+    if divergence is not None and divergence > MAX_PRICE_DIVERGENCE:
+        reasons.append(f"the pool's price is {divergence:.0%} from the market's: not one asset at two prices "
+                       "(a different token under the ticker, or a stale market)")
     return reasons
+
+
+def goplus_tax(payload: object, address: str) -> dict | None:
+    """A GoPlus ``token_security`` answer as ``{"buy", "sell", "blocked"}``,
+    or None when it is not an answer.
+
+    GoPlus signals its rate limit as HTTP 200 with ``code`` 4029 and no
+    result; read naively that is a clean token (it hid LUCIC's 4.5% tax from
+    the venue scan once), so anything but ``code == 1`` with a record is no
+    answer (``scripts/scan_venues.py``: ``goplus_record``)."""
+    if not isinstance(payload, dict) or payload.get("code") != 1:
+        return None
+    result = payload.get("result") or {}
+    record = result.get(address) or result.get(address.lower())
+    if not isinstance(record, dict) or not record:
+        return None
+
+    def fraction(key: str) -> float | None:
+        value = record.get(key)
+        if value in (None, ""):
+            return None
+        try:
+            return min(1.0, max(0.0, float(value)))
+        except (TypeError, ValueError):
+            return None
+
+    blocked = [flag for flag in ("is_honeypot", "cannot_sell_all", "cannot_buy") if str(record.get(flag)) == "1"]
+    return {"buy": fraction("buy_tax"), "sell": fraction("sell_tax"),
+            "blocked": ",".join(b.replace("is_", "") for b in blocked)}
+
+
+def price_divergence(pool_price_usd: float | None, cex_mid: float | None) -> float | None:
+    """How far the pool's dollar price sits from the market's mid, as a fraction."""
+    if not pool_price_usd or not cex_mid or pool_price_usd <= 0 or cex_mid <= 0:
+        return None
+    return abs(pool_price_usd / cex_mid - 1.0)
 
 
 def build_spec(
@@ -262,8 +338,11 @@ def build_spec(
     now: float,
     first_seen: float | None = None,
     tax_checked_at: float | None = None,
+    venue: str = "kucoin",
+    extra: dict | None = None,
 ) -> dict:
-    """One route's specification, as the store keeps it."""
+    """One route's specification, as the store keeps it.  ``extra`` sets what
+    a watched venue states its own way (its rules, its fee, its transfers)."""
     kind_of_quote = quote_kind(pool.quote_address, pool.quote_symbol)
     strategy = Strategy.TRIANGULAR.value if kind_of_quote == "wbnb" else Strategy.TWO_POINT.value
     base_address = pool.base_address.lower()
@@ -279,8 +358,8 @@ def build_spec(
         fee_bps = facts.fee_bps if facts.kind == "v3" else (
             PANCAKE_V2_FEE_BPS if str(pool.dex_id).lower() == "pancakeswap" else None)
     spec = {
-        "route_id": route_id("kucoin", symbol, CHAIN, pool.pair_address),
-        "venue": "kucoin",
+        "route_id": route_id(venue, symbol, CHAIN, pool.pair_address),
+        "venue": venue,
         "symbol": symbol.upper(),
         "base": base.upper(),
         "chain": CHAIN,
@@ -316,6 +395,10 @@ def build_spec(
         "first_seen": first_seen if first_seen is not None else now,
         "updated_at": now,
     }
+    spec.update(extra or {})
+    if spec["strategy"] == Strategy.TRIANGULAR.value and venue != "kucoin":
+        spec["bridge_symbol"] = WATCHED_BRIDGES.get(venue, "")
+    spec["price_divergence"] = price_divergence(pool.price_usd, spec.get("cex_mid"))
     spec["tradable_reason"] = tradable_reason(spec, router_factories)
     spec["tradable"] = not spec["tradable_reason"]
     spec["offlist"] = offlist_reasons(spec)
@@ -352,6 +435,7 @@ def refresh_status(spec: dict, ticker: dict | None, currency_row: dict | None, r
     updated = dict(spec)
     if ticker is not None:
         updated.update(market_facts(ticker))
+        updated["price_divergence"] = price_divergence(updated.get("pool_price_usd"), updated.get("cex_mid"))
     chain_row = bep20_chain(currency_row) if currency_row else None
     facts = transfer_facts(chain_row)
     if facts:
@@ -494,6 +578,48 @@ class UniverseBuilder:
         self.taxes: dict[str, tuple[dict | None, float]] = {}
         self.router_factories: dict[str, str] = {}
         self.tax_screen = TransferTaxScreen(rpc)
+        self.goplus: dict[str, dict] = {}
+        """contract -> GoPlus's simulated taxes and when they were read."""
+
+    def apply_goplus(self, specs: list[dict]) -> None:
+        """Each route's simulated tax, as far as GoPlus has answered: a tax or
+        a honeypot takes it off the list; no answer yet leaves the getter
+        probe's word, marked ``tax_verified`` False."""
+        for spec in specs:
+            record = self.goplus.get(str(spec.get("base_address") or "").lower())
+            spec["tax_sim"] = ({k: record.get(k) for k in ("buy", "sell", "blocked")}
+                               if record is not None else None)
+            spec["tax_verified"] = record is not None
+            spec["offlist"] = offlist_reasons(spec)
+
+    async def fill_goplus(self, addresses: list[str], on_answer=None, stop: asyncio.Event | None = None) -> int:
+        """Ask GoPlus about every contract not answered within a week, one a
+        call at its rate; ``on_answer()`` after each answer.  Returns how many
+        it answered."""
+        answered = 0
+        now = time.time()
+        for address in addresses:
+            if stop is not None and stop.is_set():
+                break
+            known = self.goplus.get(address)
+            if known is not None and now - float(known.get("t") or 0.0) < GOPLUS_MAX_AGE_S:
+                continue
+            await asyncio.sleep(GOPLUS_GAP_S)
+            try:
+                payload = await self.http.get_json(GOPLUS_BSC, params={"contract_addresses": address})
+            except Exception as exc:  # noqa: BLE001 - asked again next time
+                logger.debug("GoPlus failed for %s: %s", address, exc)
+                continue
+            record = goplus_tax(payload, address)
+            if record is None:
+                if isinstance(payload, dict) and payload.get("code") == 4029:
+                    await asyncio.sleep(GOPLUS_COOLDOWN_S)
+                continue
+            self.goplus[address] = {**record, "t": time.time()}
+            answered += 1
+            if on_answer is not None:
+                on_answer()
+        return answered
 
     async def kucoin_reference(self) -> tuple[dict, dict, dict]:
         """(rules by symbol, tickers by symbol, currency records by currency)."""
@@ -655,6 +781,7 @@ class UniverseBuilder:
                 router_factories=self.router_factories, rules=rule, now=now,
                 first_seen=before.get("first_seen"), tax_checked_at=checked,
             ))
+        self.apply_goplus(specs)
         assign_groups(specs)
         funnel["routes"] = len(specs)
         funnel["tradable"] = sum(1 for s in specs if s["tradable"])
@@ -662,6 +789,88 @@ class UniverseBuilder:
         funnel["tradable_on_list"] = sum(1 for s in specs if s["tradable"] and not s["offlist"])
         return UniverseResult(specs=specs, funnel=funnel, router_factories=dict(self.router_factories),
                               perps=perps, elapsed_s=time.monotonic() - started)
+
+    async def on_bsc(self, contracts: list[str]) -> set[str]:
+        """Which contracts have any pool on BSC: DexScreener's token endpoint,
+        30 contracts a request."""
+        found: set[str] = set()
+        for start in range(0, len(contracts), 30):
+            chunk = contracts[start:start + 30]
+            try:
+                payload = await self.http.get_json(DEXSCREENER_TOKENS + ",".join(chunk))
+            except Exception as exc:  # noqa: BLE001 - those contracts wait for the next build
+                logger.debug("DexScreener token batch failed: %s", exc)
+                continue
+            for row in payload if isinstance(payload, list) else []:
+                for side in ("baseToken", "quoteToken"):
+                    address = str((row.get(side) or {}).get("address") or "").lower()
+                    if address in chunk:
+                        found.add(address)
+        return found
+
+    async def build_watched(self, markets: dict[str, list], tickers: dict[str, dict], perps: set[str],
+                            previous: dict[str, dict] | None = None) -> tuple[list[dict], dict]:
+        """MEXC's and Gate's USDT markets on BSC pools: the same checks as a
+        KuCoin route (pool on chain, tax), each venue's own fee and, where it
+        publishes them, transfer flags.
+
+        ``markets`` is ``{venue: [scripts.scan_venues.Market, ...]}``: MEXC
+        names a contract without a chain, Gate per chain.  ``tickers`` is
+        ``{venue: {symbol: Ticker}}``, for the turnover."""
+        now = time.time()
+        previous = previous or {}
+        listed: list[tuple[str, object, str, tuple]] = []
+        for venue, venue_markets in markets.items():
+            for market in venue_markets:
+                if venue == "mexc":
+                    address = (market.chainless_address or "").lower()
+                    transfers = (None, None)
+                else:
+                    listing = market.chains.get(CHAIN)
+                    address = (listing.address or "").lower() if listing else ""
+                    transfers = (listing.deposit, listing.withdraw) if listing else (None, None)
+                if address.startswith("0x") and len(address) == 42:
+                    listed.append((venue, market, address, transfers))
+        contracts = sorted({address for _, _, address, _ in listed})
+        present = await self.on_bsc(contracts)
+        pools_by_lookup = await self.dexscreener.fetch_token_pools_many([(CHAIN, a) for a in sorted(present)])
+        chosen = []
+        for venue, market, address, transfers in listed:
+            if address not in present:
+                continue
+            oriented = [o for p in pools_by_lookup.get((CHAIN, address)) or []
+                        if (o := orient_to_token(p, address)) is not None and o.chain_id == CHAIN]
+            for pool in select_pools(oriented, self.settings):
+                chosen.append((venue, market, address, transfers, pool))
+        await self.read_chain_facts(sorted({pool.pair_address.lower() for *_, pool in chosen}))
+        await self.read_taxes(sorted({address for _, _, address, _, _ in chosen}), now)
+        specs = []
+        for venue, market, address, (deposit, withdraw), pool in chosen:
+            fee = market.taker_fee * (1.0 - WATCHED_DISCOUNT.get(venue, 0.0))
+            ticker = (tickers.get(venue) or {}).get(market.symbol)
+            bid, ask = (ticker.bid, ticker.ask) if ticker is not None else (0.0, 0.0)
+            mid = 0.5 * (bid + ask) if bid > 0 and ask > bid else 0.0
+            tax, checked = self.taxes.get(address, (None, None))
+            rid = route_id(venue, market.symbol, CHAIN, pool.pair_address)
+            spec = build_spec(
+                symbol=market.symbol, base=market.base, market={
+                    "cex_taker_fee": fee, "cex_maker_fee": fee, "cex_mid": mid or None,
+                    "cex_volume_24h_usd": ticker.vol_usd if ticker is not None else None,
+                    "cex_spread_bps": (ask - bid) / mid * 1e4 if mid else None},
+                transfers={"deposit_enabled": deposit, "withdraw_enabled": withdraw},
+                pool=pool, facts=self.chain_facts.get(pool.pair_address.lower()), tax=tax,
+                perp=market.base.upper() in perps, router_factories=self.router_factories, rules=None, now=now,
+                first_seen=(previous.get(rid) or {}).get("first_seen"), tax_checked_at=checked, venue=venue,
+                extra={"rules": dict(WATCHED_RULES, symbol=market.symbol, baseCurrency=market.base,
+                                     quoteCurrency="USDT"), "market_enabled": True,
+                       "fee_discount_applied": WATCHED_DISCOUNT.get(venue, 0.0),
+                       "fee_source_cex": market.fee_source},
+            )
+            specs.append(spec)
+        self.apply_goplus(specs)
+        funnel = {"markets": sum(len(v) for v in markets.values()), "contracts": len(contracts),
+                  "on_bsc": len(present), "routes": len(specs)}
+        return specs, funnel
 
     async def refresh(self, specs: list[dict]) -> list[dict]:
         """Transfer status, withdrawal fees, fee class, turnover and market
@@ -671,9 +880,10 @@ class UniverseBuilder:
         out = []
         for spec in specs:
             if spec.get("venue") != "kucoin":
-                out.append(spec)
+                out.append(dict(spec))
                 continue
             out.append(refresh_status(spec, tickers.get(spec["symbol"]), currencies.get(spec["base"]),
                                       rules.get(spec["symbol"]), self.router_factories, now))
+        self.apply_goplus(out)
         assign_groups(out)
         return out

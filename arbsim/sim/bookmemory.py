@@ -191,6 +191,15 @@ class BookMemory:
         bids_taken = self._taken(book, "bids", now)
         return book.less(asks_taken, bids_taken)
 
+    def holds(self, symbol: str) -> bool:
+        """Whether anything our fills took on this market is still followed:
+        a market with nothing remembered is its snapshot as it stands."""
+        return any(
+            key[0] == symbol and entries
+            for store in (self._levels, self._vanished)
+            for key, entries in store.items()
+        )
+
     def remembered(self, symbol: str) -> int:
         """Levels currently standing in the book that we are reducing."""
         return sum(
