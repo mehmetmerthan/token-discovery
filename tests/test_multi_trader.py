@@ -1,0 +1,265 @@
+"""Step 6, the multi-route trader: its own parts, on fakes."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from decimal import Decimal
+
+import pytest
+
+from arbsim.config import Config
+from arbsim.core.orderbook import OrderBook
+from arbsim.live import journal
+from arbsim.live.kucoin_trade import OrderResult
+from arbsim.live.safety import SafetyRails
+from arbsim.multi.allocator import RoutePlan
+from arbsim.multi.store import Store
+from arbsim.multi.trader import MultiTrader, TraderSettings, WalletReader
+from arbsim.multi.transfers import CONFIRMED, CREDITED, DEPOSIT
+from tests.live_fakes import loose_rules
+from tests.test_multi_multicall import encode_results
+
+WALLET = "0x" + "ab" * 20
+WOD = "0x" + "01" * 20
+RID = "kucoin:WOD-USDT:bsc:0xpool"
+
+
+def book(bid: float, ask: float, symbol: str) -> OrderBook:
+    return OrderBook.from_raw(symbol, [[str(bid), "1000000"]], [[str(ask), "1000000"]])
+
+
+class Books:
+    def __init__(self) -> None:
+        self.books = {"WOD-USDT": book(0.00560, 0.00562, "WOD-USDT"), "BNB-USDT": book(770.0, 770.5, "BNB-USDT"),
+                      "KCS-USDT": book(7.40, 7.41, "KCS-USDT")}
+        self.symbols = []
+
+    def book(self, symbol):
+        got = self.books.get(symbol)
+        return (got, 0.1, "push") if got is not None else None
+
+    async def set_symbols(self, symbols):
+        self.symbols = symbols
+
+
+class Decider:
+    def __init__(self) -> None:
+        self.states, self.loaded, self.decisions = {}, [], []
+
+    def load(self, specs):
+        self.loaded = specs
+
+    def symbols(self):
+        return sorted({s["symbol"] for s in self.loaded})
+
+    def config_for(self, spec):
+        return Config()
+
+    async def decide_routes(self, route_ids, now, caps):
+        self.asked = (list(route_ids), dict(caps))
+        return list(self.decisions)
+
+
+class Cex:
+    armed = False
+
+    def __init__(self, trading=None) -> None:
+        self.trading = trading or {"USDT": Decimal(300)}
+        self.orders = []
+
+    async def balances(self, account=None):
+        return dict(self.trading) if account != "main" else {"KCS": Decimal("0.4")}
+
+    async def symbol_rules(self, symbol, max_age=None):
+        return loose_rules(symbol)
+
+    async def place_limit_ioc(self, symbol, side, size, limit, client_id=None, closing=False):
+        self.orders.append((symbol, side, size, limit))
+        return OrderResult(order_id="", symbol=symbol, side=side, size=size, price=limit, dry=True)
+
+
+class Executor:
+    def __init__(self, transfers=None) -> None:
+        self.transfers = transfers or []
+        self.funds = None
+
+    def open_transfers(self):
+        return list(self.transfers)
+
+    async def advance_all(self):
+        return []
+
+
+class WalletRpc:
+    """Multicall3 for the wallet: BNB first, then each token, at ``block``."""
+
+    def __init__(self, block=100, bnb=10**16, tokens=(5 * 10**21, 20 * 10**18)) -> None:
+        self.block, self.bnb, self.tokens = block, bnb, tokens
+        self.calls = 0
+
+    async def call(self, chain, to, data, block_tag="latest"):
+        self.calls += 1
+        answers = [(True, self.block.to_bytes(32, "big")), (True, self.bnb.to_bytes(32, "big"))]
+        answers += [(True, amount.to_bytes(32, "big")) for amount in self.tokens]
+        return encode_results(answers)
+
+
+def spec(**over) -> dict:
+    base = {"route_id": RID, "venue": "kucoin", "symbol": "WOD-USDT", "base": "WOD", "chain": "bsc",
+            "pool": "0xpool", "dex": "pancakeswap", "kind": "v3", "base_address": WOD, "base_decimals": 18,
+            "quote_address": "0x55d398326f99059ff775485246999027b3197955", "quote_decimals": 18, "fee_bps": 1.0,
+            "pool_factory": "0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865", "offlist": [], "tradable": True}
+    base.update(over)
+    return base
+
+
+def trader_for(tmp_path, *, decider=None, cex=None, executor=None, rpc=None, settings=None, armed=False):
+    store = Store(tmp_path / "s.db")
+    store.upsert_routes([spec()])
+    rails = SafetyRails(tmp_path / "live", armed=False)
+    trader = MultiTrader(store=store, decider=decider or Decider(), cycle_runner=None, cex=cex or Cex(), evm=None,
+                         rpc=rpc or WalletRpc(), books=Books(), executor=executor or Executor(), rails=rails,
+                         config=Config(), settings=settings or TraderSettings(capital_usd=300.0), armed=armed,
+                         wallet_address=WALLET, live_dir=tmp_path / "live", out=lambda s: None)
+    return trader, store, rails
+
+
+def row(**over) -> dict:
+    base = {"route_id": RID, "symbol": "WOD-USDT", "base": "WOD", "group": "book:kucoin:WOD-USDT", "tradable": True,
+            "offlist": [], "score": 0.02, "inventory": 200.0, "net_per_day": 4.0, "size": 34.0, "surviving": 66,
+            "windows": 7, "tax_verified": True, "opportunities_per_day": 80.0, "taker_bps": 24.0,
+            "cex_spread_bps": 18.0, "withdraw_fee_usd": 0.5, "rank": 1}
+    base.update(over)
+    return base
+
+
+def test_the_wallet_is_read_at_one_block_never_older_than_our_last_swap():
+    rpc = WalletRpc(block=100)
+    reader = WalletReader(rpc, WALLET)
+    got = asyncio.run(reader.read({"USDT": ("0x55d398326f99059ff775485246999027b3197955", 18), "WOD": (WOD, 18)}))
+    assert got == {"BNB": Decimal("0.01"), "USDT": Decimal(5000), "WOD": Decimal(20)}
+    reader.min_block = 101
+    with pytest.raises(RuntimeError, match="our last swap was in 101"):
+        asyncio.run(reader.read({"USDT": ("0x55d398326f99059ff775485246999027b3197955", 18), "WOD": (WOD, 18)},
+                                attempts=2))
+    assert rpc.calls == 3
+
+
+def test_a_fresh_list_is_allocated_and_a_stale_one_is_not(tmp_path):
+    decider = Decider()
+    trader, store, rails = trader_for(tmp_path, decider=decider)
+    trader.allocate(time.time())
+    assert trader.funded == {} and decider.loaded == [], "no list yet: nothing funded"
+    store.write_scores(time.time(), [row()])
+    trader.allocate(time.time())
+    assert list(trader.funded) == [RID] and [s["route_id"] for s in decider.loaded] == [RID]
+    assert store.meta("funded") is None, "a dry run holds nothing and writes no holdings"
+    armed, _, _ = trader_for(tmp_path / "armed", decider=Decider(), armed=True)
+    armed.store.write_scores(time.time(), [row()])
+    armed.allocate(time.time())
+    assert armed.store.meta("capital") == 300.0 and RID in armed.store.meta("funded")
+    old = store.latest_scores()[0]
+    funded_before = dict(trader.funded)
+    trader.allocate(old + trader.settings.list_max_age_s + 60)
+    assert trader.funded == funded_before, "a stale list changes nothing"
+    store.close()
+
+
+def test_a_route_with_money_in_transit_is_not_traded(tmp_path):
+    decider = Decider()
+    executor = Executor([{"currency": "USDT", "status": CONFIRMED, "kind": DEPOSIT}])
+    trader, store, rails = trader_for(tmp_path, decider=decider, executor=executor)
+    trader.specs = {RID: spec()}
+    trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=60.0,
+                                    max_trade_usd=30.0)}
+    assert asyncio.run(trader.trade_once(time.time())) is False
+    assert not hasattr(decider, "asked"), "the decision is not even taken"
+    executor.transfers = [{"currency": "USDT", "status": CREDITED, "kind": DEPOSIT}]
+    asyncio.run(trader.trade_once(time.time()))
+    assert decider.asked == ([RID], {RID: 30.0})
+    trader.specs = {RID: spec(offlist=["KuCoin deposits closed on BEP20"])}
+    del decider.asked
+    asyncio.run(trader.trade_once(time.time()))
+    assert not hasattr(decider, "asked"), "a route gone off the list is not traded"
+    store.close()
+
+
+def test_inventory_is_bought_one_trade_at_a_time_and_dry_when_unarmed(tmp_path):
+    cex = Cex(trading={"USDT": Decimal(300)})
+    trader, store, rails = trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)))
+    trader.specs = {RID: spec()}
+    trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=120.0,
+                                    max_trade_usd=30.0)}
+    balances = asyncio.run(trader.read_balances())
+    assert asyncio.run(trader.inventory_orders(balances)) is True
+    (symbol, side, size, limit), = cex.orders
+    assert (symbol, side) == ("WOD-USDT", "buy")
+    assert float(size) * 0.00561 == pytest.approx(50.0, rel=0.01)       # at most --max-trade ($50) an order
+    assert limit == pytest.approx(Decimal("0.00562") * Decimal("1.0025"), rel=1e-4)  # the ask plus 25 bps
+    # A dry order moves nothing, so the dry run keeps its own ledger: the
+    # next rounds buy the rest of the shortfall once, not the same $50 again.
+    while asyncio.run(trader.inventory_orders(asyncio.run(trader.read_balances()))):
+        pass
+    bought = sum(float(o[2]) for o in cex.orders) * 0.00561
+    assert len(cex.orders) == 3 and bought == pytest.approx(120.0, abs=10.0)   # $50, $50, then the rest
+    after = asyncio.run(trader.read_balances())
+    assert after["kucoin USDT"] == Decimal(300) - sum(o[2] * o[3] for o in cex.orders)
+    store.close()
+
+
+def test_a_rehearsed_transfer_is_carried_in_the_dry_ledger(tmp_path):
+    class Rehearsing(Executor):
+        async def deposit(self, currency, token, decimals, amount, usd, purpose):
+            return {"status": "rehearsed", "reason": "not armed: built and signed, not sent"}
+
+    trader, store, rails = trader_for(tmp_path, executor=Rehearsing())
+    trader.specs = {RID: spec()}
+    trader.funded = {}
+    asyncio.run(trader.rotate({"wallet WOD": Decimal(20000)}, time.time()))
+    moved = trader.dry_moves["kucoin WOD"]
+    assert moved > 0 and trader.dry_moves["wallet WOD"] == -moved
+    balances = asyncio.run(trader.read_balances())
+    assert balances["wallet WOD"] == Decimal(20) - moved and balances["kucoin WOD"] == moved
+    store.close()
+
+
+def test_the_daily_loss_limit_counts_price_moves(tmp_path):
+    trader, store, rails = trader_for(tmp_path, settings=TraderSettings(capital_usd=300.0, max_daily_loss_usd=5.0))
+    trader.specs = {RID: spec()}
+    balances = {"wallet WOD": Decimal(10000), "kucoin USDT": Decimal(100)}
+    trader.watch_the_day(balances)                     # the day starts at $156.10
+    assert not rails.is_halted()[0]
+    trader.books.books["WOD-USDT"] = book(0.0050, 0.00502, "WOD-USDT")   # WOD falls 10.7%
+    trader.watch_the_day(balances)
+    halted, why = rails.is_halted()
+    assert halted and "price moves included" in why
+    store.close()
+
+
+def test_latency_is_measured_from_the_cycles_own_events(tmp_path, monkeypatch):
+    trader, store, rails = trader_for(tmp_path)
+    events = []
+    for offset in (0.0, 30.0, 60.0):
+        events += [{"event": "decision", "t": 1000.0 + offset}, {"event": "tx_sent", "t": 1001.0 + offset,
+                                                                  "label": "swap"},
+                   {"event": "tx_outcome", "t": 1002.2 + offset, "label": "swap"},
+                   {"event": "cycle_hedge_placed", "t": 1002.9 + offset}]
+    for start in (1000.0, 1030.0, 1060.0):
+        monkeypatch.setattr(journal, "recent", lambda since, s=start: [e for e in events if e["t"] >= since])
+        trader.measure_latency(start)
+    latency = store.meta("latency")
+    assert latency["swap_s"] == pytest.approx(2.2) and latency["hedge_s"] == pytest.approx(2.9)
+    assert latency["cycles"] == 3
+    store.close()
+
+
+def test_a_route_no_longer_funded_sends_its_wallet_tokens_back(tmp_path):
+    trader, store, rails = trader_for(tmp_path)
+    trader.specs = {RID: spec()}
+    trader.funded = {}
+    intent = trader.returning({"wallet WOD": Decimal(20000)}, busy=set())
+    assert intent is not None and intent.kind == DEPOSIT and intent.currency == "WOD"
+    assert float(intent.amount) * 0.00561 == pytest.approx(100.0, rel=0.01)   # at most one --max-transfer
+    assert trader.returning({"wallet WOD": Decimal(20000)}, busy={"WOD"}) is None
+    store.close()

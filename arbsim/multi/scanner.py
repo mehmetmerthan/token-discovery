@@ -39,7 +39,7 @@ from ..core.orderbook import OrderBook
 from ..core.costs import SWAP_GAS_UNITS, gas_usd_from_price
 from ..live.cycle import Direction
 from ..live.evm_trade import current_fees
-from ..live.kucoin_trade import SymbolRules, to_decimal
+from ..live.kucoin_trade import SymbolRules
 from ..live.once import TakerCondition, quote_raw_for_usd, raw_from_units, sale_size, taker_condition
 from ..live.runner import RouteSetup, Settings, price_opportunity
 from ..live.ws_book import REST_BOOK_URL
@@ -783,6 +783,51 @@ class Scanner:
         self.stats.parts_ms = {"read": (read_done - started) * 1e3, "conditions": (conditions_done - read_done) * 1e3,
                                "quotes": (quotes_done - conditions_done) * 1e3,
                                "decisions": (self.clock() - quotes_done) * 1e3, "quoted": len(batch)}
+
+    async def decide_routes(self, route_ids: list[str], now: float,
+                            caps: dict[str, float]) -> list[tuple[RouteState, Candidate, object, float]]:
+        """The live decision on these routes this second, for the trader:
+        each route's best trade at the sizes its cap allows, as ``(state,
+        candidate, opportunity, notional)``.  The scanner's own code path --
+        the pools at one block, the condition, the batched quotes,
+        ``price_opportunity``, a REST re-read of a quiet book -- with no paper
+        trade booked and nothing recorded.  Two-point routes only: the trader
+        places no bridge leg."""
+        states = [self.states[rid] for rid in route_ids if rid in self.states
+                  and not self.states[rid].triangular]
+        if not states:
+            return []
+        try:
+            await self.reader.read(list({s.key.address: s.key for s in states}.values()))
+        except Exception as exc:  # noqa: BLE001 - a failed read is a missing second
+            logger.debug("pool read failed: %s", exc)
+        candidates: list[Candidate] = []
+        batch: list[QuoteRequest] = []
+        for state in states:
+            try:
+                cand = self.snapshot(state, now)
+                if cand is None:
+                    continue
+                self.conditions(cand, now)
+                cap = caps.get(state.route_id, self.settings.max_notional)
+                cand.conditions = {n: c for n, c in cand.conditions.items() if n <= cap + 1e-9}
+                if any(c.direction for c, _ in cand.conditions.values()) and self.reader.quotable(state.key):
+                    self.quote_requests(cand, batch)
+                    candidates.append(cand)
+            except Exception as exc:  # noqa: BLE001
+                self.route_error(state, exc)
+        answers = await self.reader.quote(batch) if batch else []
+        out = []
+        for cand in candidates:
+            try:
+                best, _ = await self.decide_two_point(cand, answers, now)
+                if best is not None and cand.age > self.settings.max_book_age_s and cand.state.spec["venue"] == "kucoin":
+                    best = await self.redecide_on_rest(cand, answers, now)
+                if best is not None:
+                    out.append((cand.state, cand, best[0], best[1]))
+            except Exception as exc:  # noqa: BLE001
+                self.route_error(cand.state, exc)
+        return out
 
     def route_error(self, state: RouteState, exc: Exception) -> None:
         """Count a route's failed second; say why at most once a minute a route."""

@@ -1,0 +1,776 @@
+"""Step 6: the multi-route trader -- funded routes traded, inventory kept, unattended.
+
+``scripts/multi_trade.py`` builds the pieces (and arms them through
+``arming_gate``); this module runs them.  Every half hour the allocator turns
+the scanner's latest list into target holdings (``arbsim.multi.allocator``);
+every minute the funds are put where the targets say -- inventory bought or
+sold on KuCoin, gas and KCS kept above their floors, the router approved,
+one rotation transfer at a time (``arbsim.multi.transfers``); and every
+second the live decision is taken on every funded route with the scanner's
+own code (``Scanner.decide_routes``).  The best trade of the second is
+carried out by that route's ``LiveLoop.cycle``: the single-route path
+unchanged -- the journal, ``cycle_start`` on the audit log, ``CycleRunner``
+(swap first, then one IOC), reconciliation of both venues, the KCS fee as
+paid.  One cycle in flight at a time, since the wallet has one nonce.
+
+Shared across routes: the rails (one daily loss limit, the caps, ``KILL``),
+the wallet, the KuCoin balances, one journal with the route on every event.
+A route whose token or USDT has a transfer on its way is not traded until
+it is credited, so a reconciliation never meets money in transit.
+
+It runs until stopped: Ctrl+C, the ``KILL`` file, the daily loss limit --
+realised, or the whole portfolio's fall over the UTC day, price moves
+included -- or a halt (a reconciliation mismatch, an exposed swap, an
+uncertain transfer), which waits for the owner (``scripts/live_status.py``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import statistics
+import time
+from collections import deque
+from dataclasses import asdict, dataclass, field, replace
+from decimal import ROUND_FLOOR, Decimal
+from pathlib import Path
+
+from ..live import journal
+from ..live.cycle import Direction, matched_size
+from ..live.evm_trade import SwapPlan, UnsafePlan, current_fees
+from ..live.journal import Tape, record_neighbours
+from ..live.kucoin_trade import (
+    FUNDING,
+    OrderRejected,
+    OrderUncertain,
+    format_decimal,
+    new_client_oid,
+    to_decimal,
+)
+from ..live.once import cycle_prices, gas_budget_wei, units_from_raw
+from ..live.runner import LiveLoop, Settings, funding_problem
+from .allocator import AllocParams, allocate, plan_lines
+from .multicall import MULTICALL3, Call, multicall
+from .transfers import (
+    CONFIRMED,
+    DEPOSIT,
+    REHEARSED,
+    SENDING,
+    SENT,
+    UNCERTAIN,
+    CurrencyFacts,
+    Intent,
+    SideTarget,
+    rotation,
+    track_lows,
+)
+from .universe import USDT_BSC
+
+SELECTOR_BALANCE_OF = "0x70a08231"
+SELECTOR_GET_ETH_BALANCE = "0x4d2301cc"
+"""``getEthBalance(address)`` on Multicall3: the chain's own coin, in the same
+call as the tokens, so every wallet balance is read at one block."""
+IN_TRANSIT = (SENDING, SENT, CONFIRMED, UNCERTAIN)
+LATENCY_SAMPLES = 20
+
+
+@dataclass
+class TraderSettings:
+    capital_usd: float
+    max_trade_usd: float = 50.0
+    margin_bps: float = 25.0
+    min_profit_usd: float = 0.01
+    slippage_bps: int = 50
+    cooldown_s: float = 10.0
+    observe_s: float = 5.0
+    allocate_every_s: float = 1800.0
+    funds_every_s: float = 60.0
+    patience_s: float = 600.0
+    max_transfer_usd: float = 100.0
+    max_daily_loss_usd: float = 10.0
+    max_cycles: int = 0
+    """0: no limit (the default, unattended)."""
+    until: float = float("inf")
+    approval_cycles: int = 10
+    list_max_age_s: float = 3 * 3600.0
+    kcs_discount: float = 0.2
+    min_trade_usd: float = 10.0
+
+
+def _word(address: str) -> str:
+    return address.lower().removeprefix("0x").rjust(64, "0")
+
+
+class WalletReader:
+    """The wallet's balances of every currency in play, at one block, never
+    older than the last block a swap of ours was mined in (public nodes lag
+    one another: three "latest" reads once mixed two heights, 2026-10-01)."""
+
+    def __init__(self, rpc, wallet: str, chain: str = "bsc") -> None:
+        self.rpc, self.wallet, self.chain = rpc, wallet, chain
+        self.min_block = 0
+
+    async def read(self, tokens: dict[str, tuple[str, int]], attempts: int = 4) -> dict[str, Decimal]:
+        """``tokens`` is symbol -> (contract, decimals); BNB is always read."""
+        symbols = sorted(tokens)
+        calls = [Call(MULTICALL3, SELECTOR_GET_ETH_BALANCE + _word(self.wallet))] + [
+            Call(tokens[s][0], SELECTOR_BALANCE_OF + _word(self.wallet)) for s in symbols]
+        last: Exception | None = None
+        for attempt in range(attempts):
+            if attempt:
+                await asyncio.sleep(0.5)
+            try:
+                block, answers = await multicall(self.rpc, self.chain, calls)
+            except Exception as exc:  # noqa: BLE001 - asked again
+                last = exc
+                continue
+            if block < self.min_block:
+                last = RuntimeError(f"the node is at block {block}, our last swap was in {self.min_block}")
+                continue
+            out = {"BNB": units_from_raw(int(answers[0][1], 16), 18)}
+            for symbol, (ok, data) in zip(symbols, answers[1:]):
+                if not ok:
+                    raise RuntimeError(f"balanceOf failed for {symbol}")
+                out[symbol] = units_from_raw(int(data, 16), tokens[symbol][1])
+            return out
+        raise RuntimeError(f"the wallet's balances could not be read: {last}")
+
+
+class RouteVenues:
+    """What ``LiveLoop.cycle`` reads, for one route, from the trader's shared
+    venues: the route's own balances (both venues, its token, USDT, BNB,
+    KCS), the prices of the currencies its costs are paid in, the tape."""
+
+    def __init__(self, trader: "MultiTrader", spec: dict) -> None:
+        self.trader, self.spec = trader, spec
+        self.symbol = spec["symbol"]
+        self.base = spec["base"]
+
+    def keys(self) -> list[str]:
+        return [f"wallet {self.base}", "wallet USDT", "wallet BNB", f"kucoin {self.base}", "kucoin USDT",
+                "kucoin KCS"]
+
+    async def balances(self) -> dict[str, Decimal]:
+        everything = await self.trader.read_balances()
+        return {k: everything.get(k, Decimal(0)) for k in self.keys()}
+
+    def prices(self) -> dict[str, float]:
+        return self.trader.prices()
+
+    def tape(self) -> Tape:
+        s = self.spec
+        return Tape(self.trader.books, self.symbol, self.trader.rpc, s["chain"], s["pool"], s["base_address"],
+                    s["quote_address"])
+
+    async def neighbours(self, block: int, tx_hash: str) -> None:
+        await record_neighbours(self.trader.rpc, self.spec["chain"], self.spec["pool"], block, tx_hash)
+
+    def note_block(self, block: int) -> None:
+        self.trader.wallet.min_block = max(self.trader.wallet.min_block, int(block or 0))
+
+    async def hedge_preview(self, opp) -> dict:
+        cex = self.trader.cex
+        if cex.armed:
+            return {"skipped": "armed: a preview would be a real order"}
+        side = "sell" if opp.direction == Direction.BUY_DEX_SELL_CEX else "buy"
+        try:
+            order = await cex.place_limit_ioc(self.symbol, side, opp.priced.size, opp.limit,
+                                              client_id=new_client_oid())
+        except OrderRejected as exc:
+            return {"refused": str(exc)}
+        return {"dry": order.dry, "body": order.request.body if order.request else ""}
+
+
+@dataclass
+class MultiSummary:
+    started_at: float = field(default_factory=time.time)
+    cycles: int = 0
+    sent: int = 0
+    complete: int = 0
+    exposed: int = 0
+    refused: int = 0
+    unfunded: int = 0
+    pnl_usd: float = 0.0
+    fee_correction_usd: float = 0.0
+    allocations: int = 0
+    orders: int = 0
+    transfers: int = 0
+    stopped: str = ""
+    by_route: dict = field(default_factory=dict)
+
+    def line(self) -> str:
+        return (f"{self.cycles} cycles ({self.sent} sent, {self.complete} complete, {self.exposed} exposed), "
+                f"{self.refused} refused, {self.unfunded} signals not funded, {self.orders} inventory orders, "
+                f"{self.transfers} transfers; P&L ${self.pnl_usd:,.2f} as booked, "
+                f"${self.pnl_usd + self.fee_correction_usd:,.2f} with the fees as paid")
+
+
+class MultiTrader:
+    """``await MultiTrader(...).run()``; every piece handed in already built."""
+
+    def __init__(self, *, store, decider, cycle_runner, cex, evm, rpc, books, executor, rails, config,
+                 settings: TraderSettings, armed: bool, wallet_address: str, live_dir: Path,
+                 clock=time.time, sleep=asyncio.sleep, out=print,
+                 simulated_kucoin: dict[str, Decimal] | None = None) -> None:
+        self.store, self.decider, self.cycle_runner = store, decider, cycle_runner
+        self.cex, self.evm, self.rpc, self.books, self.executor = cex, evm, rpc, books, executor
+        self.rails, self.config, self.settings, self.armed = rails, config, settings, armed
+        self.wallet_address, self.live_dir = wallet_address, Path(live_dir)
+        self.clock, self.sleep, self.out = clock, sleep, out
+        self.simulated_kucoin = simulated_kucoin
+        """A dry run without a KuCoin key: the Trading account taken to hold
+        this, and no transfer attempted (each needs the key)."""
+        self.dry_moves: dict[str, Decimal] = {}
+        """Unarmed: what the dry orders and rehearsed transfers would have
+        moved, laid over the balances read, so a dry run goes through the
+        whole sequence once (inventory, KCS, gas, transfers, approvals) rather
+        than asking for the same order every round."""
+        self.wallet = WalletReader(rpc, wallet_address)
+        self.summary = MultiSummary(started_at=clock())
+        self.plan = None
+        self.funded: dict[str, object] = {}
+        self.specs: dict[str, dict] = {}
+        self.loops: dict[str, LiveLoop] = {}
+        self.busy_until: dict[str, float] = {}
+        self.low_since: dict[str, float] = {}
+        self.approved: set[tuple[str, str]] = set()
+        self.tickers: dict[str, dict] = {}
+        self.gas_price_wei = 50_000_000
+        self.stop_requested = False
+        self.in_flight = False
+        self.latencies: deque = deque(maxlen=LATENCY_SAMPLES)
+        self.day = ""
+        self.day_start_value: float | None = None
+        self._last_allocation = 0.0
+        self._last_funds = 0.0
+        self._fresh_allocation = False
+
+    # -- prices and balances ------------------------------------------------------------
+
+    def mid(self, symbol: str) -> float:
+        got = self.books.book(symbol)
+        return got[0].mid_price if got is not None and got[0].is_valid else 0.0
+
+    def prices(self) -> dict[str, float]:
+        """Dollars per unit of what a cycle's costs are paid in: BNB and KCS
+        from their books (their tickers when a book is missing), USDT 1."""
+        prices = cycle_prices(self.tickers, "BNB", "USDT")
+        for currency in ("BNB", "KCS"):
+            mid = self.mid(f"{currency}-USDT")
+            if mid > 0:
+                prices[currency] = mid
+        return prices
+
+    def tokens(self) -> dict[str, tuple[str, int]]:
+        """Every token the wallet may hold: the funded routes', those still
+        held from earlier funding, and USDT."""
+        out = {"USDT": (USDT_BSC, 18)}
+        for spec in self.specs.values():
+            out[spec["base"]] = (spec["base_address"], int(spec["base_decimals"]))
+        return out
+
+    async def read_balances(self) -> dict[str, Decimal]:
+        """Both venues, every currency in play: ``wallet X`` at one block,
+        ``kucoin X`` the Trading account's available, ``kucoin KCS`` with the
+        Funding account's (KuCoin may take the fee's KCS from either), and
+        ``funding X`` the Funding account's own."""
+        held = {f"wallet {k}": v for k, v in (await self.wallet.read(self.tokens())).items()}
+        if self.simulated_kucoin is not None:
+            trading, funding = dict(self.simulated_kucoin), {}
+        else:
+            trading = await self.cex.balances()
+            funding = await self.cex.balances(FUNDING)
+        for currency, amount in trading.items():
+            held[f"kucoin {currency}"] = amount
+        for currency, amount in funding.items():
+            held[f"funding {currency}"] = amount
+        held["kucoin KCS"] = trading.get("KCS", Decimal(0)) + funding.get("KCS", Decimal(0))
+        if not self.armed:
+            for key, moved in self.dry_moves.items():
+                held[key] = held.get(key, Decimal(0)) + moved
+        return held
+
+    def dry_move(self, key: str, amount: Decimal) -> None:
+        self.dry_moves[key] = self.dry_moves.get(key, Decimal(0)) + amount
+
+    def portfolio_value(self, balances: dict[str, Decimal]) -> float | None:
+        """Every holding at its KuCoin mid; None when a held currency has no price."""
+        prices = self.prices()
+        total = 0.0
+        for key, amount in balances.items():
+            currency = key.split(" ", 1)[1]
+            if not amount or key == "funding KCS":
+                continue  # the Funding account's KCS is already in "kucoin KCS"
+            price = 1.0 if currency in ("USDT", "USDC") else prices.get(currency) or self.mid(f"{currency}-USDT")
+            if not price:
+                return None
+            total += float(amount) * price
+        return total
+
+    # -- stops ---------------------------------------------------------------------------
+
+    def stop_reason(self) -> str:
+        if self.stop_requested:
+            return "stopped by the operator (Ctrl+C)"
+        halted, why = self.rails.is_halted()
+        if halted:
+            return f"halted: {why}"
+        if self.settings.max_cycles and self.summary.cycles >= self.settings.max_cycles:
+            return f"{self.summary.cycles} cycles done (--max-cycles)"
+        if self.clock() >= self.settings.until:
+            return "the session's time is up (--hours)"
+        return ""
+
+    def watch_the_day(self, balances: dict[str, Decimal]) -> None:
+        """The daily loss limit on the whole portfolio, price moves included:
+        its value at the start of the UTC day against now."""
+        value = self.portfolio_value(balances)
+        if value is None:
+            return
+        today = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
+        if today != self.day:
+            self.day, self.day_start_value = today, value
+            journal.event("day_start", value_usd=round(value, 4))
+            return
+        fall = (self.day_start_value or value) - value
+        if fall >= self.settings.max_daily_loss_usd:
+            self.rails.halt(f"the portfolio fell ${fall:,.2f} today (${self.day_start_value:,.2f} -> "
+                            f"${value:,.2f}), price moves included: the daily loss limit is "
+                            f"${self.settings.max_daily_loss_usd:,.2f}")
+
+    # -- the allocation -----------------------------------------------------------------------
+
+    def allocate(self, now: float) -> None:
+        """Target holdings from the scanner's latest list."""
+        t, rows = self.store.latest_scores()
+        if not rows or now - t > self.settings.list_max_age_s:
+            self.out(f"  the scanner's list is {'missing' if not rows else f'{(now - t) / 60:.0f} min old'}: "
+                     "no new funding until it is fresh")
+            return
+        current = {k: float(v) for k, v in (self.store.meta("funded") or {}).items()}
+        params = AllocParams(max_trade_usd=self.settings.max_trade_usd, min_trade_usd=self.settings.min_trade_usd)
+        plan = allocate(rows, self.settings.capital_usd, params, current=current)
+        self.plan = plan
+        self.funded = {e.route_id: e for e in plan.funded}
+        routes = self.store.routes()
+        held = set(current) | set(self.funded)
+        self.specs = {rid: routes[rid] for rid in held if rid in routes}
+        self.decider.load([routes[rid] for rid in self.funded if rid in routes])
+        if self.armed:
+            # What is funded is real holdings: the scanner scores those routes
+            # without a setup cost and the next allocation switches from them.
+            # A dry run holds nothing, so it writes neither.
+            self.store.set_meta("capital", self.settings.capital_usd)
+            self.store.set_meta("funded", {e.route_id: e.token_usd for e in plan.funded})
+        self.summary.allocations += 1
+        self._fresh_allocation = True
+        lines = plan_lines(plan)
+        journal.event("allocation", capital=self.settings.capital_usd, note=plan.note, token_usd=plan.token_usd,
+                      idle_usd=plan.idle_usd, funded={e.route_id: asdict(e) for e in plan.funded},
+                      switches=plan.switches, kept=plan.kept)
+        self.out("\n".join(lines))
+
+    # -- the funds ------------------------------------------------------------------------------
+
+    async def manage_funds(self, now: float) -> None:
+        """One round: transfers followed, inventory bought or sold, gas and
+        KCS above their floors, approvals, then at most one new transfer."""
+        if self.simulated_kucoin is None:
+            await self.executor.advance_all()
+        balances = await self.read_balances()
+        self.watch_the_day(balances)
+        if self.rails.is_halted()[0]:
+            return
+        if await self.inventory_orders(balances):
+            return  # one order a round: the balances have changed
+        if await self.floors(balances):
+            return
+        await self.approvals()
+        if self.simulated_kucoin is None:
+            await self.rotate(balances, now)
+
+    async def ioc(self, symbol: str, side: str, size: Decimal, why: str) -> bool:
+        """One IOC on KuCoin at the touch plus the margin, as every order here."""
+        got = self.books.book(symbol)
+        if got is None or not got[0].is_valid:
+            return False
+        rules = await self.cex.symbol_rules(symbol)
+        book = got[0]
+        margin = to_decimal(self.settings.margin_bps) / Decimal(10_000)
+        if side == "buy":
+            limit = rules.round_price(to_decimal(book.best_ask) * (1 + margin), "buy")
+        else:
+            limit = rules.round_price(to_decimal(book.best_bid) * (1 - margin), "sell")
+        size = rules.round_size(size)
+        if rules.refusal(size=size, price=limit):
+            return False
+        client_oid = new_client_oid()
+        journal.event("inventory_order", symbol=symbol, side=side, size=size, limit=limit, why=why,
+                      client_oid=client_oid)
+        try:
+            order = await self.cex.place_limit_ioc(symbol, side, size, limit, client_id=client_oid)
+        except OrderRejected as exc:
+            journal.event("inventory_order", phase="refused", error=str(exc), client_oid=client_oid)
+            return False
+        except OrderUncertain as exc:
+            self.rails.halt(f"the inventory order {client_oid} ({side} {size} {symbol}) has no clear answer: {exc}")
+            return False
+        self.summary.orders += 1
+        if order.dry:
+            base = symbol.split("-")[0]
+            sign = 1 if side == "buy" else -1
+            self.dry_move(f"kucoin {base}", sign * size)
+            self.dry_move("kucoin USDT", -sign * size * limit)
+            self.out(f"  inventory: would {side} {format_decimal(size)} {symbol} ({why}) [dry]")
+            return True
+        fill = await self.cex.confirm_fill(order.order_id, symbol, checks=5, delay=0.5,
+                                           matched_size=matched_size(order))
+        journal.event("inventory_order", phase="filled", symbol=symbol, side=side, size=fill.size,
+                      funds=fill.funds, fee=fill.fee, fee_currency=fill.fee_currency)
+        self.out(f"  inventory: {side} {format_decimal(fill.size)} {symbol} for {format_decimal(fill.funds)} USDT "
+                 f"({why})")
+        return True
+
+    async def inventory_orders(self, balances: dict[str, Decimal]) -> bool:
+        """Buy a funded route's shortfall on KuCoin; sell what a route no
+        longer funded holds there.  Each order at most one trade's worth."""
+        for rid, entry in self.funded.items():
+            spec = self.specs.get(rid)
+            if spec is None:
+                continue
+            base, mid = spec["base"], self.mid(spec["symbol"])
+            if mid <= 0:
+                continue
+            held = balances.get(f"wallet {base}", Decimal(0)) + balances.get(f"kucoin {base}", Decimal(0))
+            short_usd = entry.token_usd - float(held) * mid
+            if short_usd >= self.settings.min_trade_usd:
+                usd = min(short_usd, self.settings.max_trade_usd)
+                if float(balances.get("kucoin USDT", Decimal(0))) >= usd * 1.01:
+                    return await self.ioc(spec["symbol"], "buy", Decimal(str(usd / mid)),
+                                          f"{base} inventory short by ${short_usd:,.2f}")
+        for rid, spec in self.specs.items():
+            if rid in self.funded:
+                continue
+            base, mid = spec["base"], self.mid(spec["symbol"])
+            held = balances.get(f"kucoin {base}", Decimal(0))
+            if mid > 0 and float(held) * mid >= self.settings.min_trade_usd:
+                usd = min(float(held) * mid, self.settings.max_trade_usd)
+                return await self.ioc(spec["symbol"], "sell", Decimal(str(usd / mid)),
+                                      f"{base} is no longer funded")
+        return False
+
+    async def floors(self, balances: dict[str, Decimal]) -> bool:
+        """BNB for gas bought on KuCoin for the wallet (the rotation withdraws
+        it), KCS for fees bought on KuCoin, when under half their float."""
+        if self.plan is None or not self.funded:
+            return False
+        bnb, kcs = self.prices().get("BNB") or 0.0, self.prices().get("KCS") or 0.0
+        if bnb > 0:
+            wallet_usd = float(balances.get("wallet BNB", Decimal(0))) * bnb
+            kucoin_usd = float(balances.get("kucoin BNB", Decimal(0))) * bnb
+            if wallet_usd + kucoin_usd < self.plan.gas_usd / 2:
+                need = max(self.settings.min_trade_usd, self.plan.gas_usd - wallet_usd - kucoin_usd)
+                return await self.ioc("BNB-USDT", "buy", Decimal(str(need / bnb)), "gas money")
+        if kcs > 0:
+            held_usd = float(balances.get("kucoin KCS", Decimal(0))) * kcs
+            if held_usd < self.plan.kcs_usd / 2:
+                need = max(self.settings.min_trade_usd, self.plan.kcs_usd - held_usd)
+                return await self.ioc("KCS-USDT", "buy", Decimal(str(need / kcs)), "KCS for the fees")
+        return False
+
+    async def approvals(self) -> None:
+        """Each funded route's router may spend the wallet's USDT and token for
+        ``approval_cycles`` of its largest trades; topped up below two."""
+        for rid, entry in self.funded.items():
+            spec = self.specs.get(rid)
+            state = self.decider.states.get(rid)
+            if spec is None or state is None:
+                continue
+            mid = self.mid(spec["symbol"])
+            if mid <= 0:
+                continue
+            for token, decimals, usd_per_unit in ((spec["quote_address"], int(spec["quote_decimals"]), 1.0),
+                                                  (spec["base_address"], int(spec["base_decimals"]), mid)):
+                key = (rid, token.lower())
+                if key in self.approved:
+                    continue
+                units = Decimal(str(entry.max_trade_usd / usd_per_unit))
+                amount = int((units * self.settings.approval_cycles).scaleb(decimals).to_integral_value(ROUND_FLOOR))
+                other = spec["base_address"] if token == spec["quote_address"] else spec["quote_address"]
+                plan = SwapPlan(chain=spec["chain"], dex=spec["dex"], kind=spec["kind"], token_in=token,
+                                token_out=other, amount_in_raw=amount, min_out_raw=1, quoted_out_raw=1,
+                                recipient=self.wallet_address, fee_bps=spec.get("fee_bps"),
+                                pool_factory=spec.get("pool_factory") or "", quote_token=spec["quote_address"],
+                                quote_usd=1.0)
+                try:
+                    router = await self.evm.verified_router(plan)
+                    allowance = await self.evm.allowance(spec["chain"], token, router)
+                    if allowance >= 2 * amount // self.settings.approval_cycles:
+                        self.approved.add(key)
+                        continue
+                    result = await self.evm.ensure_approval(plan, router)
+                except Exception as exc:  # noqa: BLE001 - the route waits for its approval
+                    journal.event("approval", route=rid, token=token, error=f"{type(exc).__name__}: {exc}")
+                    continue
+                journal.event("approval", route=rid, token=token, sent=getattr(result, "sent", None),
+                              tx_hash=getattr(result, "tx_hash", None), reason=getattr(result, "reason", None))
+                if result is None or getattr(result, "succeeded", False) or not self.armed:
+                    self.approved.add(key)
+                return  # one approval a round
+
+    def side_targets(self) -> list[SideTarget]:
+        """What each currency should hold on each venue: half of a funded
+        route's tokens a side, the USDT floats, the wallet's gas."""
+        if self.plan is None:
+            return []
+        targets = []
+        for rid, entry in self.funded.items():
+            spec = self.specs.get(rid)
+            mid = self.mid(spec["symbol"]) if spec else 0.0
+            if mid <= 0:
+                continue
+            half = Decimal(str(entry.token_usd / 2 / mid))
+            floor = Decimal(str(entry.max_trade_usd / mid))
+            targets.append(SideTarget(spec["base"], half, half, floor, mid, spec["base_address"],
+                                      int(spec["base_decimals"]), rid))
+        largest = max((e.max_trade_usd for e in self.funded.values()), default=0.0)
+        if largest > 0:
+            targets.append(SideTarget("USDT", Decimal(str(self.plan.usdt_wallet_usd)),
+                                      Decimal(str(self.plan.usdt_kucoin_usd)), Decimal(str(largest)), 1.0,
+                                      USDT_BSC, 18, "float"))
+        bnb = self.prices().get("BNB") or 0.0
+        if bnb > 0 and self.plan.gas_usd > 0:
+            targets.append(SideTarget("BNB", Decimal(str(self.plan.gas_usd / bnb)), Decimal(0),
+                                      Decimal(str(self.plan.gas_usd / 2 / bnb)), bnb, "", 18, "gas", deposit=False))
+        return targets
+
+    async def currency_facts(self, currencies: list[str]) -> dict[str, CurrencyFacts]:
+        out = {}
+        for currency in currencies:
+            try:
+                quotas = await self.executor.funds.quotas(currency)
+            except (OrderRejected, OrderUncertain):
+                continue
+            spec = next((s for s in self.specs.values() if s["base"] == currency), {})
+            out[currency] = CurrencyFacts(
+                withdraw_enabled=bool(quotas.get("isWithdrawEnabled")),
+                deposit_enabled=bool(spec.get("deposit_enabled", True)),
+                withdraw_fee=to_decimal(str(quotas.get("withdrawMinFee") or "0")),
+                withdraw_min=to_decimal(str(quotas.get("withdrawMinSize") or "0")),
+                deposit_min=to_decimal(str(spec.get("deposit_min") or "0")),
+            )
+        return out
+
+    def returning(self, balances: dict[str, Decimal], busy: set[str]) -> Intent | None:
+        """A route no longer funded: its wallet tokens go back to KuCoin, to
+        be sold there (``inventory_orders``)."""
+        for rid, spec in self.specs.items():
+            base = spec["base"]
+            if rid in self.funded or base in busy:
+                continue
+            mid, held = self.mid(spec["symbol"]), balances.get(f"wallet {base}", Decimal(0))
+            if mid > 0 and float(held) * mid >= self.settings.min_trade_usd:
+                amount = min(held, Decimal(str(self.settings.max_transfer_usd / mid)))
+                return Intent(DEPOSIT, base, amount, float(amount) * mid, rid, f"{base} is no longer funded",
+                              spec["base_address"], int(spec["base_decimals"]))
+        return None
+
+    async def rotate(self, balances: dict[str, Decimal], now: float) -> None:
+        targets = self.side_targets()
+        busy = {t["currency"] for t in self.executor.open_transfers()}
+        intent = self.returning(balances, busy)
+        if intent is None and targets:
+            wallet = {t.currency: balances.get(f"wallet {t.currency}", Decimal(0)) for t in targets}
+            kucoin = {t.currency: balances.get(f"kucoin {t.currency}", Decimal(0)) for t in targets}
+            self.low_since = track_lows(targets, wallet, kucoin, self.low_since, now)
+            if self._fresh_allocation:
+                # Patience waits for trading to refill a side for free; just
+                # after an allocation nothing has traded yet, so a side that
+                # is low now is funded now.
+                self._fresh_allocation = False
+                self.low_since = {k: min(v, now - self.settings.patience_s) for k, v in self.low_since.items()}
+            candidates = [t for t in targets if t.currency not in busy]
+            facts = await self.currency_facts(sorted({t.currency for t in candidates}))
+            intents = rotation(candidates, wallet, kucoin, facts, busy, self.low_since, now,
+                               self.settings.patience_s, self.settings.max_transfer_usd)
+            intent = intents[0] if intents else None
+        if intent is None:
+            return
+        journal.event("transfer_intent", **asdict(intent))
+        if intent.kind == "withdraw":
+            transfer = await self.executor.withdraw(intent.currency, intent.amount, intent.usd, intent.purpose)
+        else:
+            transfer = await self.executor.deposit(intent.currency, intent.token, intent.decimals, intent.amount,
+                                                   intent.usd, intent.purpose)
+        self.summary.transfers += 1
+        if transfer["status"] == REHEARSED:
+            to, source = ("wallet", "kucoin") if intent.kind == "withdraw" else ("kucoin", "wallet")
+            self.dry_move(f"{source} {intent.currency}", -intent.amount)
+            self.dry_move(f"{to} {intent.currency}", intent.amount)
+        self.out(f"  transfer: {intent.kind} {format_decimal(intent.amount)} {intent.currency} "
+                 f"(${intent.usd:,.2f}; {intent.reason}): {transfer['status']}"
+                 + (f" -- {transfer['reason']}" if transfer.get("reason") else ""))
+
+    # -- the trading ------------------------------------------------------------------------------
+
+    def in_transit(self) -> set[str]:
+        return {t["currency"] for t in self.executor.open_transfers() if t["status"] in IN_TRANSIT}
+
+    def loop_for(self, state, cand) -> LiveLoop:
+        """The route's own ``LiveLoop``, kept for the session, given this
+        second's setup (the decision's route, at this second's price)."""
+        rid = state.route_id
+        loop = self.loops.get(rid)
+        if loop is None:
+            settings = Settings(notional=self.settings.min_trade_usd, slippage_bps=self.settings.slippage_bps,
+                                margin_bps=self.settings.margin_bps, min_profit_usd=self.settings.min_profit_usd,
+                                max_cycles=10**9, cooldown_s=self.settings.cooldown_s,
+                                observe_s=self.settings.observe_s, kcs_discount=self.settings.kcs_discount)
+            loop = LiveLoop(setup=cand.setup, settings=settings, config=self.decider.config_for(state.spec),
+                            venues=RouteVenues(self, state.spec), cycle_runner=self.cycle_runner, rails=self.rails,
+                            armed=self.armed, wallet_address=self.wallet_address, live_dir=self.live_dir,
+                            clock=self.clock, sleep=self.sleep, out=self.out)
+            self.loops[rid] = loop
+        loop.setup = cand.setup
+        return loop
+
+    async def trade_once(self, now: float) -> bool:
+        """The best decided trade of this second, carried out; True if a cycle ran."""
+        if not self.funded:
+            return False
+        transit = self.in_transit()
+        caps = {}
+        for rid, entry in self.funded.items():
+            spec = self.specs.get(rid)
+            if spec is None or spec.get("offlist") or now < self.busy_until.get(rid, 0.0):
+                continue
+            if spec["base"] in transit or "USDT" in transit:
+                continue  # money of this route is on its way between the venues
+            caps[rid] = min(entry.max_trade_usd, self.settings.max_trade_usd)
+        if not caps:
+            return False
+        decided = await self.decider.decide_routes(list(caps), now, caps)
+        decided.sort(key=lambda d: -(d[2].priced.pnl_usd or 0.0))
+        for state, cand, opp, notional in decided:
+            loop = self.loop_for(state, cand)
+            venues = loop.venues
+            balances = await venues.balances()
+            gas_needed = units_from_raw(gas_budget_wei(self.gas_price_wei, False), 18)
+            problem = funding_problem(loop.setup, opp, balances, gas_needed, check_cex=True)
+            if problem:
+                self.summary.unfunded += 1
+                journal.event("unfunded", route=state.route_id, direction=opp.direction, problem=problem)
+                continue
+            await self.cycle(state, loop, opp, notional, balances)
+            return True
+        return False
+
+    async def cycle(self, state, loop: LiveLoop, opp, notional: float, balances: dict) -> None:
+        rid = state.route_id
+        loop.settings = replace(loop.settings, notional=notional)
+        loop.balances = balances
+        loop._gas_price = self.gas_price_wei
+        before = (loop.summary.cycles, loop.summary.sent, loop.summary.complete, loop.summary.exposed,
+                  loop.summary.refused, loop.summary.pnl_usd, loop.summary.fee_correction_usd)
+        started = self.clock()
+        self.in_flight = True
+        try:
+            with journal.context(route=rid):
+                outcome = await loop.cycle(opp)
+        except UnsafePlan:
+            outcome = None  # refused before anything was sent: counted by the loop
+        except Exception as exc:
+            # Past the decision: what a cycle left behind is not known here,
+            # so nothing more is sent until a person has looked (the cycle's
+            # own guard has recorded any exposure it could see) -- as LiveLoop.
+            self.rails.halt(f"unexpected error during a cycle on {rid}: {type(exc).__name__}: {exc}")
+            journal.event("cycle_error", route=rid, error=f"{type(exc).__name__}: {exc}")
+            raise
+        finally:
+            self.in_flight = False
+        s = loop.summary
+        self.summary.cycles += s.cycles - before[0]
+        self.summary.sent += s.sent - before[1]
+        self.summary.complete += s.complete - before[2]
+        self.summary.exposed += s.exposed - before[3]
+        self.summary.refused += s.refused - before[4]
+        self.summary.pnl_usd += s.pnl_usd - before[5]
+        self.summary.fee_correction_usd += s.fee_correction_usd - before[6]
+        route = self.summary.by_route.setdefault(rid, {"cycles": 0, "pnl_usd": 0.0, "fee_correction_usd": 0.0})
+        route["cycles"] += s.cycles - before[0]
+        route["pnl_usd"] += s.pnl_usd - before[5]
+        route["fee_correction_usd"] += s.fee_correction_usd - before[6]
+        self.busy_until[rid] = self.clock() + self.settings.cooldown_s
+        if outcome is not None and self.armed:
+            # Real cycles only: a dry run's are in its journal, and the report
+            # sums this table as money made.
+            self.store.add_cycle(rid, started, opp.direction, notional, getattr(outcome, "pnl_usd", None),
+                                 bool(getattr(outcome, "complete", False)), bool(getattr(outcome, "exposed", False)),
+                                 {"outcome": outcome.as_dict(), "decided": opp.priced.as_dict()})
+            self.measure_latency(started)
+
+    def measure_latency(self, since: float) -> None:
+        """Decision -> swap mined, -> hedge answered, from this cycle's own
+        journal events (as ``live_report`` measures them); the medians of
+        the last cycles are what the scanner prices paper trades with."""
+        events = journal.recent(since - 1.0)
+        decision = next((e for e in events if e["event"] == "decision"), None)
+        mined = next((e for e in events if e["event"] == "tx_outcome" and e.get("label") == "swap"), None)
+        hedged = next((e for e in events if e["event"] == "cycle_hedge_placed"), None)
+        if decision is None or mined is None or hedged is None:
+            return
+        self.latencies.append((mined["t"] - decision["t"], hedged["t"] - decision["t"]))
+        if len(self.latencies) >= 3:
+            swaps = [a for a, _ in self.latencies]
+            hedges = [b for _, b in self.latencies]
+            latency = {"swap_s": round(statistics.median(swaps), 3), "hedge_s": round(statistics.median(hedges), 3),
+                       "cycles": len(self.latencies), "t": self.clock()}
+            self.store.set_meta("latency", latency)
+            journal.event("latency", **latency)
+
+    # -- the loop ---------------------------------------------------------------------------------
+
+    async def refresh(self, now: float) -> None:
+        """Gas price, tickers (BNB and KCS prices) and the routes' specs as the
+        scanner last wrote them (a route gone off the list is not traded)."""
+        try:
+            fees = await current_fees(self.rpc, "bsc")  # what the trader's own sends will pay
+            self.gas_price_wei = int(fees.get("gasPrice") or fees.get("maxFeePerGas") or self.gas_price_wei)
+        except Exception:  # noqa: BLE001 - the last price serves
+            pass
+        routes = self.store.routes()
+        for rid in list(self.specs):
+            if rid in routes:
+                self.specs[rid] = routes[rid]
+
+    async def run(self) -> MultiSummary:
+        journal.event("multi_start", armed=self.armed, settings=asdict(self.settings))
+        last_refresh = 0.0
+        try:
+            while True:
+                reason = self.stop_reason()
+                if reason:
+                    self.summary.stopped = reason
+                    break
+                now = self.clock()
+                try:
+                    if now - last_refresh >= 60.0:
+                        last_refresh = now
+                        await self.refresh(now)
+                    if now - self._last_allocation >= self.settings.allocate_every_s:
+                        self._last_allocation = now
+                        self.allocate(now)
+                        await self.books.set_symbols(sorted(set(self.decider.symbols())
+                                                            | {s["symbol"] for s in self.specs.values()}))
+                    if now - self._last_funds >= self.settings.funds_every_s:
+                        self._last_funds = now
+                        await self.manage_funds(now)
+                    await self.trade_once(now)
+                except (OrderRejected, OrderUncertain, RuntimeError) as exc:
+                    journal.event("step_error", error=f"{type(exc).__name__}: {exc}")
+                    self.out(f"  {time.strftime('%H:%M:%S')}  {type(exc).__name__}: {exc}")
+                left = 1.0 - (self.clock() - now)
+                if left > 0:
+                    await self.sleep(left)
+        finally:
+            journal.event("multi_end", **{k: v for k, v in asdict(self.summary).items()})
+        return self.summary

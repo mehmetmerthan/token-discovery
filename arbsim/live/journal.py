@@ -28,11 +28,14 @@ passphrase, a signature, a private key or an authorisation header are replaced b
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import math
 import re
 import time
+from collections import deque
+from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -105,12 +108,39 @@ def enabled() -> bool:
     return _log.isEnabledFor(logging.INFO) and bool(_handlers)
 
 
+_CONTEXT: contextvars.ContextVar[dict] = contextvars.ContextVar("journal_context", default={})
+"""Fields every event written inside ``context(...)`` carries: the multi-route
+trader names the route, so each cycle's events say which route they belong to
+without every module having to be told."""
+
+_RECENT: deque = deque(maxlen=500)
+"""The latest events' names, times and labels, kept in memory for the process
+that wrote them: the trader measures each cycle's latency from them."""
+
+
+@contextmanager
+def context(**fields):
+    token = _CONTEXT.set({**_CONTEXT.get(), **fields})
+    try:
+        yield
+    finally:
+        _CONTEXT.reset(token)
+
+
+def recent(since: float = 0.0) -> list[dict]:
+    """The events written since ``since`` (wall clock), oldest first."""
+    return [entry for entry in list(_RECENT) if entry["t"] >= since]
+
+
 def event(name: str, **fields) -> None:
     """Write one event; a no-op when no journal is open; never raises."""
     if not _handlers:
         return
     try:
-        _log.info(name, extra={"journal_event": name, "journal_fields": scrub(fields)})
+        merged = {**_CONTEXT.get(), **fields}
+        _RECENT.append({"event": name, "t": time.time(),
+                        **{k: merged[k] for k in ("label", "route", "direction") if k in merged}})
+        _log.info(name, extra={"journal_event": name, "journal_fields": scrub(merged)})
     except Exception:  # noqa: BLE001 - the journal never stops a trade
         pass
 

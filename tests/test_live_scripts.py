@@ -35,9 +35,13 @@ import pytest
 from arbsim.live.evm_trade import encode_swap_v2
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-LIVE_SCRIPTS = ("live_once.py", "live_status.py", "rehearse_live.py", "kucoin_preflight.py", "live_run.py")
-ARMING_SCRIPTS = ("live_run.py",)
-"""The scripts that may arm, and only with the name the gate binds."""
+LIVE_SCRIPTS = ("live_once.py", "live_status.py", "rehearse_live.py", "kucoin_preflight.py", "live_run.py",
+                "multi_trade.py")
+ARMING_SCRIPTS = ("live_run.py", "multi_trade.py")
+"""The scripts that may arm, and only with the name the gate binds.
+``multi_trade`` joined on 2026-10-02 with the multi-route trader, as the plan
+agreed with the owner (``docs/multi-route-plan.md``: "the tripwire gets the
+new entry point in the same commit")."""
 ARMED_NAME = "armed"
 GATE = "arming_gate"
 ARMABLE = ("EvmTrader", "KuCoinTrader", "SafetyRails")
@@ -259,6 +263,14 @@ class TestNothingHereCanArm:
         monkeypatch.setattr(live_run.sys, "stdin", io.StringIO("LIVE WOD 20.00\n"))
         monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("input() must not be reached"))
         assert live_run.ask_at_terminal("LIVE WOD 20.00") is None
+        assert "typed at a terminal" in capsys.readouterr().out
+
+    def test_the_multi_route_confirmation_refuses_piped_input(self, monkeypatch, capsys):
+        from scripts import multi_trade
+
+        monkeypatch.setattr(multi_trade.sys, "stdin", io.StringIO("LIVE MULTI 300.00 1234\n"))
+        monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("input() must not be reached"))
+        assert multi_trade.ask_at_terminal("LIVE MULTI 300.00 1234") is None
         assert "typed at a terminal" in capsys.readouterr().out
 
     @pytest.mark.parametrize("snippet", [
