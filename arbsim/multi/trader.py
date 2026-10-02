@@ -72,8 +72,6 @@ SELECTOR_GET_ETH_BALANCE = "0x4d2301cc"
 call as the tokens, so every wallet balance is read at one block."""
 IN_TRANSIT = (SENDING, SENT, CONFIRMED, UNCERTAIN)
 LATENCY_SAMPLES = 20
-DAY_START_WAIT_S = 1800.0
-"""How long the day's start waits for a transfer to land before it is taken anyway."""
 TRANSFER_BACKOFF_S = 1800.0
 """A currency whose transfer failed is tried again after this."""
 UNPRICED_ROUNDS = 10
@@ -255,7 +253,9 @@ class MultiTrader:
         self.ticker_mids: dict[str, float] = {}
         self.last_marks: dict[str, float] = {}
         self.unpriced_rounds = 0
-        self.day_waiting: dict[str, float] = {}
+        self.funds_ran = False
+        """No cycle before the first funds round: the day's loss limit must
+        have been looked at once (a restart after a halt may still be down)."""
         self.backoff: dict[str, float] = {}
         """Currency -> when a transfer of it may be tried again, after one failed."""
         self.stuck: dict[str, str] = {}
@@ -407,7 +407,7 @@ class MultiTrader:
             return "the session's time is up (--hours)"
         return ""
 
-    def watch_the_day(self, snap: PortfolioSnapshot, settling: bool = False) -> None:
+    def watch_the_day(self, snap: PortfolioSnapshot) -> None:
         """The daily loss limit on the whole portfolio, price moves and money
         in transit included: its value at the start of the UTC day against
         now.  The day's start is kept in the state file (armed), so a
@@ -431,13 +431,9 @@ class MultiTrader:
                 self.day, self.day_start_value = today, float(kept["value"])
                 self.out(f"  the day began at ${self.day_start_value:,.2f} (kept from an earlier session today)")
             else:
-                if settling:
-                    # a transfer is landing: it can be counted twice for a
-                    # round (in the wallet and in transit), and a start taken
-                    # then would read the whole day as a fall
-                    first = self.day_waiting.setdefault(today, self.clock())
-                    if self.clock() - first < DAY_START_WAIT_S:
-                        return
+                # A transfer is never counted twice at the start: a withdrawal
+                # KuCoin reports done is credited in the same look, and a
+                # deposit KuCoin credits is seen before the balances are read.
                 self.day, self.day_start_value = today, value
                 if self.armed:
                     self.store.set_meta("day_start", {"day": today, "value": value})
@@ -505,7 +501,8 @@ class MultiTrader:
         transit = self.transit()
         snap = self.value_the_portfolio(balances, transit)
         if snap is not None:
-            self.watch_the_day(snap, settling=bool(transit))
+            self.watch_the_day(snap)
+        self.funds_ran = True
         if self.rails.is_halted()[0]:
             return
         self.prune_held(balances)
@@ -519,6 +516,23 @@ class MultiTrader:
         if self.simulated_kucoin is None:
             await self.rotate(balances, now)
             self.note_transfer_blocks()
+
+    async def move_back(self, transfer: dict) -> None:
+        """A withdrawal that moved its shortfall from Trading to Funding and
+        then was not sent: the amount goes back to Trading, where the hedges
+        and the inventory are counted from."""
+        moved = to_decimal(transfer.get("moved_from_trading") or "0")
+        if moved <= 0:
+            return
+        try:
+            answer = await self.executor.funds.flex_transfer(transfer["currency"], moved, "MAIN", "TRADE",
+                                                            new_client_oid())
+        except (OrderRejected, OrderUncertain) as exc:
+            journal.event("move_back", currency=transfer["currency"], amount=moved, error=str(exc))
+            self.out(f"  {moved} {transfer['currency']} moved to Funding for a withdrawal not sent could not go "
+                     f"back to Trading: {exc} (it counts as held there; move it on KuCoin's site)")
+            return
+        journal.event("move_back", currency=transfer["currency"], amount=moved, dry=bool(answer.get("dry")))
 
     def note_transfer_blocks(self) -> None:
         """The wallet is read no older than the latest block a transfer of
@@ -564,10 +578,12 @@ class MultiTrader:
         if self.simulated_kucoin is not None:
             return False
         busy = {t["currency"] for t in self.executor.open_transfers()}
-        for currency in sorted(self.in_play() - {"KCS"} - busy):
+        # USDT only: what the owner deposits.  Any other coin in Funding may be
+        # the owner's own; what a failed withdrawal moved there goes back at
+        # once (``rotate``).
+        for currency in sorted({"USDT"} - busy):
             amount = balances.get(f"funding {currency}", Decimal(0))
-            # a token a failed withdrawal left in Funding comes back too
-            if amount <= 0 or float(amount) * self.mark(currency) < 1.0:
+            if amount < 1:
                 continue
             try:
                 answer = await self.executor.funds.flex_transfer(currency, amount, "MAIN", "TRADE", new_client_oid())
@@ -855,6 +871,7 @@ class MultiTrader:
         if transfer["status"] == FAILED:
             # not sent: tried again in half an hour, not every minute
             self.backoff[intent.currency] = now + TRANSFER_BACKOFF_S
+            await self.move_back(transfer)
         if transfer["status"] == REHEARSED:
             to, source = ("wallet", "kucoin") if intent.kind == "withdraw" else ("kucoin", "wallet")
             self.dry_move(f"{source} {intent.currency}", -intent.amount)
@@ -1041,7 +1058,8 @@ class MultiTrader:
                         await self.manage_funds(now)
                     if self.stop_reason():
                         continue  # asked to stop (or halted) during the round: no new cycle
-                    await self.trade_once(now)
+                    if self.funds_ran:
+                        await self.trade_once(now)
                 except (OrderRejected, OrderUncertain, RuntimeError) as exc:
                     journal.event("step_error", error=f"{type(exc).__name__}: {exc}")
                     self.out(f"  {time.strftime('%H:%M:%S')}  {type(exc).__name__}: {exc}")

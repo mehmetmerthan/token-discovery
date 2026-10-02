@@ -269,11 +269,8 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
 
     store = Store(args.db)
     held.callback(store.close)
-    if args.new_day_start:
-        kept = store.meta("day_start")
-        store.set_meta("day_start", None)
-        journal.event("day_start_reset", kept=kept)
-        print(f"  the day's start {kept} is forgotten: the daily loss limit counts from this session's start")
+    if args.new_day_start and not args.arm:
+        print("  --new-day-start is for an armed session (a dry run keeps no day's start): ignored")
     t, rows = store.latest_scores()
     if not rows or time.time() - t > 3 * 3600:
         print(f"  the scanner's list in {args.db} is {'missing' if not rows else f'{(time.time() - t) / 3600:.1f} h old'}: "
@@ -369,10 +366,18 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
         return 1
     print(f"\n  {'ARMED: trading with real money' if armed else 'DRY RUN: nothing will be sent'}\n")
 
+    if armed and args.new_day_start:
+        # after the gate and the typed phrase: the owner's word, on the record
+        kept = store.meta("day_start")
+        store.set_meta("day_start", None)
+        journal.event("day_start_reset", kept=kept)
+        print(f"  the day's start {kept} is forgotten: the daily loss limit counts from this session's start")
     rails = SafetyRails(live_dir, armed=armed, max_trade_usd=args.max_trade,
                         max_daily_notional_usd=max(500.0, 20 * args.capital), max_open_positions=1,
                         max_daily_loss_usd=args.max_daily_loss, max_orders_per_day=2_000,
                         max_transfer_usd=args.max_transfer)
+    if armed and args.new_day_start:
+        rails.record("day_start_reset", {"stage": "reset", "kept": store.meta("day_start"), "by": "--new-day-start"})
     cex = KuCoinTrader(session, credentials or PLACEHOLDER_CREDENTIALS, armed=armed, rails=rails)
     if credentials is not None:
         second = await cex.preflight(["BNB-USDT", "KCS-USDT"])

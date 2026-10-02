@@ -174,7 +174,10 @@ funding new routes once the list is 3 hours old.
   its routes' tokens on both venues, money in transit included; anything
   else on your account is not its money and is not counted. The day's
   starting value is kept in the state file, so a restart after a halt does
-  not start a new budget. A holding it cannot price for 10 minutes halts it.
+  not start a new budget; after you have moved money by hand, an armed
+  session with `--new-day-start` starts the day afresh (written to the audit
+  log). No cycle runs before the session's first funds round has looked at
+  the day. A holding it cannot price for 10 minutes halts it.
 - KuCoin's site withdraws from the Funding account: when KuCoin says less
   is withdrawable than a transfer needs, the trader first moves the
   shortfall from Trading to Funding (Universal Transfer), then withdraws.

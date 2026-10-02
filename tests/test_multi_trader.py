@@ -461,25 +461,21 @@ def test_a_route_without_a_price_is_never_taken_for_dust(tmp_path):
     store.close()
 
 
-def test_the_day_starts_once_a_landing_transfer_has_landed(tmp_path):
-    from arbsim.multi.trader import DAY_START_WAIT_S
-
-    now = [1_790_000_000.0]
-    trader, store, rails = trader_for(tmp_path, armed=True)
-    trader.clock = lambda: now[0]
-    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(400)}), settling=True)
-    assert trader.day == "" and store.meta("day_start") is None, "not while money is landing"
-    trader.watch_the_day(trader.snapshot({"kucoin USDT": Decimal(300)}), settling=False)
-    assert trader.day_start_value == 300.0 and store.meta("day_start")["value"] == 300.0
-    # a transfer that never stops landing does not keep the limit off for long
-    later, store2, rails2 = trader_for(tmp_path / "b", armed=True)
-    later.clock = lambda: now[0]
-    later.watch_the_day(later.snapshot({"kucoin USDT": Decimal(300)}), settling=True)
-    now[0] += DAY_START_WAIT_S + 1
-    later.watch_the_day(later.snapshot({"kucoin USDT": Decimal(300)}), settling=True)
-    assert later.day_start_value == 300.0
+def test_a_fall_while_money_lands_is_counted_from_the_first_round(tmp_path):
+    # $50 on its way from KuCoin to the wallet at the day's first round, and
+    # WOD halves: the start is taken at once and the fall halts
+    executor = Executor([{"currency": "USDT", "status": SENT, "amount": "50", "kind": "withdraw"}])
+    trader, store, rails = trader_for(tmp_path, executor=executor, armed=True,
+                                      settings=TraderSettings(capital_usd=300.0, max_daily_loss_usd=10.0))
+    trader.specs = {RID: spec()}
+    balances = {"kucoin USDT": Decimal(150), "kucoin WOD": Decimal(20000)}       # + $50 in transit
+    trader.watch_the_day(trader.snapshot(balances, trader.transit()))
+    assert trader.day_start_value == pytest.approx(200.0 + 20000 * 0.00561)
+    trader.books.books["WOD-USDT"] = book(0.0028, 0.00282, "WOD-USDT")
+    trader.watch_the_day(trader.snapshot(balances, trader.transit()))
+    halted, why = rails.is_halted()
+    assert halted and "price moves included" in why
     store.close()
-    store2.close()
 
 
 def test_a_token_left_in_funding_is_held_and_moved_back(tmp_path):
@@ -499,8 +495,12 @@ def test_a_token_left_in_funding_is_held_and_moved_back(tmp_path):
                                     max_trade_usd=30.0)}
     balances = {"kucoin USDT": Decimal(300), "funding WOD": Decimal(21400)}     # $120 of WOD in Funding
     assert asyncio.run(trader.inventory_orders(balances)) is False and cex.orders == [], "held, not short"
-    assert asyncio.run(trader.sweep_funding(balances)) is True
+    assert asyncio.run(trader.sweep_funding(balances)) is False, "a coin in Funding may be the owner's own"
+    # what a withdrawal moved to Funding and then did not send goes back at once
+    asyncio.run(trader.move_back({"currency": "WOD", "moved_from_trading": "21400"}))
     assert calls == [("WOD", Decimal(21400), "MAIN", "TRADE")]
+    asyncio.run(trader.move_back({"currency": "WOD"}))
+    assert len(calls) == 1, "nothing moved, nothing to move back"
     store.close()
 
 
@@ -531,9 +531,14 @@ def test_a_stop_asked_for_during_a_funds_round_starts_no_cycle(tmp_path):
     trader.sleep = sleep
     traded, stopped_at = [], []
 
+    rounds = []
+
     async def funds_round(t):
-        trader.stop_requested = True                                   # Ctrl+C during the round
-        stopped_at.append(now[0])
+        rounds.append(t)
+        trader.funds_ran = True
+        if len(rounds) == 2:
+            trader.stop_requested = True                               # Ctrl+C during the second round
+            stopped_at.append(now[0])
 
     async def trade(t):
         traded.append(now[0])
@@ -543,5 +548,6 @@ def test_a_stop_asked_for_during_a_funds_round_starts_no_cycle(tmp_path):
     trader.trade_once = trade
     summary = asyncio.run(trader.run())
     assert summary.stopped.startswith("stopped by the operator")
-    assert stopped_at and all(t < stopped_at[0] for t in traded), "no cycle after the stop"
+    assert traded and stopped_at and all(t < stopped_at[0] for t in traded), "no cycle after the stop"
+    assert all(t >= rounds[0] for t in traded), "no cycle before the first funds round"
     store.close()
