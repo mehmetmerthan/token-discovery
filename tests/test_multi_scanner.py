@@ -8,7 +8,7 @@ import pytest
 
 from arbsim.core.orderbook import OrderBook
 from arbsim.live.cycle import Direction
-from arbsim.multi.chain import PoolState, QuoteAnswer, pool_key
+from arbsim.multi.chain import PoolState, QuoteAnswer
 from arbsim.multi.paper import Latency, PaperSettings
 from arbsim.multi.scanner import Scanner, make_config
 from arbsim.multi.store import Store
@@ -142,4 +142,15 @@ def test_an_offlist_route_is_watched_but_not_traded(tmp_path):
     scanner.load([spec(offlist=["KuCoin deposits closed on BEP20"])])
     stats = asyncio.run(scanner.run(until=clock() + 4.0, heartbeat_s=1e9))
     assert stats.booked == 0 and stats.observed > 0
+    store.close()
+
+
+def test_the_heartbeat_says_what_its_dollars_sum(tmp_path):
+    said = []
+    scanner, store, clock, reader = scanner_for(tmp_path, book(0.00567, 0.00568))
+    scanner.out = said.append
+    stats = asyncio.run(scanner.run(until=clock() + 5.0, heartbeat_s=1e9))
+    scanner.heartbeat(clock())
+    assert stats.delivered_by.get("tradable") == pytest.approx(stats.delivered_usd)
+    assert "delivered tradable $" in said[-1] and "watched $0.00" in said[-1] and "off the list $0.00" in said[-1]
     store.close()

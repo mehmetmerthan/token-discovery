@@ -202,6 +202,12 @@ class Stats:
     reverted: int = 0
     exposed: int = 0
     delivered_usd: float = 0.0
+    delivered_by: dict = field(default_factory=dict)
+    """Delivered dollars by kind of route: ``tradable`` (the trader can carry
+    it and it is on the list), ``watched`` (on the list, another venue or a
+    triangular pool), ``off the list`` (a tax, closed transfers, a mismatch):
+    a total that mixed them once read $579.09 for Gate, $570.52 of it LUCIC's
+    4.5% tax."""
     rest_reads: int = 0
     step_ms_last: float = 0.0
     step_ms_max: float = 0.0
@@ -665,6 +671,9 @@ class Scanner:
             self.stats.reverted += int(trade.reverted)
             self.stats.exposed += int(trade.exposed)
             self.stats.delivered_usd += trade.delivered_usd or 0.0
+            kind = ("off the list" if state.spec.get("offlist") else
+                    "tradable" if state.spec.get("tradable") else "watched")
+            self.stats.delivered_by[kind] = self.stats.delivered_by.get(kind, 0.0) + (trade.delivered_usd or 0.0)
         except Exception as exc:  # noqa: BLE001 - one paper trade, never the scanner
             logger.warning("landing %s failed: %r", trade.route_id, exc)
             self.stats.unpriced += 1
@@ -913,7 +922,8 @@ class Scanner:
                  + f"; a second's work {s.step_ms_last:.0f} ms (max {s.step_ms_max:.0f}; "
                  + ", ".join(f"{k} {v:.0f}" for k, v in s.parts_ms.items()) + f"); conditions {s.conditions}, "
                  f"paper trades {s.booked} booked / {s.landed} priced ({s.reverted} reverted, {s.exposed} exposed), "
-                 f"delivered ${s.delivered_usd:,.2f}")
+                 "delivered " + (", ".join(f"{kind} ${s.delivered_by.get(kind, 0.0):,.2f}"
+                                           for kind in ("tradable", "watched", "off the list")) or "$0.00"))
         s.step_ms_max = 0.0
 
     async def _write_list(self, tick: float) -> None:
