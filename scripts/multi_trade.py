@@ -6,7 +6,7 @@
                                   (a test of the machinery: WOD funded at its smallest, whatever its score)
 
 The scanner (``scripts/multi_scan.py``) must be running, or have run within
-the last three hours: the trader funds from its list.  Every half hour the
+the last three hours: the trader funds from its list.  Every ten minutes the
 allocator turns the list into target holdings for ``--capital`` dollars;
 every minute the trader buys or sells inventory on KuCoin, keeps BNB for gas
 and KCS for fees, approves the routers, and moves at most one batch between
@@ -70,7 +70,7 @@ from arbsim.live.override import (  # noqa: E402
 from arbsim.live.runner import arming_gate  # noqa: E402
 from arbsim.live.safety import LiveDirectoryBusy, LiveLock, SafetyRails  # noqa: E402
 from arbsim.live.status import audit_blockers, read_jsonl  # noqa: E402
-from arbsim.multi.allocator import AllocParams, allocate, plan_lines  # noqa: E402
+from arbsim.multi.allocator import AllocParams, allocate, plan_lines, test_selection  # noqa: E402
 from arbsim.multi.books import KuCoinBooks  # noqa: E402
 from arbsim.multi.chain import PoolReader  # noqa: E402
 from arbsim.multi.funds import KuCoinFunds  # noqa: E402
@@ -186,6 +186,9 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     parser.add_argument("--test-route", action="append", default=[], metavar="SYMBOL",
                         help="fund this KuCoin symbol's route at its smallest whatever its score: a test of the "
                              "machinery with real money (e.g. WOD-USDT)")
+    parser.add_argument("--test-top", type=int, default=0, metavar="N",
+                        help="fund the N best-ranked tradable routes at their smallest, whatever their hurdle, "
+                             "following the list as it changes: a test of the multi-route machinery")
     parser.add_argument("--new-day-start", action="store_true",
                         help="forget the day's starting value kept from an earlier session today (after moving "
                              "money by hand): the daily loss limit counts from now")
@@ -284,6 +287,13 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
             return 1
         best = max(found, key=lambda r: (r.get("surviving") or 0, r.get("score") or -1e9))
         test_routes.append(best["route_id"])
+    pinned = tuple(test_routes)  # --test-route: kept all session
+    if args.test_top:
+        # --test-top: the trader re-chooses these at every allocation; the
+        # preview shows the first choice
+        top_params = AllocParams(max_trade_usd=args.max_trade, max_transfer_usd=args.max_transfer)
+        test_routes += [rid for rid in test_selection(rows, args.test_top, frozenset(), top_params)
+                        if rid not in test_routes]
     forced = frozenset(test_routes)
     http = await held.enter_async_context(HttpClient(rate_per_second=6.0))
     rpc = await held.enter_async_context(PrivateSendRpc(timeout_seconds=10.0, send_endpoints=dict(SEND_ENDPOINTS)))
@@ -409,7 +419,8 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
         max_daily_loss_usd=args.max_daily_loss, max_cycles=args.max_cycles,
         until=time.time() + args.hours * 3600.0 if args.hours else float("inf"),
         patience_s=args.patience_minutes * 60.0, kcs_discount=0.2 if args.kcs_discount else 0.0,
-        test_routes=tuple(test_routes),
+        test_routes=pinned,
+        test_top=args.test_top,
     )
     trader = MultiTrader(store=store, decider=decider, cycle_runner=runner, cex=cex, evm=evm, rpc=view, books=books,
                          executor=executor, rails=rails, config=decider.config, settings=trader_settings,

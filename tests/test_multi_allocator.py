@@ -185,8 +185,47 @@ def test_a_test_route_is_funded_at_its_smallest_whatever_it_expects():
     assert any("TEST ROUTE" in line for line in plan_lines(plan))
     off = dict(one_way, offlist=["KuCoin withdrawals closed on BEP20"])
     refused = allocate([off], 300.0, forced=frozenset({rid}))
-    assert refused.funded == [] and "--test-route refused: off the list" in refused.routes[0].why
+    assert refused.funded == [] and "test route refused: off the list" in refused.routes[0].why
     # a funded route is not switched back in over a test route
     held = row("POP", 0.01, 100.0, 1.0)
     plan = allocate([one_way, held], 120.0, forced=frozenset({rid}), current={held["route_id"]: 20.0})
     assert [e.symbol for e in plan.funded] == ["WOD-USDT"] and plan.switches == [] and plan.kept == []
+
+
+def test_test_top_follows_the_ranking_with_a_keep_band():
+    from arbsim.multi.allocator import test_selection
+
+    rows = [row(f"R{i}", score=0.01 * (10 - i), inventory=100.0, net=-0.5, P=1.0) for i in range(6)]
+    rows.append(row("LOSER", 0.5, 100.0, -0.5, P=-0.2))                      # ranked first, lost on paper
+    rows.append(row("THIN", 0.4, 100.0, -0.5, P=1.0, surviving=3))           # too little evidence
+    ids = {r["symbol"].split("-")[0]: r["route_id"] for r in rows}
+    assert test_selection(rows, 3) == [ids["R0"], ids["R1"], ids["R2"]]
+    # R3 already held and still within 3 + 2: kept, ahead of the better-scored R0 and R1 would push out
+    assert test_selection(rows, 3, {ids["R3"]}) == [ids["R3"], ids["R0"], ids["R1"]]
+    # R5 held but ranked sixth, beyond the band: replaced
+    assert ids["R5"] not in test_selection(rows, 3, {ids["R5"]})
+    # one route per shared book or pool
+    twin = row("R0B", 0.095, 100.0, -0.5, P=1.0, group=rows[0]["group"])
+    assert test_selection(rows + [twin], 2) == [ids["R0"], ids["R1"]]
+
+
+def test_three_test_routes_fit_into_200_dollars():
+    rows = [row(f"T{i}", score=-0.001 * i, inventory=136.0, net=-1.0, size=34.0, P=3.0,
+                net_flow_per_day=900.0, risk_rate=0.01) for i in range(3)]
+    plan = allocate(rows, 200.0, AllocParams(max_trade_usd=50.0, max_transfer_usd=100.0),
+                    forced=frozenset(r["route_id"] for r in rows))
+    assert len(plan.funded) == 3 and all(e.forced and e.token_usd == 20.0 for e in plan.funded)
+    assert sum(e.usdt_usd for e in plan.funded) <= 200.0 - 8.0 - 60.0 + 1e-9, "the USDT shared, not hogged"
+    assert plan.token_usd + plan.usdt_wallet_usd + plan.usdt_kucoin_usd + plan.gas_usd + plan.kcs_usd \
+        + plan.idle_usd == pytest.approx(200.0)
+
+
+def test_a_short_account_keeps_a_few_trades_of_usdt_on_both_venues():
+    rows = [row(f"T{i}", score=-0.001 * i, inventory=136.0, net=-1.0, size=34.0, P=3.0,
+                net_flow_per_day=900.0, risk_rate=0.01) for i in range(3)]
+    plan = allocate(rows, 200.0, AllocParams(max_trade_usd=50.0, max_transfer_usd=100.0),
+                    forced=frozenset(r["route_id"] for r in rows))
+    assert plan.usdt_kucoin_usd == pytest.approx(30.0), "three $10 trades stay on KuCoin"
+    assert plan.usdt_wallet_usd > plan.usdt_kucoin_usd
+    assert plan.token_usd + plan.usdt_wallet_usd + plan.usdt_kucoin_usd + plan.gas_usd + plan.kcs_usd \
+        + plan.idle_usd == pytest.approx(200.0)

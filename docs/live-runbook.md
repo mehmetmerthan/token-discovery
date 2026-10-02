@@ -184,7 +184,7 @@ funding new routes once the list is 3 hours old.
 
 **What it does by itself:**
 
-- every 30 minutes, the allocation from the latest list: routes, token
+- every 10 minutes (each list the scanner writes), the allocation: routes, token
   dollars, trade size, each route's USDT batch, gas and KCS floats;
 - every minute: follows open transfers; buys or sells inventory on KuCoin
   (one IOC at a time, at most one trade's worth); keeps BNB for gas and KCS

@@ -604,3 +604,50 @@ def test_no_cycle_until_the_day_has_really_been_compared(tmp_path):
     asyncio.run(trader.manage_funds(time.time()))
     assert trader.funds_ran is True
     store.close()
+
+
+def test_test_top_rechooses_its_routes_as_the_list_changes(tmp_path):
+    decider = Decider()
+    trader, store, rails = trader_for(tmp_path, decider=decider,
+                                      settings=TraderSettings(capital_usd=200.0, test_top=1))
+    other = "kucoin:POP-USDT:bsc:0xpop"
+    store.upsert_routes([spec(route_id=other, symbol="POP-USDT", base="POP", pool="0xpop")])
+    losing = dict(P=1.0, net_per_day=-0.5, score=-0.0005)
+    store.write_scores(time.time(), [row(**losing), row(route_id=other, symbol="POP-USDT", base="POP",
+                                                        group="book:kucoin:POP-USDT", **dict(losing, score=-0.001))])
+    trader.allocate(time.time())
+    assert list(trader.funded) == [RID] and trader.funded[RID].forced, "the best-ranked, though under its hurdle"
+    # POP climbs far above WOD, and WOD drops out of the band: the test follows the list
+    store.write_scores(time.time() + 1, [row(**dict(losing, P=-0.1, score=-0.01)),
+                                         row(route_id=other, symbol="POP-USDT", base="POP",
+                                             group="book:kucoin:POP-USDT", **dict(losing, score=0.002))])
+    trader.allocate(time.time() + 1)
+    assert list(trader.funded) == [other]
+    assert RID in trader.specs, "WOD is wound down, not forgotten"
+    store.close()
+
+
+def test_a_trade_must_earn_more_than_the_refill_it_uses_up(tmp_path):
+    from types import SimpleNamespace
+
+    from arbsim.live.cycle import Direction
+    from arbsim.multi.allocator import Plan
+
+    decider = Decider()
+    trader, store, rails = trader_for(tmp_path, decider=decider, settings=TraderSettings(capital_usd=200.0))
+    trader.specs = {RID: spec(withdraw_fee=90.0)}
+    trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=20.0,
+                                    max_trade_usd=10.0, forced=True)}
+    trader.plan = Plan(capital_usd=200.0, usdt_wallet_usd=44.0, usdt_kucoin_usd=30.0)
+    # buying on chain spends the wallet's USDT: a $10 trade owes 10/44 of a 1 USDT withdrawal
+    share = trader.refill_share(RID, Direction.BUY_DEX_SELL_CEX, 10.0)
+    assert 10 / 44 <= share < 10 / 44 + 0.01
+    # selling on chain spends the wallet's WOD: 90 WOD a withdrawal, on a $10 side
+    sell = trader.refill_share(RID, Direction.BUY_CEX_SELL_DEX, 10.0)
+    assert sell == pytest.approx(90 * 0.00561 + 10 * 0.01 / 30, rel=0.05)
+    # a $0.10 signal is not worth it at this size: skipped, counted, journalled once a minute
+    opp = SimpleNamespace(direction=Direction.BUY_DEX_SELL_CEX, priced=SimpleNamespace(pnl_usd=0.10))
+    decider.decisions = [(SimpleNamespace(route_id=RID), None, opp, 10.0)]
+    assert asyncio.run(trader.trade_once(time.time())) is False
+    assert trader.summary.refill_skipped == 1 and "not worth" in trader.summary.line()
+    store.close()

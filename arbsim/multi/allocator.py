@@ -135,7 +135,7 @@ class Plan:
                 out[r.route_id] = (f"FUNDED ${r.token_usd:,.2f} of tokens, trades up to ${r.max_trade_usd:,.2f}, "
                                    f"a ${r.usdt_usd:,.2f} USDT batch in the {r.usdt_venue}, "
                                    f"expects ${r.expected_daily_usd:,.2f}/day"
-                                   + (" (TEST ROUTE, funded by --test-route)" if r.forced else ""))
+                                   + (" (TEST ROUTE, funded for the test)" if r.forced else ""))
             else:
                 out[r.route_id] = f"not funded: {r.why}"
         return out
@@ -206,7 +206,11 @@ def economics(row: dict, inventory: float, usdt_room: float, params: AllocParams
     setup = inventory * (spread + taker) + fee + 2 * params.approval_gas_usd
     s = 0.0 if funded else setup / params.holding_days
     t = t_token + t_usdt
-    return {"trade": trade, "P": p, "T": t, "R": r, "S": s, "net": p - t - r - s, "flow": flow,
+    # The trader takes a trade only when it earns more than the transfer it
+    # uses up (``MultiTrader.refill_share``): where transfers would cost more
+    # than the trading makes, it mostly does not trade, and the day costs its
+    # risk and setup -- not the transfers it would have paid.
+    return {"trade": trade, "P": p, "T": t, "R": r, "S": s, "net": max(p - t, 0.0) - r - s, "flow": flow,
             "usdt_batch": usdt_batch, "usdt_venue": "wallet" if to_wallet else "kucoin", "feasible": feasible,
             "capital": inventory + usdt_batch}
 
@@ -224,6 +228,37 @@ def move_cost(old: dict | None, new: dict, params: AllocParams) -> float:
     lost = (max(0.0, float(old.get("net_per_day") or 0.0)) * params.transit_hours / 24.0) if old else 0.0
     withdraw = float(new.get("withdraw_fee_usd") or 1.0)
     return turnover(old) + turnover(new) + withdraw + 2 * params.approval_gas_usd + lost
+
+
+def test_selection(rows: list[dict], n: int, current: set[str] | frozenset[str] = frozenset(),
+                   params: AllocParams | None = None, keep_band: int = 2) -> list[str]:
+    """The ``n`` routes ``--test-top`` funds: the best-scored routes the
+    trader can carry that pass every eligibility rule and made money on
+    paper (P above zero), whatever their hurdle.  A route already chosen
+    stays while it ranks within ``n + keep_band`` -- a small reshuffle of
+    the list is not worth selling one token and buying another -- and the
+    free places go to the best of the rest.  One route per shared book or
+    pool."""
+    params = params or AllocParams()
+    if n <= 0:
+        return []
+    candidates = [r for r in sorted(rows, key=lambda r: -(r.get("score") or 0.0))
+                  if r.get("score") is not None and not eligibility(r, params) and float(r.get("P") or 0.0) > 0]
+    ranked = [r["route_id"] for r in candidates]
+    group_of = {r["route_id"]: r.get("group") or r["route_id"] for r in candidates}
+    chosen: list[str] = []
+    groups: set[str] = set()
+    for rid in ranked[: n + keep_band]:
+        if rid in current and group_of[rid] not in groups and len(chosen) < n:
+            chosen.append(rid)
+            groups.add(group_of[rid])
+    for rid in ranked:
+        if len(chosen) >= n:
+            break
+        if rid not in chosen and group_of[rid] not in groups:
+            chosen.append(rid)
+            groups.add(group_of[rid])
+    return chosen
 
 
 def allocate(rows: list[dict], capital: float, params: AllocParams | None = None,
@@ -258,12 +293,16 @@ def allocate(rows: list[dict], capital: float, params: AllocParams | None = None
                     "the transfer tax is not yet simulated (GoPlus)"
                     if params.require_tax_simulated and row.get("tax_verified") is False else ""))
             if why:
-                entry.why = f"--test-route refused: {why}"
+                entry.why = f"test route refused: {why}"
                 continue
             room = min(2 * params.min_trade_usd, token_cap - used)
-            econ = economics(row, room, capital - reserve - used - usdt_used - room, params, funded=rid in current)
+            # several test routes share what the capital leaves after their
+            # tokens, so the first does not take every dollar of USDT
+            share = max(0.0, capital - reserve - len(forced) * 2 * params.min_trade_usd) / max(1, len(forced))
+            econ = economics(row, room, min(capital - reserve - used - usdt_used - room, share), params,
+                             funded=rid in current)
             if room < 2 * params.min_trade_usd - 1e-9 or not econ["feasible"]:
-                entry.why = "--test-route refused: the capital cannot hold one smallest trade each way"
+                entry.why = "test route refused: the capital cannot hold one smallest trade each way"
                 continue
             entry.funded = entry.forced = True
             entry.token_usd, entry.max_trade_usd, entry.expected_daily_usd = room, econ["trade"], econ["net"]
@@ -377,11 +416,16 @@ def _floats(plan: Plan, rows: list[dict], params: AllocParams) -> None:
     wallet = max(few, batches["wallet"]) if funded else 0.0
     kucoin = max(few, batches["kucoin"]) if funded else 0.0
     if wallet + kucoin > spare:
+        # the venue the flows drain gets its batch first, but the other keeps
+        # a few trades (up to a third of what is left): with none, every
+        # trade the other way waits until sales refill it
         if batches["wallet"] >= batches["kucoin"]:
-            wallet = min(wallet, spare)
+            kucoin = min(kucoin, few, spare / 3.0)
+            wallet = min(wallet, spare - kucoin)
             kucoin = spare - wallet
         else:
-            kucoin = min(kucoin, spare)
+            wallet = min(wallet, few, spare / 3.0)
+            kucoin = min(kucoin, spare - wallet)
             wallet = spare - kucoin
     plan.usdt_wallet_usd = wallet
     plan.usdt_kucoin_usd = kucoin
@@ -410,7 +454,7 @@ def plan_lines(plan: Plan) -> list[str]:
     for e in plan.funded:
         lines.append(f"    + {e.symbol:<16} ${e.token_usd:>9,.2f} of tokens, trades up to ${e.max_trade_usd:,.2f}, "
                      f"its USDT batch ${e.usdt_usd:,.2f} in the {e.usdt_venue}, ${e.expected_daily_usd:,.2f}/day"
-                     + ("  [TEST ROUTE: funded by --test-route, not by its score]" if e.forced else ""))
+                     + ("  [TEST ROUTE: funded for the test, not by its hurdle]" if e.forced else ""))
     for s in plan.switches:
         lines.append(f"    switch {s['from']} -> {s['to']}: 3-day gain ${s['gain_3d']:,.2f} > 2 x cost ${s['cost']:,.2f}")
     for s in plan.kept:

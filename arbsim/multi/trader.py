@@ -1,7 +1,7 @@
 """Step 6: the multi-route trader -- funded routes traded, inventory kept, unattended.
 
 ``scripts/multi_trade.py`` builds the pieces (and arms them through
-``arming_gate``); this module runs them.  Every half hour the allocator turns
+``arming_gate``); this module runs them.  Every ten minutes the allocator turns
 the scanner's latest list into target holdings (``arbsim.multi.allocator``);
 every minute the funds are put where the targets say -- inventory bought or
 sold on KuCoin, gas and KCS kept above their floors, the router approved,
@@ -48,7 +48,7 @@ from ..live.kucoin_trade import (
 )
 from ..live.once import cycle_prices, gas_budget_wei, units_from_raw
 from ..live.runner import LiveLoop, PortfolioSnapshot, Settings, decompose, funding_problem
-from .allocator import AllocParams, allocate, plan_lines
+from .allocator import AllocParams, allocate, plan_lines, test_selection
 from .multicall import MULTICALL3, Call, multicall
 from .transfers import (
     CONFIRMED,
@@ -73,6 +73,13 @@ call as the tokens, so every wallet balance is read at one block."""
 IN_TRANSIT = (SENDING, SENT, CONFIRMED, UNCERTAIN)
 LATENCY_SAMPLES = 20
 TRANSFER_BACKOFF_S = 1800.0
+USDT_WITHDRAW_FEE = 1.0
+"""KuCoin's USDT withdrawal fee on BEP20 (read live on 2026-10-02); the
+trader reads it again from KuCoin's quotas at each allocation when it can."""
+UNKNOWN_FEE_USD = 1.0
+DEPOSIT_GAS = 52_008
+"""Gas of an ERC-20 transfer to KuCoin's deposit address (a USDT deposit,
+rehearsed on 2026-10-02)."""
 MOVE_BACK_WAIT_S = 2 * 3600.0
 """How long a refund or a moved shortfall is waited for in Funding."""
 """A currency whose transfer failed is tried again after this."""
@@ -90,7 +97,8 @@ class TraderSettings:
     slippage_bps: int = 50
     cooldown_s: float = 10.0
     observe_s: float = 5.0
-    allocate_every_s: float = 1800.0
+    allocate_every_s: float = 600.0
+    """Every list the scanner writes (10 minutes); the switching rule keeps it from churning."""
     funds_every_s: float = 60.0
     patience_s: float = 600.0
     max_transfer_usd: float = 100.0
@@ -103,6 +111,10 @@ class TraderSettings:
     kcs_discount: float = 0.2
     min_trade_usd: float = 10.0
     test_routes: tuple[str, ...] = ()
+    test_top: int = 0
+    """``--test-top N``: the N best-ranked tradable routes that made money on
+    paper, funded at their smallest whatever their hurdle, re-chosen at
+    every allocation as the list changes (``allocator.test_selection``)."""
     """Route ids funded at their smallest whatever their score (``--test-route``):
     a test of the machinery with real money."""
 
@@ -205,12 +217,15 @@ class MultiSummary:
     allocations: int = 0
     orders: int = 0
     transfers: int = 0
+    refill_skipped: int = 0
+    """Signals not taken because they earn less than the transfer they use up."""
     stopped: str = ""
     by_route: dict = field(default_factory=dict)
 
     def line(self) -> str:
         return (f"{self.cycles} cycles ({self.sent} sent, {self.complete} complete, {self.exposed} exposed), "
-                f"{self.refused} refused, {self.unfunded} signals not funded, {self.orders} inventory orders, "
+                f"{self.refused} refused, {self.unfunded} signals not funded, {self.refill_skipped} not worth "
+                f"their refill, {self.orders} inventory orders, "
                 f"{self.transfers} transfers; P&L ${self.pnl_usd:,.2f} as booked, "
                 f"${self.pnl_usd + self.fee_correction_usd:,.2f} with the fees as paid")
 
@@ -255,6 +270,9 @@ class MultiTrader:
         self.ticker_mids: dict[str, float] = {}
         self.last_marks: dict[str, float] = {}
         self.unpriced_rounds = 0
+        self.usdt_withdraw_fee = USDT_WITHDRAW_FEE
+        self._fee_read = 0.0
+        self.refill_noted: dict[str, float] = {}
         self.funds_ran = False
         """No cycle before the first funds round: the day's loss limit must
         have been looked at once (a restart after a halt may still be down)."""
@@ -459,8 +477,10 @@ class MultiTrader:
         current = {k: float(v) for k, v in (self.store.meta("funded") or {}).items()}
         params = AllocParams(max_trade_usd=self.settings.max_trade_usd, min_trade_usd=self.settings.min_trade_usd,
                              max_transfer_usd=self.settings.max_transfer_usd)
+        held_tests = {rid for rid, e in self.funded.items() if getattr(e, "forced", False)}
+        chosen = test_selection(rows, self.settings.test_top, held_tests, params) if self.settings.test_top else []
         plan = allocate(rows, self.settings.capital_usd, params, current=current,
-                        forced=frozenset(self.settings.test_routes))
+                        forced=frozenset(self.settings.test_routes) | frozenset(chosen))
         self.plan = plan
         self.funded = {e.route_id: e for e in plan.funded}
         routes = self.store.routes()
@@ -499,6 +519,14 @@ class MultiTrader:
         if self.simulated_kucoin is None and self.armed:
             await self.executor.advance_all()
             self.note_transfer_blocks()
+        if self.simulated_kucoin is None and now - self._fee_read >= 1800.0:
+            # KuCoin's USDT withdrawal fee, which every refill decision weighs
+            self._fee_read = now
+            try:
+                quotas = await self.executor.funds.quotas("USDT")
+                self.usdt_withdraw_fee = float(quotas.get("withdrawMinFee") or self.usdt_withdraw_fee)
+            except (OrderRejected, OrderUncertain, AttributeError, TypeError, ValueError):
+                pass
         balances = await self.read_balances()
         transit = self.transit()
         snap = self.value_the_portfolio(balances, transit)
@@ -954,8 +982,38 @@ class MultiTrader:
         loop.setup = cand.setup
         return loop
 
+    def refill_share(self, rid: str, direction: str, notional: float) -> float:
+        """The part of a future transfer this trade uses up.
+
+        A trade drains one side of each currency it moves -- buying on chain
+        spends the wallet's USDT and sells KuCoin's tokens; selling on chain
+        spends the wallet's tokens and KuCoin's USDT -- and a drained side is
+        refilled in batches of its target, each at its fee: KuCoin's
+        withdrawal fee towards the wallet (1 USDT, or the token's own), gas
+        for a deposit towards KuCoin.  The trade owes that fee in proportion
+        to the batch it empties.  Small capital means small batches: at $10
+        a side a $10 trade owes most of a withdrawal fee, so only the gaps
+        that pay for it are taken, and the rest wait for the gap to turn
+        and refill the side for free."""
+        entry, spec, plan = self.funded.get(rid), self.specs.get(rid), self.plan
+        if entry is None or spec is None or plan is None:
+            return 0.0
+        mid = self.mid(spec["symbol"]) or self.ticker_mids.get(spec["base"], 0.0)
+        token_fee = float(spec.get("withdraw_fee") or 0.0) * mid if mid > 0 else UNKNOWN_FEE_USD
+        bnb = self.prices().get("BNB") or 0.0
+        deposit_gas = DEPOSIT_GAS * self.gas_price_wei / 1e18 * bnb if bnb > 0 else 0.01
+        side_token = max(entry.token_usd / 2.0, notional)
+
+        def share(fee: float, batch: float) -> float:
+            return notional * fee / max(batch, notional)
+
+        if direction == Direction.BUY_DEX_SELL_CEX:
+            return share(self.usdt_withdraw_fee, plan.usdt_wallet_usd) + share(deposit_gas, side_token)
+        return share(token_fee, side_token) + share(deposit_gas, plan.usdt_kucoin_usd)
+
     async def trade_once(self, now: float) -> bool:
-        """The best decided trade of this second, carried out; True if a cycle ran."""
+        """The best decided trade of this second that earns more than the
+        transfer it uses up (``refill_share``), carried out; True if a cycle ran."""
         if not self.funded:
             return False
         transit = self.in_transit()
@@ -975,6 +1033,16 @@ class MultiTrader:
         decided = await self.decider.decide_routes(list(caps), now, caps)
         decided.sort(key=lambda d: -(d[2].priced.pnl_usd or 0.0))
         for state, cand, opp, notional in decided:
+            refill = self.refill_share(state.route_id, opp.direction, notional)
+            if (opp.priced.pnl_usd or 0.0) - refill < self.settings.min_profit_usd:
+                # it would earn less than the transfer it uses up
+                self.summary.refill_skipped += 1
+                if now - self.refill_noted.get(state.route_id, 0.0) >= 60.0:
+                    self.refill_noted[state.route_id] = now
+                    journal.event("not_worth_its_refill", route=state.route_id, direction=opp.direction,
+                                  notional=notional, pnl_usd=round(opp.priced.pnl_usd or 0.0, 6),
+                                  refill_usd=round(refill, 6))
+                continue
             loop = self.loop_for(state, cand)
             venues = loop.venues
             balances = await venues.balances()
