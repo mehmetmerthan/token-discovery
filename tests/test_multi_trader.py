@@ -129,7 +129,8 @@ def row(**over) -> dict:
     base = {"route_id": RID, "symbol": "WOD-USDT", "base": "WOD", "group": "book:kucoin:WOD-USDT", "tradable": True,
             "offlist": [], "score": 0.02, "inventory": 200.0, "net_per_day": 4.0, "size": 34.0, "surviving": 66,
             "windows": 7, "tax_verified": True, "opportunities_per_day": 80.0, "taker_bps": 24.0,
-            "cex_spread_bps": 18.0, "withdraw_fee_usd": 0.5, "rank": 1}
+            "cex_spread_bps": 18.0, "withdraw_fee_usd": 0.5, "rank": 1, "P": 6.0, "risk_rate": 0.01,
+            "net_flow_per_day": 0.0}
     base.update(over)
     return base
 
@@ -262,4 +263,20 @@ def test_a_route_no_longer_funded_sends_its_wallet_tokens_back(tmp_path):
     assert intent is not None and intent.kind == DEPOSIT and intent.currency == "WOD"
     assert float(intent.amount) * 0.00561 == pytest.approx(100.0, rel=0.01)   # at most one --max-transfer
     assert trader.returning({"wallet WOD": Decimal(20000)}, busy={"WOD"}) is None
+    store.close()
+
+
+def test_the_portfolio_counts_money_in_transit(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(journal, "event", lambda name, **fields: seen.append((name, fields)))
+    executor = Executor([{"currency": "USDT", "status": "sent", "amount": "30", "kind": "withdraw"},
+                         {"currency": "WOD", "status": "planned", "amount": "999", "kind": "deposit"}])
+    trader, store, rails = trader_for(tmp_path, executor=executor)
+    trader.value_the_portfolio({"wallet USDT": Decimal(10), "kucoin USDT": Decimal(60)})
+    (name, fields), = [e for e in seen if e[0] == "portfolio"]
+    # KuCoin took the withdrawal off its balance and the wallet has not got it
+    # yet: it is still ours; a planned transfer has moved nothing
+    assert fields["holdings"] == {"USDT": "100"} and fields["value_usd"] == pytest.approx(100.0)
+    assert fields["transit"] == {"USDT": "30"}
+    assert trader.first_snapshot is trader.last_snapshot
     store.close()

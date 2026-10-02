@@ -15,15 +15,21 @@ its daily profit after costs clears the hurdle (the T-bill rate on its
 capital, plus a margin for risk, and at least $0.10 a day) and the caps
 allow: all token inventory at most 30% of capital; one token at most the
 larger of 5% of capital and the route's minimum working inventory (one
-smallest trade each way), so $100 can still fund one route.  A route given
-less than its capacity is expected to earn in proportion, and must still
-clear the hurdle on that.
+smallest trade each way), so $100 can still fund one route.
 
-*What stays shared.*  USDT is one float on each venue for every route (one
-cycle in flight at a time): sized for the largest trade the funded routes
-make, a few trades' worth on each side.  BNB for gas in the wallet and KCS
-for fees on KuCoin are kept above a floor.  What is left stays in USDT, and
-the plan says how much and why.
+*At the size it gets.*  A route's score is for the size its evidence traded
+and batches as large as they pay.  Given less, it is judged again at that
+size (``economics``): trades of at most half a side, profit and one-way flow
+in proportion, token batches of at most a side, and a USDT batch of what the
+capital has left (and one transfer's cap) -- so more transfers per dollar
+moved, each at the full fee.  KuCoin takes 1 USDT for every USDT withdrawal:
+a route whose USDT drains from the wallet needs a large batch there, or the
+fees eat its trades.
+
+*What stays shared.*  Each venue's USDT float is the batches of the routes
+that drain it, at least a few of the largest trades.  BNB for gas in the
+wallet and KCS for fees on KuCoin are kept above a floor.  What is left
+stays in USDT on KuCoin, and the plan says how much and why.
 
 *Switching.*  A funded route is replaced by an unfunded one only when the
 gain over three days beats twice the full cost of moving: selling the old
@@ -34,6 +40,7 @@ the profit lost while the capital is in transit.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 
@@ -64,6 +71,18 @@ class AllocParams:
     """Withdrawal and deposit time: KuCoin's BEP20 withdrawals took minutes,
     deposits credit after 60 confirmations (about 45 s on BSC)."""
     approval_gas_usd: float = 0.01
+    max_transfer_usd: float = 1_000.0
+    """The largest single transfer (the trader's ``--max-transfer``): no batch
+    is larger."""
+    usdt_batch_cap: float = 1_000.0
+    """As the score's: a larger USDT batch saves little."""
+    holding_days: float = 7.0
+    usdt_withdraw_fee: float = 1.0
+    deposit_gas_usd: float = 0.01
+    risk_lambda: float = 0.10
+    default_volatility: float = 0.10
+    unknown_withdraw_fee_usd: float = 1.0
+    """These four stand in for a row written before the score carried its own."""
 
 
 @dataclass
@@ -76,8 +95,12 @@ class RoutePlan:
     max_trade_usd: float = 0.0
     """The largest trade the inventory supports: half of it, one side."""
     expected_daily_usd: float = 0.0
-    """Daily profit after T, R and S, scaled to the inventory given."""
+    """Daily profit after T, R and S at the inventory given (``economics``)."""
     capital_usd: float = 0.0
+    usdt_usd: float = 0.0
+    """The USDT batch the route's one-way flow needs, on the venue it drains."""
+    usdt_venue: str = ""
+    """``wallet`` (it buys on chain: USDT comes back by withdrawal) or ``kucoin``."""
     score: float | None = None
     why: str = ""
 
@@ -108,6 +131,7 @@ class Plan:
         for r in self.routes:
             if r.funded:
                 out[r.route_id] = (f"FUNDED ${r.token_usd:,.2f} of tokens, trades up to ${r.max_trade_usd:,.2f}, "
+                                   f"a ${r.usdt_usd:,.2f} USDT batch in the {r.usdt_venue}, "
                                    f"expects ${r.expected_daily_usd:,.2f}/day")
             else:
                 out[r.route_id] = f"not funded: {r.why}"
@@ -140,6 +164,50 @@ def hurdle(capital: float, params: AllocParams) -> float:
     return max(params.min_daily_usd, capital * tbill_daily(params))
 
 
+def economics(row: dict, inventory: float, usdt_room: float, params: AllocParams, funded: bool = False) -> dict:
+    """The route's day with ``inventory`` dollars of tokens (half a side) and
+    at most ``usdt_room`` dollars of USDT for its batch.
+
+    Trades are at most half a side (and ``max_trade_usd``); profit and
+    one-way flow scale with the trade against the size the evidence traded
+    (never above it).  Tokens move in batches of at most a side, USDT in
+    the batch that balances its fee against the T-bill rate (as the score),
+    within the room, the transfer cap and ``usdt_batch_cap``, and never
+    under two trades.  ``feasible`` is False when the room cannot hold that."""
+    size = float(row.get("size") or 0.0)
+    trade = min(params.max_trade_usd, inventory / 2)
+    scale = min(1.0, trade / size) if size > 0 else 0.0
+    p = float(row.get("P") or 0.0) * scale
+    signed = float(row.get("net_flow_per_day") or 0.0)
+    flow = abs(signed) * scale
+    to_wallet = signed >= 0
+    fee = row.get("withdraw_fee_usd")
+    fee = float(fee) if fee is not None else params.unknown_withdraw_fee_usd
+    token_cost = row.get("token_cost_usd")
+    token_cost = float(token_cost) if token_cost is not None else (params.deposit_gas_usd if to_wallet else fee)
+    usdt_cost = row.get("usdt_cost_usd")
+    usdt_cost = float(usdt_cost) if usdt_cost is not None else (
+        params.usdt_withdraw_fee if to_wallet else params.deposit_gas_usd)
+    token_batch = min(inventory / 2, params.max_transfer_usd)
+    t_token = flow / token_batch * token_cost if token_batch > 0 and flow > 0 else 0.0
+    best = math.sqrt(flow * usdt_cost / tbill_daily(params)) if flow > 0 else 0.0
+    usdt_batch = min(max(2 * trade, min(params.usdt_batch_cap, best)), params.max_transfer_usd, max(usdt_room, 0.0))
+    feasible = usdt_batch >= 2 * trade - 1e-9 and trade > 0
+    t_usdt = flow / usdt_batch * usdt_cost if usdt_batch > 0 and flow > 0 else 0.0
+    risk_rate = row.get("risk_rate")
+    if risk_rate is None:
+        risk_rate = params.risk_lambda * float(row.get("volatility") or params.default_volatility)
+    r = float(risk_rate) * inventory
+    spread = float(row.get("cex_spread_bps") or 0.0) / 2e4
+    taker = float(row.get("taker_bps") or 10.0) / 1e4
+    setup = inventory * (spread + taker) + fee + 2 * params.approval_gas_usd
+    s = 0.0 if funded else setup / params.holding_days
+    t = t_token + t_usdt
+    return {"trade": trade, "P": p, "T": t, "R": r, "S": s, "net": p - t - r - s, "flow": flow,
+            "usdt_batch": usdt_batch, "usdt_venue": "wallet" if to_wallet else "kucoin", "feasible": feasible,
+            "capital": inventory + usdt_batch}
+
+
 def move_cost(old: dict | None, new: dict, params: AllocParams) -> float:
     """The full cost of taking ``old``'s inventory and giving ``new`` one."""
     def turnover(row: dict | None) -> float:
@@ -167,6 +235,8 @@ def allocate(rows: list[dict], capital: float, params: AllocParams | None = None
     plan = Plan(capital_usd=capital)
     token_cap = params.total_token_share * capital
     used = 0.0
+    usdt_used = 0.0
+    reserve = params.gas_float_usd + params.kcs_float_usd
     taken_groups: dict[str, str] = {}
     by_token: dict[str, float] = {}
     rows = sorted(rows, key=lambda r: (r.get("score") is None, -(r.get("score") or 0.0)))
@@ -183,7 +253,6 @@ def allocate(rows: list[dict], capital: float, params: AllocParams | None = None
             entry.why = f"shares its book or pool with {taken_groups[group]}, funded first"
             continue
         capacity = float(row.get("inventory") or 0.0)
-        size = float(row.get("size") or 0.0)
         min_working = 2 * max(params.min_trade_usd, 0.0)
         token = str(row.get("base") or row.get("symbol") or "").upper()
         per_token = max(params.per_token_share * capital, min_working) - by_token.get(token, 0.0)
@@ -193,20 +262,28 @@ def allocate(rows: list[dict], capital: float, params: AllocParams | None = None
                          f"trade each way (tokens at most {params.total_token_share:.0%} of capital, "
                          f"{params.per_token_share:.0%} a token)")
             continue
-        share = room / capacity if capacity > 0 else 0.0
-        net = float(row.get("net_per_day") or 0.0) * share
-        route_capital = room + min(size, room / 2)
-        need = hurdle(route_capital, params)
-        if net <= need:
-            entry.why = (f"expects ${net:,.2f}/day on ${route_capital:,.2f}, under the hurdle of ${need:,.2f}/day "
+        usdt_room = capital - reserve - used - usdt_used - room
+        econ = economics(row, room, usdt_room, params, funded=rid in current)
+        if not econ["feasible"]:
+            entry.why = (f"the capital left after its tokens, gas and KCS (${max(usdt_room, 0.0):,.2f}) cannot hold "
+                         f"two ${econ['trade']:,.2f} trades of USDT")
+            continue
+        need = hurdle(econ["capital"], params)
+        if econ["net"] <= need:
+            entry.why = (f"expects ${econ['net']:,.2f}/day at ${econ['trade']:,.2f} trades (P ${econ['P']:,.2f}, "
+                         f"T ${econ['T']:,.2f} with a ${econ['usdt_batch']:,.2f} USDT batch, R ${econ['R']:,.2f}, "
+                         f"S ${econ['S']:,.2f}) on ${econ['capital']:,.2f}, under the hurdle of ${need:,.2f}/day "
                          f"(T-bill {params.tbill_apr:.1%} APR, at least ${params.min_daily_usd:,.2f}/day)")
             continue
         entry.funded = True
         entry.token_usd = room
-        entry.max_trade_usd = min(params.max_trade_usd, room / 2)
-        entry.expected_daily_usd = net
-        entry.capital_usd = route_capital
+        entry.max_trade_usd = econ["trade"]
+        entry.expected_daily_usd = econ["net"]
+        entry.capital_usd = econ["capital"]
+        entry.usdt_usd = econ["usdt_batch"]
+        entry.usdt_venue = econ["usdt_venue"]
         used += room
+        usdt_used += econ["usdt_batch"]
         by_token[token] = by_token.get(token, 0.0) + room
         taken_groups[group] = row.get("symbol") or rid
     _apply_switching(plan, rows, current, params)
@@ -226,7 +303,9 @@ def _apply_switching(plan: Plan, rows: list[dict], current: dict[str, float], pa
             continue
         new_entry = max(added, key=lambda e: e.expected_daily_usd)
         new_row = by_id[new_entry.route_id]
-        gain = (new_entry.expected_daily_usd - max(0.0, float(old_row.get("net_per_day") or 0.0)))
+        # the funded route as it is held, with the USDT the new one would get
+        old = economics(old_row, current[old_id], new_entry.usdt_usd or plan.capital_usd, params, funded=True)
+        gain = (new_entry.expected_daily_usd - max(0.0, old["net"]))
         gain *= params.switch_horizon_days
         cost = move_cost(old_row, new_row, params)
         record = {"from": old_id, "to": new_entry.route_id, "gain_3d": round(gain, 4), "cost": round(cost, 4)}
@@ -240,8 +319,11 @@ def _apply_switching(plan: Plan, rows: list[dict], current: dict[str, float], pa
                          f"cover twice the cost of moving (${cost:,.2f})")
         old_entry.funded = True
         old_entry.token_usd = current[old_id]
-        old_entry.max_trade_usd = min(params.max_trade_usd, current[old_id] / 2)
-        old_entry.expected_daily_usd = max(0.0, float(old_row.get("net_per_day") or 0.0))
+        old_entry.max_trade_usd = old["trade"]
+        old_entry.expected_daily_usd = max(0.0, old["net"])
+        old_entry.capital_usd = old["capital"]
+        old_entry.usdt_usd = old["usdt_batch"]
+        old_entry.usdt_venue = old["usdt_venue"]
         old_entry.why = ""
         added.remove(new_entry)
 
@@ -252,17 +334,27 @@ def _floats(plan: Plan, rows: list[dict], params: AllocParams) -> None:
     funded = plan.funded
     plan.token_usd = sum(e.token_usd for e in funded)
     largest = max((e.max_trade_usd for e in funded), default=0.0)
-    usdt_each = params.float_trades * largest
+    few = params.float_trades * largest
     daily_fees = sum(float(by_id[e.route_id].get("opportunities_per_day") or 0.0) * e.max_trade_usd
                      * float(by_id[e.route_id].get("taker_bps") or 10.0) / 1e4 for e in funded)
     plan.gas_usd = params.gas_float_usd if funded else 0.0
     plan.kcs_usd = max(params.kcs_float_usd, daily_fees) if funded else 0.0
-    spare = plan.capital_usd - plan.token_usd - plan.gas_usd - plan.kcs_usd
-    if funded and spare < 2 * usdt_each:
-        # a small account: the floats get what is left, half each venue
-        usdt_each = max(0.0, spare / 2)
-    plan.usdt_wallet_usd = usdt_each if funded else 0.0
-    plan.usdt_kucoin_usd = usdt_each if funded else 0.0
+    spare = max(0.0, plan.capital_usd - plan.token_usd - plan.gas_usd - plan.kcs_usd)
+    # each venue holds the batches of the routes that drain it, and at least
+    # a few of the largest trades; the batches were sized within the capital,
+    # so a short account shortens the other venue's few trades first
+    batches = {venue: sum(e.usdt_usd for e in funded if e.usdt_venue == venue) for venue in ("wallet", "kucoin")}
+    wallet = max(few, batches["wallet"]) if funded else 0.0
+    kucoin = max(few, batches["kucoin"]) if funded else 0.0
+    if wallet + kucoin > spare:
+        if batches["wallet"] >= batches["kucoin"]:
+            wallet = min(wallet, spare)
+            kucoin = spare - wallet
+        else:
+            kucoin = min(kucoin, spare)
+            wallet = spare - kucoin
+    plan.usdt_wallet_usd = wallet
+    plan.usdt_kucoin_usd = kucoin
     plan.idle_usd = max(0.0, plan.capital_usd - plan.token_usd - plan.gas_usd - plan.kcs_usd
                         - plan.usdt_wallet_usd - plan.usdt_kucoin_usd)
     plan.expected_daily_usd = sum(e.expected_daily_usd for e in funded)
@@ -287,7 +379,7 @@ def plan_lines(plan: Plan) -> list[str]:
     ]
     for e in plan.funded:
         lines.append(f"    + {e.symbol:<16} ${e.token_usd:>9,.2f} of tokens, trades up to ${e.max_trade_usd:,.2f}, "
-                     f"${e.expected_daily_usd:,.2f}/day")
+                     f"its USDT batch ${e.usdt_usd:,.2f} in the {e.usdt_venue}, ${e.expected_daily_usd:,.2f}/day")
     for s in plan.switches:
         lines.append(f"    switch {s['from']} -> {s['to']}: 3-day gain ${s['gain_3d']:,.2f} > 2 x cost ${s['cost']:,.2f}")
     for s in plan.kept:

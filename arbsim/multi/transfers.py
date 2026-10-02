@@ -43,6 +43,7 @@ import uuid
 from dataclasses import dataclass
 from decimal import ROUND_FLOOR, Decimal, localcontext
 
+from ..live import journal
 from ..live.kucoin_trade import OrderRejected, OrderUncertain, format_decimal, to_decimal
 from ..live.once import raw_from_units
 from ..live.safety import TRANSFER, LimitBreached, TradingHalted
@@ -116,6 +117,8 @@ class TransferExecutor:
         transfer.update(changes)
         transfer["updated_at"] = now
         self.store.save_transfer(transfer)
+        # The session's journal holds every state too, for the report and the owner.
+        journal.event("transfer", **{k: v for k, v in transfer.items() if k != "history"})
         return transfer
 
     def open_transfers(self) -> list[dict]:

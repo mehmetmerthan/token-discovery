@@ -127,11 +127,12 @@ def _install_stop(trader: MultiTrader) -> Callable:
     return previous
 
 
-async def rehearsal_view(rpc, store: Store, rows: list[dict], capital: float, max_trade: float, wallet: str):
+async def rehearsal_view(rpc, store: Store, rows: list[dict], capital: float, max_trade: float,
+                         max_transfer: float, wallet: str):
     """A dry run without a wallet key: the rehearsal address given every funded
     route's token and USDT, their router allowances and gas money, by state
     override -- so the whole swap path runs against the real pools."""
-    plan = allocate(rows, capital, AllocParams(max_trade_usd=max_trade))
+    plan = allocate(rows, capital, AllocParams(max_trade_usd=max_trade, max_transfer_usd=max_transfer))
     routes = store.routes()
     overrides = [native_override(wallet, 10**18)]
     pricing = EvmTrader(rpc=rpc, wallet=wallet_module.Wallet(address=wallet, _private_key=REHEARSAL_KEY),
@@ -275,8 +276,10 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     view = rpc
     preview = None
     if simulated:
-        view, preview = await rehearsal_view(rpc, store, rows, args.capital, args.max_trade, wallet.address)
-    preview = preview or allocate(rows, args.capital, AllocParams(max_trade_usd=args.max_trade))
+        view, preview = await rehearsal_view(rpc, store, rows, args.capital, args.max_trade, args.max_transfer,
+                                             wallet.address)
+    preview = preview or allocate(rows, args.capital, AllocParams(max_trade_usd=args.max_trade,
+                                                                  max_transfer_usd=args.max_transfer))
 
     probe_cex = KuCoinTrader(session, credentials or PLACEHOLDER_CREDENTIALS, armed=False)
     report = None
@@ -377,7 +380,8 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     trader = MultiTrader(store=store, decider=decider, cycle_runner=runner, cex=cex, evm=evm, rpc=view, books=books,
                          executor=executor, rails=rails, config=decider.config, settings=trader_settings,
                          armed=armed, wallet_address=wallet.address, live_dir=live_dir,
-                         simulated_kucoin=None if credentials is not None else {"USDT": Decimal(str(args.capital))})
+                         simulated_kucoin=None if credentials is not None else {"USDT": Decimal(str(args.capital))},
+                         value_holdings=not simulated)
     if credentials is None:
         print(f"  no KuCoin key: the dry run takes KuCoin's Trading account to hold ${args.capital:,.2f} of USDT "
               "and moves nothing between the venues (a transfer needs the key)")

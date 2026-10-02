@@ -15,9 +15,13 @@ For every route, over a lookback with exponential decay (half-life 3 days):
 * **R** -- risk charge per day: lambda x daily volatility x token inventory.
 * **S** -- setup cost (inventory bought across the spread and fee, moved to
   the wallet, approvals) over 7 days; zero for a route already funded.
-* **C** -- capital tied up: tokens for ``trades_per_side`` trades on each
-  venue at the typical size (median notional, capped by depth within
-  25 bps), plus one trade's share of the shared USDT float.
+* **C** -- capital tied up: the token batches on both venues (at least
+  ``trades_per_side`` trades each at the typical size: median notional,
+  capped by depth within 25 bps), plus the USDT batch that T assumes.  A
+  route that flows one way pays KuCoin's 1 USDT per withdrawal to bring
+  its USDT back; that is cheap only in large batches, and a batch is
+  capital (the plan had the USDT float at a few trades' worth: a dollar
+  every few trades, more than WOD's trades make).
 
 A route is off the list when it cannot be closed: the universe's reasons
 (transfers shut, a tax, a contract mismatch), and those that need watching
@@ -225,11 +229,13 @@ def costs(spec: dict, ev: Evidence, size: float, volatility: float, funded: bool
     taker = float(spec.get("cex_taker_fee") or 0.001)
     setup = inventory * (spread_bps / 2e4 + taker) + token_fee + 2 * params.approval_gas_usd
     s = 0.0 if funded else setup / params.holding_days
-    # One USDT float on each venue serves every route (one cycle in flight
-    # at a time), so a route's own capital is its tokens and one trade of it.
-    return {"T": t, "R": r, "S": s, "C": inventory + size, "inventory": inventory, "usdt_float": size,
+    # The USDT batch is the route's own capital too: T is only this low if
+    # the venue that drains holds a batch this large (KuCoin's 1 USDT a
+    # withdrawal on a few trades' worth would cost a dollar every few trades).
+    return {"T": t, "R": r, "S": s, "C": inventory + usdt_batch, "inventory": inventory, "usdt_float": usdt_batch,
             "usdt_batch": usdt_batch, "token_batch": token_batch, "setup_usd": setup,
-            "refills_per_day": flow / token_batch if token_batch > 0 else 0.0, "withdraw_fee_usd": withdraw_fee_usd}
+            "refills_per_day": flow / token_batch if token_batch > 0 else 0.0, "withdraw_fee_usd": withdraw_fee_usd,
+            "token_cost_usd": token_cost, "usdt_cost_usd": usdt_cost, "risk_rate": risk_rate}
 
 
 def score_route(spec: dict, trades: list[dict], observations: list[dict], episodes: list[dict],
@@ -280,7 +286,8 @@ def score_route(spec: dict, trades: list[dict], observations: list[dict], episod
         return row
     parts = costs(spec, ev, size, vol, funded, params)
     row.update({k: parts[k] for k in ("T", "R", "S", "C", "inventory", "usdt_float", "usdt_batch", "token_batch",
-                                      "setup_usd", "refills_per_day", "withdraw_fee_usd")})
+                                      "setup_usd", "refills_per_day", "withdraw_fee_usd", "token_cost_usd",
+                                      "usdt_cost_usd", "risk_rate")})
     net = ev.p - parts["T"] - parts["R"] - parts["S"]
     row["net_per_day"] = net
     row["score"] = net / parts["C"] if parts["C"] > 0 else None

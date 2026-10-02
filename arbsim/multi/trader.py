@@ -47,7 +47,7 @@ from ..live.kucoin_trade import (
     to_decimal,
 )
 from ..live.once import cycle_prices, gas_budget_wei, units_from_raw
-from ..live.runner import LiveLoop, Settings, funding_problem
+from ..live.runner import LiveLoop, PortfolioSnapshot, Settings, decompose, funding_problem
 from .allocator import AllocParams, allocate, plan_lines
 from .multicall import MULTICALL3, Call, multicall
 from .transfers import (
@@ -210,7 +210,7 @@ class MultiTrader:
     def __init__(self, *, store, decider, cycle_runner, cex, evm, rpc, books, executor, rails, config,
                  settings: TraderSettings, armed: bool, wallet_address: str, live_dir: Path,
                  clock=time.time, sleep=asyncio.sleep, out=print,
-                 simulated_kucoin: dict[str, Decimal] | None = None) -> None:
+                 simulated_kucoin: dict[str, Decimal] | None = None, value_holdings: bool = True) -> None:
         self.store, self.decider, self.cycle_runner = store, decider, cycle_runner
         self.cex, self.evm, self.rpc, self.books, self.executor = cex, evm, rpc, books, executor
         self.rails, self.config, self.settings, self.armed = rails, config, settings, armed
@@ -219,6 +219,9 @@ class MultiTrader:
         self.simulated_kucoin = simulated_kucoin
         """A dry run without a KuCoin key: the Trading account taken to hold
         this, and no transfer attempted (each needs the key)."""
+        self.value_holdings = value_holdings
+        """False for a dry run on a simulated wallet (state overrides): its
+        holdings are not money, and are not valued or journalled."""
         self.dry_moves: dict[str, Decimal] = {}
         """Unarmed: what the dry orders and rehearsed transfers would have
         moved, laid over the balances read, so a dry run goes through the
@@ -243,6 +246,8 @@ class MultiTrader:
         self._last_allocation = 0.0
         self._last_funds = 0.0
         self._fresh_allocation = False
+        self.first_snapshot: PortfolioSnapshot | None = None
+        self.last_snapshot: PortfolioSnapshot | None = None
 
     # -- prices and balances ------------------------------------------------------------
 
@@ -292,19 +297,55 @@ class MultiTrader:
     def dry_move(self, key: str, amount: Decimal) -> None:
         self.dry_moves[key] = self.dry_moves.get(key, Decimal(0)) + amount
 
+    def transit(self) -> dict[str, Decimal]:
+        """Money that has left one venue and not reached the other: a
+        withdrawal leaves KuCoin's balance when it is accepted, a deposit the
+        wallet when it is mined."""
+        out: dict[str, Decimal] = {}
+        for t in self.executor.open_transfers():
+            if t["status"] in (SENT, CONFIRMED):
+                out[t["currency"]] = out.get(t["currency"], Decimal(0)) + to_decimal(t["amount"])
+        return out
+
+    def snapshot(self, balances: dict[str, Decimal],
+                 transit: dict[str, Decimal] | None = None) -> PortfolioSnapshot | None:
+        """Every currency on both venues (wallet, Trading, Funding) and in
+        transit between them, summed, at its KuCoin mid (USDT 1); None when a
+        held currency has no price."""
+        holdings: dict[str, Decimal] = dict(transit or {})
+        for key, amount in balances.items():
+            if key == "funding KCS":
+                continue  # the Funding account's KCS is already in "kucoin KCS"
+            currency = key.split(" ", 1)[1]
+            holdings[currency] = holdings.get(currency, Decimal(0)) + amount
+        prices = self.prices()
+        marks = {}
+        for currency, amount in holdings.items():
+            price = 1.0 if currency in ("USDT", "USDC") else prices.get(currency) or self.mid(f"{currency}-USDT")
+            if amount and not price:
+                return None
+            marks[currency] = price or 0.0
+        return PortfolioSnapshot(t=self.clock(), holdings=holdings, marks=marks, token_mark_source="KuCoin mid")
+
     def portfolio_value(self, balances: dict[str, Decimal]) -> float | None:
         """Every holding at its KuCoin mid; None when a held currency has no price."""
-        prices = self.prices()
-        total = 0.0
-        for key, amount in balances.items():
-            currency = key.split(" ", 1)[1]
-            if not amount or key == "funding KCS":
-                continue  # the Funding account's KCS is already in "kucoin KCS"
-            price = 1.0 if currency in ("USDT", "USDC") else prices.get(currency) or self.mid(f"{currency}-USDT")
-            if not price:
-                return None
-            total += float(amount) * price
-        return total
+        snap = self.snapshot(balances)
+        return None if snap is None else snap.value
+
+    def value_the_portfolio(self, balances: dict[str, Decimal]) -> None:
+        """One snapshot a minute in the journal (the report chains them: what
+        the prices did to the holdings, minute by minute), the first and the
+        latest kept for the session's own split."""
+        if not self.value_holdings:
+            return
+        transit = self.transit()
+        snap = self.snapshot(balances, transit)
+        if snap is None:
+            return
+        self.first_snapshot = self.first_snapshot or snap
+        self.last_snapshot = snap
+        journal.event("portfolio", **snap.as_dict(), transit={k: str(v) for k, v in transit.items()},
+                      armed=self.armed)
 
     # -- stops ---------------------------------------------------------------------------
 
@@ -347,7 +388,8 @@ class MultiTrader:
                      "no new funding until it is fresh")
             return
         current = {k: float(v) for k, v in (self.store.meta("funded") or {}).items()}
-        params = AllocParams(max_trade_usd=self.settings.max_trade_usd, min_trade_usd=self.settings.min_trade_usd)
+        params = AllocParams(max_trade_usd=self.settings.max_trade_usd, min_trade_usd=self.settings.min_trade_usd,
+                             max_transfer_usd=self.settings.max_transfer_usd)
         plan = allocate(rows, self.settings.capital_usd, params, current=current)
         self.plan = plan
         self.funded = {e.route_id: e for e in plan.funded}
@@ -377,6 +419,7 @@ class MultiTrader:
         if self.simulated_kucoin is None:
             await self.executor.advance_all()
         balances = await self.read_balances()
+        self.value_the_portfolio(balances)
         self.watch_the_day(balances)
         if self.rails.is_halted()[0]:
             return
@@ -773,4 +816,8 @@ class MultiTrader:
                     await self.sleep(left)
         finally:
             journal.event("multi_end", **{k: v for k, v in asdict(self.summary).items()})
+            if self.first_snapshot is not None and self.last_snapshot is not self.first_snapshot:
+                # as LiveLoop: the session's change split into prices and trading
+                split = decompose(self.first_snapshot, self.last_snapshot, self.summary.pnl_usd)
+                journal.event("session_pnl", **{k: v for k, v in split.items() if k not in ("start", "end")})
         return self.summary

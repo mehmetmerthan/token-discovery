@@ -2,9 +2,12 @@
 
     python -m scripts.live_report                       # the latest journal in runs/live/journal
     python -m scripts.live_report runs/live/journal/20261001T101500Z_WOD.jsonl
+    python -m scripts.live_report --dir runs/multi/live/journal     # the latest multi-route session
 
-Reads one journal written by ``scripts/live_once.py`` (``arbsim/live/journal.py``)
-and prints:
+Reads one journal written by ``scripts/live_once.py``, ``scripts/live_run.py``
+or ``scripts/multi_trade.py`` (``arbsim/live/journal.py``) and prints (a
+multi-route session also its allocations, inventory orders and transfers,
+and each cycle's route; its totals by route are ``scripts/multi_report.py``'s):
 
 * the timeline: every step with its time from the run's start;
 * the P&L attribution of a sent cycle:
@@ -452,23 +455,66 @@ def price_or_trading(rows) -> list[str]:
         out.append(f"      {asset:<6} {float(row.get('held_start', 0)):,.4f} -> {float(row.get('held_end', 0)):,.4f}; "
                    f"{float(row.get('mark_start', 0)):.8g} -> {float(row.get('mark_end', 0)):.8g}; "
                    f"{usd(row.get('price_effect'))}; {usd(row.get('trading_effect'))}")
-    values = [float(row.get("value_usd")) for row in every(rows, "balances") if row.get("value_usd") is not None]
+    values = [float(row.get("value_usd")) for row in every(rows, "balances") + every(rows, "portfolio")
+              if row.get("value_usd") is not None]
     if values:
         out.append(f"    value through the session (every minute): low ${min(values):,.4f}, "
                    f"high ${max(values):,.4f}")
     return out
 
 
+def multi_session(rows) -> list[str]:
+    """What a multi-route session (``multi_trade``) did besides its cycles:
+    the allocations, the inventory orders and the transfers, by route."""
+    out = []
+    end = first(rows, "multi_end")
+    if end is None:
+        out.append("  the session has no end record: it was killed, or is still running")
+    else:
+        out.append(f"  {end.get('cycles')} cycles, {end.get('sent')} sent, {end.get('complete')} complete, "
+                   f"{end.get('exposed')} exposed, {end.get('refused')} refused before sending, {end.get('unfunded')} "
+                   f"signals not funded; {end.get('allocations')} allocations, {end.get('orders')} inventory orders, "
+                   f"{end.get('transfers')} transfers")
+        booked = num(end.get("pnl_usd")) or 0.0
+        paid = booked + (num(end.get("fee_correction_usd")) or 0.0)
+        out.append(f"  realised P&L {money(booked)} as booked, {money(paid)} with the fees as paid; "
+                   f"stopped: {end.get('stopped')}")
+        for route, figures in sorted((end.get("by_route") or {}).items()):
+            out.append(f"    {route}: {figures.get('cycles')} cycles, {money(figures.get('pnl_usd'))} booked, "
+                       f"{money((num(figures.get('pnl_usd')) or 0.0) + (num(figures.get('fee_correction_usd')) or 0.0))}"
+                       " as paid")
+    plans = every(rows, "allocation")
+    if plans:
+        last = plans[-1]
+        funded = last.get("funded") or {}
+        out.append(f"  the last allocation: ${float(last.get('token_usd') or 0):,.2f} of tokens on {len(funded)} "
+                   f"route(s), ${float(last.get('idle_usd') or 0):,.2f} idle in USDT; {last.get('note') or ''}"[:200])
+    orders = [r for r in every(rows, "inventory_order") if r.get("phase") == "filled"]
+    if orders:
+        out.append(f"  {len(orders)} inventory orders filled; the last: {orders[-1].get('side')} {orders[-1].get('size')} "
+                   f"{orders[-1].get('symbol')}")
+    latest: dict[str, dict] = {}
+    for r in every(rows, "transfer"):
+        latest[r.get("id")] = r
+    for t in latest.values():
+        out.append(f"  transfer {str(t.get('id'))[:8]}: {t.get('kind')} {t.get('amount')} {t.get('currency')} "
+                   f"(${float(t.get('usd') or 0):,.2f}, {t.get('purpose')}): {t.get('status')}"
+                   + (f", fee {t.get('fee')}" if t.get("fee") else "") + (f" -- {t.get('reason')}" if t.get("reason") else ""))
+    return out
+
+
 def session(rows, slices) -> list[str]:
-    """What a ``live_run`` session did as a whole: one line per cycle, the
-    total, and why it traded no more than it did."""
+    """What a ``live_run`` or ``multi_trade`` session did as a whole: one
+    line per cycle, the total, and why it traded no more than it did."""
     out = []
     loop_start, loop_end = first(rows, "loop_start"), first(rows, "loop_end")
     arming = first(rows, "arming")
     if arming is not None:
         out.append(f"  {'ARMED' if arming.get('is_armed') else 'dry run (nothing sent)'}"
                    + (f"; refused: {'; '.join(arming.get('problems') or [])}" if arming.get("problems") else ""))
-    if loop_end is not None:
+    if first(rows, "multi_start") is not None:
+        out.extend(multi_session(rows))
+    elif loop_end is not None:
         out.append(f"  {loop_end.get('cycles')} cycles, {loop_end.get('sent')} sent, {loop_end.get('complete')} "
                    f"complete, {loop_end.get('exposed')} exposed, {loop_end.get('refused')} refused before sending, "
                    f"{loop_end.get('skipped_unfunded')} signals skipped for lack of funds")
@@ -526,13 +572,19 @@ def main(argv=None) -> int:
         return 1
     start = first(rows, "run_start") or {}
     end = first(rows, "run_end") or {}
+    multi = first(rows, "multi_run_start")
     print("=" * 100)
     print(f"LIVE REPORT -- {path.name}")
-    print(f"  token {start.get('token')}  notional ${start.get('notional_usd')}  code {start.get('code')}  "
-          f"status {end.get('status')} {end.get('stopped') or ''}")
+    if multi is not None:
+        stop = first(rows, "multi_end") or {}
+        print(f"  multi-route  capital ${float(multi.get('capital') or 0):,.2f}  code {multi.get('code')}  "
+              f"stopped: {stop.get('stopped') or 'no end record'}   (totals by route: python -m scripts.multi_report)")
+    else:
+        print(f"  token {start.get('token')}  notional ${start.get('notional_usd')}  code {start.get('code')}  "
+              f"status {end.get('status')} {end.get('stopped') or ''}")
     print("=" * 100)
     slices = cycles(rows)
-    if first(rows, "loop_start") is not None:
+    if first(rows, "loop_start") is not None or multi is not None:
         print("\nSESSION")
         print("\n".join(session(rows, slices)))
     if not slices:
@@ -543,8 +595,9 @@ def main(argv=None) -> int:
         return 0
     chosen = [(k, piece) for k, piece in enumerate(slices, start=1) if not a.cycle or k == a.cycle]
     for k, piece in chosen:
-        if len(slices) > 1:
-            print("\n" + "-" * 100 + f"\nCYCLE {k} of {len(slices)}")
+        route = (first(piece, "cycle_begin") or {}).get("route")
+        if len(slices) > 1 or route:
+            print("\n" + "-" * 100 + f"\nCYCLE {k} of {len(slices)}" + (f"  --  {route}" if route else ""))
         print("\nTIMELINE")
         print("\n".join(timeline(piece)))
         print("\nWHERE THE MONEY WENT")

@@ -2,18 +2,40 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
-from arbsim.multi.allocator import AllocParams, allocate, eligibility, hurdle, move_cost, plan_lines
+from arbsim.multi.allocator import (
+    AllocParams,
+    allocate,
+    economics,
+    eligibility,
+    hurdle,
+    move_cost,
+    plan_lines,
+    tbill_daily,
+)
+
+RISK_RATE = 0.01   # lambda 0.1 x 10% a day
+
+
+def setup_per_day(inventory: float, spread_bps: float = 20.0, taker_bps: float = 24.0, fee: float = 0.5) -> float:
+    return (inventory * (spread_bps / 2e4 + taker_bps / 1e4) + fee + 0.02) / 7.0
 
 
 def row(name: str, score: float, inventory: float, net: float, size: float = 30.0, **over) -> dict:
+    """A scored route whose P gives ``net`` at its full capacity, its flow
+    balanced (no transfers) unless ``net_flow_per_day`` says otherwise."""
     base = {"route_id": f"kucoin:{name}-USDT:bsc:0x{name.lower()}", "symbol": f"{name}-USDT", "base": name,
             "group": f"book:kucoin:{name}-USDT", "tradable": True, "offlist": [], "score": score,
             "inventory": inventory, "net_per_day": net, "size": size, "surviving": 40, "windows": 6,
             "tax_verified": True, "opportunities_per_day": 50.0, "taker_bps": 24.0, "cex_spread_bps": 20.0,
-            "withdraw_fee_usd": 0.5}
+            "withdraw_fee_usd": 0.5, "risk_rate": RISK_RATE, "net_flow_per_day": 0.0, "token_cost_usd": 0.01,
+            "usdt_cost_usd": 1.0}
     base.update(over)
+    if "P" not in over:
+        base["P"] = net + RISK_RATE * inventory + setup_per_day(inventory, base["cex_spread_bps"])
     return base
 
 
@@ -49,7 +71,10 @@ def test_100_dollars_funds_one_route_at_its_smallest():
     wod = funded[0]
     # per token: the larger of 5% ($5) and one $10 trade each way ($20); all tokens at most $30
     assert wod.token_usd == pytest.approx(20.0) and wod.max_trade_usd == pytest.approx(10.0)
-    assert wod.expected_daily_usd == pytest.approx(4.00 * 20.0 / 200.0)
+    # judged at that size: a third of the profit ($10 trades, not $30), the risk
+    # and setup of $20 of tokens; balanced flow pays no transfers
+    p = ROWS[0]["P"] / 3
+    assert wod.expected_daily_usd == pytest.approx(p - RISK_RATE * 20.0 - setup_per_day(20.0))
     assert plan.token_usd + plan.usdt_wallet_usd + plan.usdt_kucoin_usd + plan.gas_usd + plan.kcs_usd \
         + plan.idle_usd == pytest.approx(100.0)
     pop = next(e for e in plan.routes if e.symbol == "POP-USDT")
@@ -74,7 +99,7 @@ def test_100000_dollars_is_mostly_left_in_usdt_and_says_why():
 
 
 def test_nothing_clears_the_hurdle():
-    plan = allocate([row("LOW", 0.001, 100.0, 0.05)], 1_000.0)
+    plan = allocate([row("LOW", 0.001, 100.0, 0.05, P=0.30)], 1_000.0)
     assert plan.funded == [] and plan.idle_usd == 1_000.0 and "nothing is funded" in plan.note
     assert "under the hurdle" in plan.routes[0].why
     assert hurdle(1_000.0, AllocParams()) == pytest.approx(0.1123, abs=1e-4)   # 4.1% APR on $1,000
@@ -112,3 +137,37 @@ def test_the_cost_of_moving_counts_both_inventories_and_the_transit():
     cost = move_cost(a, b, AllocParams())
     expected = 100 * (0.0020 + 0.0024) + 200 * (0.0010 + 0.0024) + 0.7 + 0.02 + 2.4 * 0.5 / 24
     assert cost == pytest.approx(expected)
+
+
+def test_one_way_flow_needs_a_usdt_batch_the_capital_can_hold():
+    """KuCoin takes 1 USDT a withdrawal.  A route buying on chain drains the
+    wallet's USDT, which comes back by withdrawal: a few trades' worth would
+    pay a dollar every few trades.  The batch is sized as the score sizes it,
+    within the capital left and one transfer's cap, and judged at that."""
+    one_way = row("WOD", 0.02, 136.0, 0.88, size=34.0, P=3.21, net_flow_per_day=1593.0, risk_rate=0.0025)
+    params = AllocParams()
+    small = economics(one_way, 20.0, 300.0 - 8.0 - 20.0, params)
+    flow = 1593.0 * 10.0 / 34.0
+    assert small["flow"] == pytest.approx(flow) and small["usdt_venue"] == "wallet"
+    assert small["usdt_batch"] == pytest.approx(272.0)                     # all the capital left
+    assert small["T"] == pytest.approx(flow / 10.0 * 0.01 + flow / 272.0 * 1.0)
+    assert small["net"] < 0, "at $300 the withdrawal fees eat the trades"
+    capped = economics(one_way, 20.0, 5_000.0, AllocParams(max_transfer_usd=100.0))
+    assert capped["usdt_batch"] == pytest.approx(100.0), "never more than one transfer"
+    big = economics(one_way, 136.0, 5_000.0, params)
+    best = math.sqrt(1593.0 * 1.0 / tbill_daily(params))
+    assert big["usdt_batch"] == pytest.approx(min(1000.0, best)) and big["net"] > 0
+    assert allocate([one_way], 300.0).funded == []
+    funded = allocate([one_way], 5_000.0).funded
+    assert [e.symbol for e in funded] == ["WOD-USDT"] and funded[0].usdt_venue == "wallet"
+    plan = allocate([one_way], 5_000.0)
+    assert plan.usdt_wallet_usd == pytest.approx(funded[0].usdt_usd), "the wallet's float is the route's batch"
+
+
+def test_a_room_too_small_for_two_trades_of_usdt_is_not_funded():
+    # tokens may take all the capital here; the first route's tokens and USDT
+    # batch leave the second $2.00 of USDT, not two $10 trades
+    first, second = row("WOD", 0.02, 200.0, 4.0), row("POP", 0.01, 200.0, 4.0)
+    plan = allocate([first, second], 70.0, AllocParams(total_token_share=1.0))
+    assert [e.symbol for e in plan.funded] == ["WOD-USDT"]
+    assert "cannot hold two $10.00 trades of USDT" in plan.routes[1].why

@@ -99,7 +99,8 @@ def test_transfers_are_batched_against_what_holding_the_batch_costs():
     assert parts["token_batch"] == pytest.approx(token_batch)
     assert parts["T"] == pytest.approx(flow / token_batch * 0.01 + flow / usdt_batch * 1.0)
     assert parts["R"] == pytest.approx(0.1 * 0.10 * 2 * token_batch)
-    assert parts["C"] == pytest.approx(2 * token_batch + 30.0)
+    assert parts["C"] == pytest.approx(2 * token_batch + usdt_batch), "the USDT batch T assumes is capital"
+    assert parts["usdt_cost_usd"] == 1.0 and parts["token_cost_usd"] == 0.01 and parts["risk_rate"] == pytest.approx(0.01)
     assert parts["S"] > 0 and costs(spec(), ev, 30.0, 0.10, funded=True, params=params)["S"] == 0.0
 
 
