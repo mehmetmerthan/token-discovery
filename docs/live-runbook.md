@@ -162,10 +162,11 @@ funding new routes once the list is 3 hours old.
 
 - Dry run, sends nothing (with the key it reads both venues and builds every
   order and transfer it would make, signs the deposits, sends none):
-  `python -m scripts.multi_trade --capital 300 --test-route WOD-USDT --kcs-discount --hours 0.5`
-- Armed: the same with `--arm` and without `--hours` (it runs until
+  `python -m scripts.multi_trade --capital 200 --test-top 3 --kcs-discount --hours 0.25`
+- Armed: the same with `--arm` and `--hours 6` (or without `--hours`: until
   stopped). It prints the allocation and the caps, then asks for the phrase
-  `LIVE MULTI 300.00 LOSS 10.00 WOD ` and a four-digit code.
+  `LIVE MULTI 200.00 LOSS 10.00 ` and the tokens it funds, alphabetically
+  (`HANA+SUP+WOD` on 2026-10-02), then a four-digit code.
 - Caps: `--max-trade` (default $50; the rails allow at most $100),
   `--max-transfer` ($100; at most $500), `--max-daily-loss` ($10; at most
   $50; the whole portfolio's fall over the UTC day, price moves included),
@@ -193,18 +194,23 @@ funding new routes once the list is 3 hours old.
   is refilled from the other venue: KuCoin to the wallet by withdrawal (only
   ever to the wallet in the key file), the wallet to KuCoin by a token
   transfer to KuCoin's deposit address;
-- every second: the live decision on every funded route; the best trade is
-  carried out as `live_run`'s cycle (the swap sent privately, then one IOC
-  hedge, then the reconciliation), one cycle at a time. A route whose money
-  is in transit is not traded.
+- every second: the live decision on every funded route; the best trade that
+  earns more than the part of a future transfer it uses up is carried out as
+  `live_run`'s cycle (the swap sent privately, then one IOC hedge, then the
+  reconciliation), one cycle at a time. At $10 a side a $10 trade owes about
+  $0.23 of a 1 USDT withdrawal, so small capital takes only the larger gaps;
+  the rest wait for the gap to turn and refill the side for free. A route
+  whose money is in transit is not traded.
 
 **What the allocator funds (2026-10-02).** KuCoin charges 1 USDT for every
 USDT withdrawal on BEP20 (minimum 10). A route that buys on chain drains the
 wallet's USDT, which only comes back by withdrawal; it pays only with a large
 USDT batch in the wallet. On the evidence of 2026-10-02 nothing clears its
-hurdle below about $5,000. `--test-route SYMBOL` funds that one route at its
-smallest ($20 of tokens, $10 trades) whatever it expects: a test of the
-machinery with real money, which expects to lose its transfer fees.
+hurdle at $200-500; from $1,000 SUP does. Two test options fund routes
+whatever their hurdle, at their smallest ($20 of tokens, $10 trades):
+`--test-top N`, the N best-ranked tradable routes that made money on paper,
+re-chosen as the list changes (a route held stays while it ranks within
+N + 2); and `--test-route SYMBOL`, one route pinned for the session.
 
 **Stop:** Ctrl+C (after the current step; a second press stops at once,
 except during a cycle); create `runs\multi\live\KILL`; or by itself at

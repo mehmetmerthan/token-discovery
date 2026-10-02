@@ -80,6 +80,9 @@ UNKNOWN_FEE_USD = 1.0
 DEPOSIT_GAS = 52_008
 """Gas of an ERC-20 transfer to KuCoin's deposit address (a USDT deposit,
 rehearsed on 2026-10-02)."""
+TEST_HOLD_S = 3 * 3600.0
+"""A ``--test-top`` route is held at least this long before the list may
+replace it: a switch costs a sale, a purchase and a withdrawal ($1-3)."""
 MOVE_BACK_WAIT_S = 2 * 3600.0
 """How long a refund or a moved shortfall is waited for in Funding."""
 """A currency whose transfer failed is tried again after this."""
@@ -292,6 +295,9 @@ class MultiTrader:
         self._last_funds = 0.0
         self._fresh_allocation = False
         self.first_snapshot: PortfolioSnapshot | None = None
+        self._last_targets: dict[str, float] = {}
+        self.test_since: dict[str, float] = dict(store.meta("test_since") or {}) if armed else {}
+        """Test route -> when it was first funded: held at least TEST_HOLD_S."""
         self.last_snapshot: PortfolioSnapshot | None = None
 
     # -- prices and balances ------------------------------------------------------------
@@ -477,8 +483,10 @@ class MultiTrader:
         current = {k: float(v) for k, v in (self.store.meta("funded") or {}).items()}
         params = AllocParams(max_trade_usd=self.settings.max_trade_usd, min_trade_usd=self.settings.min_trade_usd,
                              max_transfer_usd=self.settings.max_transfer_usd)
-        held_tests = {rid for rid, e in self.funded.items() if getattr(e, "forced", False)}
-        chosen = test_selection(rows, self.settings.test_top, held_tests, params) if self.settings.test_top else []
+        held_tests = {rid for rid, e in self.funded.items() if getattr(e, "forced", False)} | set(self.test_since)
+        locked = {rid for rid, since in self.test_since.items() if now - since < TEST_HOLD_S}
+        chosen = (test_selection(rows, self.settings.test_top, held_tests, params, locked=locked)
+                  if self.settings.test_top else [])
         plan = allocate(rows, self.settings.capital_usd, params, current=current,
                         forced=frozenset(self.settings.test_routes) | frozenset(chosen))
         self.plan = plan
@@ -497,7 +505,17 @@ class MultiTrader:
             self.store.set_meta("capital", self.settings.capital_usd)
             self.store.set_meta("funded", {e.route_id: e.token_usd for e in plan.funded})
         self.summary.allocations += 1
-        self._fresh_allocation = True
+        targets = {e.route_id: round(e.token_usd, 2) for e in plan.funded}
+        if targets != self._last_targets:
+            # new targets: a side short of them is funded now, not after the
+            # patience that waits for trading to refill a side for free
+            self._fresh_allocation = True
+            self._last_targets = targets
+        # each test route's first funding, kept (armed) across restarts
+        tests_now = {e.route_id for e in plan.funded if e.forced}
+        self.test_since = {rid: self.test_since.get(rid, now) for rid in tests_now}
+        if self.armed:
+            self.store.set_meta("test_since", self.test_since)
         lines = plan_lines(plan)
         journal.event("allocation", capital=self.settings.capital_usd, note=plan.note, token_usd=plan.token_usd,
                       idle_usd=plan.idle_usd, funded={e.route_id: asdict(e) for e in plan.funded},
@@ -982,7 +1000,8 @@ class MultiTrader:
         loop.setup = cand.setup
         return loop
 
-    def refill_share(self, rid: str, direction: str, notional: float) -> float:
+    def refill_share(self, rid: str, direction: str, notional: float,
+                     balances: dict[str, Decimal] | None = None) -> float:
         """The part of a future transfer this trade uses up.
 
         A trade drains one side of each currency it moves -- buying on chain
@@ -994,22 +1013,38 @@ class MultiTrader:
         to the batch it empties.  Small capital means small batches: at $10
         a side a $10 trade owes most of a withdrawal fee, so only the gaps
         that pay for it are taken, and the rest wait for the gap to turn
-        and refill the side for free."""
+        and refill the side for free.
+
+        Only the part of the trade that takes a side below its target owes
+        anything (``balances``, the route's own): a trade that brings a full
+        side back towards the other is the free refill itself."""
         entry, spec, plan = self.funded.get(rid), self.specs.get(rid), self.plan
         if entry is None or spec is None or plan is None:
             return 0.0
         mid = self.mid(spec["symbol"]) or self.ticker_mids.get(spec["base"], 0.0)
-        token_fee = float(spec.get("withdraw_fee") or 0.0) * mid if mid > 0 else UNKNOWN_FEE_USD
+        side_token = max(entry.token_usd / 2.0, notional)
+        fee_units = spec.get("withdraw_fee")
+        # a fee KuCoin does not publish is unknown, not zero; a percentage
+        # fee (withdrawFeeRate) is paid on the batch
+        token_fee = (float(fee_units) * mid if fee_units is not None and mid > 0 else UNKNOWN_FEE_USD) + \
+            float(spec.get("withdraw_fee_rate") or 0.0) * side_token
         bnb = self.prices().get("BNB") or 0.0
         deposit_gas = DEPOSIT_GAS * self.gas_price_wei / 1e18 * bnb if bnb > 0 else 0.01
-        side_token = max(entry.token_usd / 2.0, notional)
+        balances = balances or {}
+        base = spec["base"]
 
-        def share(fee: float, batch: float) -> float:
-            return notional * fee / max(batch, notional)
+        def share(fee: float, batch: float, held_usd: float | None) -> float:
+            drained = notional if held_usd is None else max(0.0, notional - max(0.0, held_usd - batch))
+            return drained * fee / max(batch, notional)
+
+        def held(key: str, price: float) -> float | None:
+            return float(balances[key]) * price if key in balances else None
 
         if direction == Direction.BUY_DEX_SELL_CEX:
-            return share(self.usdt_withdraw_fee, plan.usdt_wallet_usd) + share(deposit_gas, side_token)
-        return share(token_fee, side_token) + share(deposit_gas, plan.usdt_kucoin_usd)
+            return (share(self.usdt_withdraw_fee, plan.usdt_wallet_usd, held("wallet USDT", 1.0))
+                    + share(deposit_gas, side_token, held(f"kucoin {base}", mid)))
+        return (share(token_fee, side_token, held(f"wallet {base}", mid))
+                + share(deposit_gas, plan.usdt_kucoin_usd, held("kucoin USDT", 1.0)))
 
     async def trade_once(self, now: float) -> bool:
         """The best decided trade of this second that earns more than the
@@ -1033,7 +1068,10 @@ class MultiTrader:
         decided = await self.decider.decide_routes(list(caps), now, caps)
         decided.sort(key=lambda d: -(d[2].priced.pnl_usd or 0.0))
         for state, cand, opp, notional in decided:
-            refill = self.refill_share(state.route_id, opp.direction, notional)
+            loop = self.loop_for(state, cand)
+            venues = loop.venues
+            balances = await venues.balances()
+            refill = self.refill_share(state.route_id, opp.direction, notional, balances)
             if (opp.priced.pnl_usd or 0.0) - refill < self.settings.min_profit_usd:
                 # it would earn less than the transfer it uses up
                 self.summary.refill_skipped += 1
@@ -1043,9 +1081,6 @@ class MultiTrader:
                                   notional=notional, pnl_usd=round(opp.priced.pnl_usd or 0.0, 6),
                                   refill_usd=round(refill, 6))
                 continue
-            loop = self.loop_for(state, cand)
-            venues = loop.venues
-            balances = await venues.balances()
             gas_needed = units_from_raw(gas_budget_wei(self.gas_price_wei, False), 18)
             problem = funding_problem(loop.setup, opp, balances, gas_needed, check_cex=True)
             if problem:

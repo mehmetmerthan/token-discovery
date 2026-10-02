@@ -645,9 +645,74 @@ def test_a_trade_must_earn_more_than_the_refill_it_uses_up(tmp_path):
     # selling on chain spends the wallet's WOD: 90 WOD a withdrawal, on a $10 side
     sell = trader.refill_share(RID, Direction.BUY_CEX_SELL_DEX, 10.0)
     assert sell == pytest.approx(90 * 0.00561 + 10 * 0.01 / 30, rel=0.05)
-    # a $0.10 signal is not worth it at this size: skipped, counted, journalled once a minute
+    # only what takes a side below its target owes: a wallet holding twice its
+    # USDT target spends from the surplus, and a full WOD side is the free refill
+    full = {"wallet USDT": Decimal(88), "kucoin WOD": Decimal(3600), "wallet WOD": Decimal(3600),
+            "kucoin USDT": Decimal(60)}
+    assert trader.refill_share(RID, Direction.BUY_DEX_SELL_CEX, 10.0, full) == pytest.approx(0.0, abs=1e-9)
+    assert trader.refill_share(RID, Direction.BUY_CEX_SELL_DEX, 10.0, full) == pytest.approx(0.0, abs=1e-9)
+    # at its target exactly, the whole sale owes its share of a 90 WOD withdrawal
+    level = {"wallet WOD": Decimal(1783), "kucoin USDT": Decimal(30)}
+    assert trader.refill_share(RID, Direction.BUY_CEX_SELL_DEX, 10.0, level) == pytest.approx(
+        90 * 0.00561, rel=0.05)
+    # a fee KuCoin does not publish is the $1.00 stand-in, not zero
+    trader.specs = {RID: spec(withdraw_fee=None)}
+    assert trader.refill_share(RID, Direction.BUY_CEX_SELL_DEX, 10.0) >= 1.0
+    trader.specs = {RID: spec(withdraw_fee=90.0)}
+    # a $0.10 signal on an empty wallet is not worth it: skipped, counted, journalled once a minute
+    empty = {"wallet USDT": Decimal(0), "kucoin WOD": Decimal(0)}
+
+    class Venues:
+        async def balances(self):
+            return empty
+
+    trader.loop_for = lambda state, cand: SimpleNamespace(venues=Venues())
     opp = SimpleNamespace(direction=Direction.BUY_DEX_SELL_CEX, priced=SimpleNamespace(pnl_usd=0.10))
     decider.decisions = [(SimpleNamespace(route_id=RID), None, opp, 10.0)]
     assert asyncio.run(trader.trade_once(time.time())) is False
     assert trader.summary.refill_skipped == 1 and "not worth" in trader.summary.line()
+    store.close()
+
+
+
+def test_a_test_route_is_held_its_minimum_time_and_remembered(tmp_path):
+    trader, store, rails = trader_for(tmp_path, decider=Decider(), armed=True,
+                                      settings=TraderSettings(capital_usd=200.0, test_top=1))
+    names = ["POP", "AAA", "BBB", "CCC"]
+    store.upsert_routes([spec(route_id=f"kucoin:{n}-USDT:bsc:0x{n.lower()}", symbol=f"{n}-USDT", base=n,
+                              pool=f"0x{n.lower()}") for n in names])
+    losing = dict(P=1.0, net_per_day=-0.5)
+
+    def others(score):
+        return [row(route_id=f"kucoin:{n}-USDT:bsc:0x{n.lower()}", symbol=f"{n}-USDT", base=n,
+                    group=f"book:kucoin:{n}-USDT", score=score - 0.0001 * i, **losing) for i, n in enumerate(names)]
+
+    now = time.time()
+    store.write_scores(now, [row(score=-0.0005, **losing)] + others(-0.001))
+    trader.allocate(now)
+    assert list(trader.funded) == [RID] and RID in store.meta("test_since")
+    # an hour later four routes rank above it, beyond the keep band: held all the same
+    store.write_scores(now + 3600, [row(score=-0.01, **losing)] + others(0.002))
+    trader.allocate(now + 3600)
+    assert list(trader.funded) == [RID], "held its three hours"
+    # a restart remembers when it was first funded
+    again, store2, _ = trader_for(tmp_path, decider=Decider(), armed=True,
+                                  settings=TraderSettings(capital_usd=200.0, test_top=1))
+    assert RID in again.test_since
+    store2.close()
+    trader.allocate(now + 4 * 3600)
+    assert list(trader.funded) == ["kucoin:POP-USDT:bsc:0xpop"], "after its three hours, the list decides"
+    store.close()
+
+
+def test_patience_is_skipped_only_when_the_plan_changes(tmp_path):
+    trader, store, rails = trader_for(tmp_path)
+    now = time.time()
+    store.write_scores(now, [row()])
+    trader.allocate(now)
+    assert trader._fresh_allocation is True
+    trader._fresh_allocation = False
+    store.write_scores(now + 600, [row()])
+    trader.allocate(now + 600)
+    assert trader._fresh_allocation is False, "the same targets: a low side waits its patience"
     store.close()

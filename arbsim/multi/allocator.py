@@ -231,14 +231,16 @@ def move_cost(old: dict | None, new: dict, params: AllocParams) -> float:
 
 
 def test_selection(rows: list[dict], n: int, current: set[str] | frozenset[str] = frozenset(),
-                   params: AllocParams | None = None, keep_band: int = 2) -> list[str]:
+                   params: AllocParams | None = None, keep_band: int = 2,
+                   locked: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """The ``n`` routes ``--test-top`` funds: the best-scored routes the
     trader can carry that pass every eligibility rule and made money on
     paper (P above zero), whatever their hurdle.  A route already chosen
     stays while it ranks within ``n + keep_band`` -- a small reshuffle of
     the list is not worth selling one token and buying another -- and the
-    free places go to the best of the rest.  One route per shared book or
-    pool."""
+    free places go to the best of the rest.  ``locked`` routes (held for less
+    than their minimum time) stay whatever their rank, while eligible.  One
+    route per shared book or pool."""
     params = params or AllocParams()
     if n <= 0:
         return []
@@ -248,8 +250,12 @@ def test_selection(rows: list[dict], n: int, current: set[str] | frozenset[str] 
     group_of = {r["route_id"]: r.get("group") or r["route_id"] for r in candidates}
     chosen: list[str] = []
     groups: set[str] = set()
+    for rid in ranked:
+        if rid in locked and group_of[rid] not in groups and len(chosen) < n:
+            chosen.append(rid)
+            groups.add(group_of[rid])
     for rid in ranked[: n + keep_band]:
-        if rid in current and group_of[rid] not in groups and len(chosen) < n:
+        if rid in current and rid not in chosen and group_of[rid] not in groups and len(chosen) < n:
             chosen.append(rid)
             groups.add(group_of[rid])
     for rid in ranked:
