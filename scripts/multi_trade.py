@@ -2,6 +2,8 @@
 
     python -m scripts.multi_trade --capital 300                 (a dry run: decides, sends nothing)
     python -m scripts.multi_trade --capital 300 --arm           (trades, after the checks and one phrase)
+    python -m scripts.multi_trade --capital 300 --test-route WOD-USDT --arm
+                                  (a test of the machinery: WOD funded at its smallest, whatever its score)
 
 The scanner (``scripts/multi_scan.py``) must be running, or have run within
 the last three hours: the trader funds from its list.  Every half hour the
@@ -128,11 +130,12 @@ def _install_stop(trader: MultiTrader) -> Callable:
 
 
 async def rehearsal_view(rpc, store: Store, rows: list[dict], capital: float, max_trade: float,
-                         max_transfer: float, wallet: str):
+                         max_transfer: float, wallet: str, forced: frozenset[str] = frozenset()):
     """A dry run without a wallet key: the rehearsal address given every funded
     route's token and USDT, their router allowances and gas money, by state
     override -- so the whole swap path runs against the real pools."""
-    plan = allocate(rows, capital, AllocParams(max_trade_usd=max_trade, max_transfer_usd=max_transfer))
+    plan = allocate(rows, capital, AllocParams(max_trade_usd=max_trade, max_transfer_usd=max_transfer),
+                    forced=forced)
     routes = store.routes()
     overrides = [native_override(wallet, 10**18)]
     pricing = EvmTrader(rpc=rpc, wallet=wallet_module.Wallet(address=wallet, _private_key=REHEARSAL_KEY),
@@ -179,6 +182,9 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     parser.add_argument("--slippage-bps", type=int, default=50)
     parser.add_argument("--patience-minutes", type=float, default=10.0,
                         help="how long a side stays under one trade before it is refilled by a transfer")
+    parser.add_argument("--test-route", action="append", default=[], metavar="SYMBOL",
+                        help="fund this KuCoin symbol's route at its smallest whatever its score: a test of the "
+                             "machinery with real money (e.g. WOD-USDT)")
     parser.add_argument("--kcs-discount", action="store_true",
                         help="price KuCoin's fee with the KCS discount (only with 'Pay fees with KCS' on)")
     parser.add_argument("--env-file", type=str, default="",
@@ -264,6 +270,15 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
         print(f"  the scanner's list in {args.db} is {'missing' if not rows else f'{(time.time() - t) / 3600:.1f} h old'}: "
               "run python -m scripts.multi_scan first, and keep it running")
         return 1
+    test_routes = []
+    for symbol in args.test_route:
+        found = [r for r in rows if str(r.get("symbol") or "").upper() == symbol.upper() and r.get("tradable")]
+        if not found:
+            print(f"  --test-route {symbol}: no route of that symbol the trader can carry is on the list")
+            return 1
+        best = max(found, key=lambda r: (r.get("surviving") or 0, r.get("score") or -1e9))
+        test_routes.append(best["route_id"])
+    forced = frozenset(test_routes)
     http = await held.enter_async_context(HttpClient(rate_per_second=6.0))
     rpc = await held.enter_async_context(PrivateSendRpc(timeout_seconds=10.0, send_endpoints=dict(SEND_ENDPOINTS)))
     session = await held.enter_async_context(aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15.0)))
@@ -277,9 +292,9 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     preview = None
     if simulated:
         view, preview = await rehearsal_view(rpc, store, rows, args.capital, args.max_trade, args.max_transfer,
-                                             wallet.address)
+                                             wallet.address, forced)
     preview = preview or allocate(rows, args.capital, AllocParams(max_trade_usd=args.max_trade,
-                                                                  max_transfer_usd=args.max_transfer))
+                                                                  max_transfer_usd=args.max_transfer), forced=forced)
 
     probe_cex = KuCoinTrader(session, credentials or PLACEHOLDER_CREDENTIALS, armed=False)
     report = None
@@ -326,7 +341,10 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
         return 1
     answered = False
     if args.arm:
-        phrase = f"LIVE MULTI {args.capital:.2f} {secrets.randbelow(10_000):04d}"
+        # the capital, the day's loss limit and the routes funded at the start
+        routes = "+".join(sorted({e.symbol.split("-")[0] for e in preview.funded})) or "NONE"
+        phrase = (f"LIVE MULTI {args.capital:.2f} LOSS {args.max_daily_loss:.2f} {routes} "
+                  f"{secrets.randbelow(10_000):04d}")
         # asked in a thread, so the book streams keep reading while it is typed
         answered = confirmed(phrase, await asyncio.to_thread(ask, phrase))
     armed, problems = arming_gate(
@@ -376,6 +394,7 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
         max_daily_loss_usd=args.max_daily_loss, max_cycles=args.max_cycles,
         until=time.time() + args.hours * 3600.0 if args.hours else float("inf"),
         patience_s=args.patience_minutes * 60.0, kcs_discount=0.2 if args.kcs_discount else 0.0,
+        test_routes=tuple(test_routes),
     )
     trader = MultiTrader(store=store, decider=decider, cycle_runner=runner, cex=cex, evm=evm, rpc=view, books=books,
                          executor=executor, rails=rails, config=decider.config, settings=trader_settings,

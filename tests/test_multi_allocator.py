@@ -171,3 +171,22 @@ def test_a_room_too_small_for_two_trades_of_usdt_is_not_funded():
     plan = allocate([first, second], 70.0, AllocParams(total_token_share=1.0))
     assert [e.symbol for e in plan.funded] == ["WOD-USDT"]
     assert "cannot hold two $10.00 trades of USDT" in plan.routes[1].why
+
+
+def test_a_test_route_is_funded_at_its_smallest_whatever_it_expects():
+    one_way = row("WOD", 0.02, 136.0, 0.88, size=34.0, P=3.21, net_flow_per_day=1593.0, risk_rate=0.0025,
+                  surviving=3, windows=1)
+    rid = one_way["route_id"]
+    assert allocate([one_way], 300.0).funded == [], "by its score, nothing"
+    plan = allocate([one_way], 300.0, AllocParams(max_transfer_usd=100.0), forced=frozenset({rid}))
+    (wod,) = plan.funded
+    assert wod.forced and wod.token_usd == pytest.approx(20.0) and wod.max_trade_usd == pytest.approx(10.0)
+    assert wod.expected_daily_usd < 0 and wod.usdt_usd == pytest.approx(100.0)
+    assert any("TEST ROUTE" in line for line in plan_lines(plan))
+    off = dict(one_way, offlist=["KuCoin withdrawals closed on BEP20"])
+    refused = allocate([off], 300.0, forced=frozenset({rid}))
+    assert refused.funded == [] and "--test-route refused: off the list" in refused.routes[0].why
+    # a funded route is not switched back in over a test route
+    held = row("POP", 0.01, 100.0, 1.0)
+    plan = allocate([one_way, held], 120.0, forced=frozenset({rid}), current={held["route_id"]: 20.0})
+    assert [e.symbol for e in plan.funded] == ["WOD-USDT"] and plan.switches == [] and plan.kept == []

@@ -94,6 +94,9 @@ class TraderSettings:
     list_max_age_s: float = 3 * 3600.0
     kcs_discount: float = 0.2
     min_trade_usd: float = 10.0
+    test_routes: tuple[str, ...] = ()
+    """Route ids funded at their smallest whatever their score (``--test-route``):
+    a test of the machinery with real money."""
 
 
 def _word(address: str) -> str:
@@ -342,6 +345,11 @@ class MultiTrader:
         snap = self.snapshot(balances, transit)
         if snap is None:
             return
+        if self.first_snapshot is None and snap.value < 0.9 * self.settings.capital_usd:
+            self.out(f"  the holdings on both venues are worth ${snap.value:,.2f}, less than the "
+                     f"${self.settings.capital_usd:,.2f} of --capital: deposit USDT to KuCoin's Trading account, "
+                     "or lower --capital (the plan's purchases and transfers wait for the money)")
+            journal.event("capital_short", value_usd=round(snap.value, 2), capital=self.settings.capital_usd)
         self.first_snapshot = self.first_snapshot or snap
         self.last_snapshot = snap
         journal.event("portfolio", **snap.as_dict(), transit={k: str(v) for k, v in transit.items()},
@@ -390,7 +398,8 @@ class MultiTrader:
         current = {k: float(v) for k, v in (self.store.meta("funded") or {}).items()}
         params = AllocParams(max_trade_usd=self.settings.max_trade_usd, min_trade_usd=self.settings.min_trade_usd,
                              max_transfer_usd=self.settings.max_transfer_usd)
-        plan = allocate(rows, self.settings.capital_usd, params, current=current)
+        plan = allocate(rows, self.settings.capital_usd, params, current=current,
+                        forced=frozenset(self.settings.test_routes))
         self.plan = plan
         self.funded = {e.route_id: e for e in plan.funded}
         routes = self.store.routes()

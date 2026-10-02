@@ -280,3 +280,13 @@ def test_the_portfolio_counts_money_in_transit(tmp_path, monkeypatch):
     assert fields["transit"] == {"USDT": "30"}
     assert trader.first_snapshot is trader.last_snapshot
     store.close()
+
+
+def test_holdings_short_of_the_capital_are_reported_once(tmp_path):
+    said = []
+    trader, store, rails = trader_for(tmp_path)
+    trader.out = said.append
+    trader.value_the_portfolio({"kucoin USDT": Decimal(57)})
+    trader.value_the_portfolio({"kucoin USDT": Decimal(57)})
+    assert len([s for s in said if "less than the $300.00 of --capital" in s]) == 1
+    store.close()

@@ -101,6 +101,8 @@ class RoutePlan:
     """The USDT batch the route's one-way flow needs, on the venue it drains."""
     usdt_venue: str = ""
     """``wallet`` (it buys on chain: USDT comes back by withdrawal) or ``kucoin``."""
+    forced: bool = False
+    """Funded by the operator's ``--test-route``, whatever it is expected to make."""
     score: float | None = None
     why: str = ""
 
@@ -132,7 +134,8 @@ class Plan:
             if r.funded:
                 out[r.route_id] = (f"FUNDED ${r.token_usd:,.2f} of tokens, trades up to ${r.max_trade_usd:,.2f}, "
                                    f"a ${r.usdt_usd:,.2f} USDT batch in the {r.usdt_venue}, "
-                                   f"expects ${r.expected_daily_usd:,.2f}/day")
+                                   f"expects ${r.expected_daily_usd:,.2f}/day"
+                                   + (" (TEST ROUTE, funded by --test-route)" if r.forced else ""))
             else:
                 out[r.route_id] = f"not funded: {r.why}"
         return out
@@ -224,11 +227,15 @@ def move_cost(old: dict | None, new: dict, params: AllocParams) -> float:
 
 
 def allocate(rows: list[dict], capital: float, params: AllocParams | None = None,
-             current: dict[str, float] | None = None) -> Plan:
+             current: dict[str, float] | None = None, forced: set[str] | frozenset[str] = frozenset()) -> Plan:
     """The target holdings for ``capital`` dollars over the list ``rows``.
 
     ``current`` is route_id -> token dollars held now (the funded routes);
     their rows should already carry no setup cost (``score_all(funded=...)``).
+    ``forced`` route ids are the operator's test of the machinery
+    (``--test-route``): funded first, at the smallest working size, whatever
+    they are expected to make -- still only if tradable, on the list, with a
+    simulated tax, and within every cap.
     """
     params = params or AllocParams()
     current = current or {}
@@ -239,11 +246,34 @@ def allocate(rows: list[dict], capital: float, params: AllocParams | None = None
     reserve = params.gas_float_usd + params.kcs_float_usd
     taken_groups: dict[str, str] = {}
     by_token: dict[str, float] = {}
-    rows = sorted(rows, key=lambda r: (r.get("score") is None, -(r.get("score") or 0.0)))
+    rows = sorted(rows, key=lambda r: (r["route_id"] not in forced, r.get("score") is None,
+                                       -(r.get("score") or 0.0)))
     for row in rows:
         rid = row["route_id"]
         entry = RoutePlan(route_id=rid, symbol=row.get("symbol") or "", funded=False, score=row.get("score"))
         plan.routes.append(entry)
+        if rid in forced:
+            why = (row.get("tradable_reason") or "not tradable") if not row.get("tradable") else (
+                "off the list: " + "; ".join(row["offlist"]) if row.get("offlist") else (
+                    "the transfer tax is not yet simulated (GoPlus)"
+                    if params.require_tax_simulated and row.get("tax_verified") is False else ""))
+            if why:
+                entry.why = f"--test-route refused: {why}"
+                continue
+            room = min(2 * params.min_trade_usd, token_cap - used)
+            econ = economics(row, room, capital - reserve - used - usdt_used - room, params, funded=rid in current)
+            if room < 2 * params.min_trade_usd - 1e-9 or not econ["feasible"]:
+                entry.why = "--test-route refused: the capital cannot hold one smallest trade each way"
+                continue
+            entry.funded = entry.forced = True
+            entry.token_usd, entry.max_trade_usd, entry.expected_daily_usd = room, econ["trade"], econ["net"]
+            entry.capital_usd, entry.usdt_usd, entry.usdt_venue = econ["capital"], econ["usdt_batch"], econ["usdt_venue"]
+            used += room
+            usdt_used += econ["usdt_batch"]
+            token = str(row.get("base") or row.get("symbol") or "").upper()
+            by_token[token] = by_token.get(token, 0.0) + room
+            taken_groups[row.get("group") or rid] = row.get("symbol") or rid
+            continue
         why = eligibility(row, params)
         if why:
             entry.why = why
@@ -296,7 +326,7 @@ def _apply_switching(plan: Plan, rows: list[dict], current: dict[str, float], pa
     by_id = {r["route_id"]: r for r in rows}
     entries = {e.route_id: e for e in plan.routes}
     dropped = [rid for rid in current if rid in entries and not entries[rid].funded and current[rid] > 0]
-    added = [e for e in plan.funded if e.route_id not in current]
+    added = [e for e in plan.funded if e.route_id not in current and not e.forced]
     for old_id in dropped:
         old_row, old_entry = by_id.get(old_id), entries[old_id]
         if old_row is None or added == []:
@@ -379,7 +409,8 @@ def plan_lines(plan: Plan) -> list[str]:
     ]
     for e in plan.funded:
         lines.append(f"    + {e.symbol:<16} ${e.token_usd:>9,.2f} of tokens, trades up to ${e.max_trade_usd:,.2f}, "
-                     f"its USDT batch ${e.usdt_usd:,.2f} in the {e.usdt_venue}, ${e.expected_daily_usd:,.2f}/day")
+                     f"its USDT batch ${e.usdt_usd:,.2f} in the {e.usdt_venue}, ${e.expected_daily_usd:,.2f}/day"
+                     + ("  [TEST ROUTE: funded by --test-route, not by its score]" if e.forced else ""))
     for s in plan.switches:
         lines.append(f"    switch {s['from']} -> {s['to']}: 3-day gain ${s['gain_3d']:,.2f} > 2 x cost ${s['cost']:,.2f}")
     for s in plan.kept:
