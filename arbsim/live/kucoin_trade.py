@@ -902,8 +902,20 @@ class KuCoinTrader:
         return rules
 
     async def _get_signed(self, endpoint: str) -> dict:
-        """A signed read: sent armed or not, since it changes nothing."""
-        return await self._send(sign_request(self.credentials, "GET", endpoint), {})
+        """A signed read: sent armed or not, since it changes nothing.
+
+        Refused for its timestamp (400002), it is signed again and sent once
+        more: a read creates nothing, so a second one is safe.  The first
+        request of a session signs before the connection is opened, and on
+        2026-10-03 the owner's first read -- the key's record -- arrived late
+        enough for KuCoin to refuse it while every later one passed."""
+        try:
+            return await self._send(sign_request(self.credentials, "GET", endpoint), {})
+        except OrderRejected as exc:
+            if "400002" not in str(exc):
+                raise
+            logger.warning("GET %s refused for its timestamp, signed again: %s", endpoint, exc)
+            return await self._send(sign_request(self.credentials, "GET", endpoint), {})
 
     async def balance_account(self) -> str:
         """Where this account's spot balances are kept: ``trade_hf`` or ``trade``.
@@ -1033,6 +1045,20 @@ class KuCoinTrader:
         report = Preflight(key_version_sent=self.credentials.key_version)
         key_problems: list[str] = []
 
+        # KuCoin's clock first, unsigned: it opens the connection before any
+        # signed request is timestamped, and says how far off the clock is
+        try:
+            server = (await self._get_public("/api/v1/timestamp")).get("data")
+            report.clock_skew_ms = int(time.time() * 1000) - int(server)
+            if abs(report.clock_skew_ms) > MAX_CLOCK_SKEW_MS:
+                report.problems.append(
+                    f"the clock is {report.clock_skew_ms} ms off KuCoin's, past the "
+                    f"{MAX_CLOCK_SKEW_MS:,} ms this trader allows: KuCoin refuses a request whose "
+                    "KC-API-TIMESTAMP is too far from its own clock (400002). Synchronise the clock"
+                )
+        except (OrderRejected, OrderUncertain, TypeError, ValueError) as exc:
+            report.problems.append(f"KuCoin's clock could not be read: {exc}")
+
         try:
             info = (await self._get_signed("/api/v1/user/api-key")).get("data")
             if not isinstance(info, dict):
@@ -1094,18 +1120,6 @@ class KuCoinTrader:
             if not rules.enable_trading:
                 report.problems.append(f"{rules.symbol} is not open for trading")
         report.fees = await self._fee_checks(markets)
-
-        try:
-            server = (await self._get_public("/api/v1/timestamp")).get("data")
-            report.clock_skew_ms = int(time.time() * 1000) - int(server)
-            if abs(report.clock_skew_ms) > MAX_CLOCK_SKEW_MS:
-                report.problems.append(
-                    f"the clock is {report.clock_skew_ms} ms off KuCoin's, past the "
-                    f"{MAX_CLOCK_SKEW_MS:,} ms this trader allows: KuCoin refuses a request whose "
-                    "KC-API-TIMESTAMP is too far from its own clock (400002). Synchronise the clock"
-                )
-        except (OrderRejected, OrderUncertain, TypeError, ValueError) as exc:
-            report.problems.append(f"KuCoin's clock could not be read: {exc}")
 
         report.problems[:0] = key_problems
         self._key_refusal = "; ".join(key_problems)

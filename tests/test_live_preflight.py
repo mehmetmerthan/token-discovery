@@ -198,6 +198,45 @@ class TestTheKeyVersion:
 
 class TestThePreflight:
     @pytest.mark.asyncio
+    async def test_a_first_read_refused_for_its_timestamp_is_signed_again(self):
+        """The owner's preflight of 2026-10-03: the first signed request, the
+        key's record, came back 400002 "Invalid KC-API-TIMESTAMP" while every
+        later one passed."""
+        account = Account(permission="General,Spot,Transfer,FlexTransfers")
+        answer = account._answer
+        refused = []
+
+        def first_late(method, endpoint, response):
+            if method == "GET" and endpoint == "/api/v1/user/api-key" and not refused:
+                refused.append(endpoint)
+                return response({"code": "400002", "msg": "Invalid KC-API-TIMESTAMP."})
+            return answer(method, endpoint, response)
+
+        account._answer = first_late
+        trader = KuCoinTrader(account, CREDS, armed=False)
+        report = await trader.preflight(["POP-USDT"])
+        assert report.ok, report.problems
+        assert report.can_withdraw is True and "FlexTransfers" in report.permissions
+        sent = [endpoint for _, endpoint, _ in account.requests]
+        assert sent[0] == "/api/v1/timestamp", "the connection is opened unsigned first"
+        assert sent.count("/api/v1/user/api-key") == 2
+
+    @pytest.mark.asyncio
+    async def test_an_order_refused_for_its_timestamp_is_not_resent(self):
+        account = Account(accept_orders=True)
+
+        def late(method, endpoint, response):
+            return response({"code": "400002", "msg": "Invalid KC-API-TIMESTAMP."})
+
+        account._answer = late
+        trader = KuCoinTrader(account, CREDS, armed=True, rails=OpenRails())
+        # only a read is signed again: an order goes through _send once, and
+        # KuCoin's 400002 is a refusal before acceptance
+        with pytest.raises(OrderRejected, match="400002"):
+            await trader._send(sign_request(CREDS, "POST", "/api/v1/hf/orders/sync", "{}"), {})
+        assert [m for m, _, _ in account.requests] == ["POST"]
+
+    @pytest.mark.asyncio
     async def test_a_general_and_spot_key_on_a_classic_account_passes(self):
         account = Account()
         trader = KuCoinTrader(account, CREDS, armed=False)
