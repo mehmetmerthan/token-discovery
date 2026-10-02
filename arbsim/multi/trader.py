@@ -566,6 +566,21 @@ class MultiTrader:
             return True
         return False
 
+    def due_back(self, currency: str, balances: dict[str, Decimal]) -> Decimal:
+        """The trader's own coins in KuCoin's Funding account, by its transfer
+        records: what withdrawals moved there or KuCoin refunded, waiting to
+        go back to Trading -- as much as Funding holds above its balance
+        before them.  The rest of Funding may be the owner's, and is not
+        counted as inventory."""
+        records = [t for t in self.executor.returns_due()
+                   if t["currency"] == currency and t.get("funding_before") is not None]
+        if not records:
+            return Decimal(0)
+        due = sum((to_decimal(t.get("refund_expected") or t.get("moved_from_trading") or "0") for t in records),
+                  Decimal(0))
+        before = min(to_decimal(t["funding_before"]) for t in records)
+        return max(Decimal(0), min(due, balances.get(f"funding {currency}", Decimal(0)) - before))
+
     def note_transfer_blocks(self) -> None:
         """The wallet is read no older than the latest block a transfer of
         ours was seen mined in (a lagging node would show the wallet before
@@ -689,8 +704,10 @@ class MultiTrader:
             base, mid = spec["base"], self.mid(spec["symbol"])
             if mid <= 0:
                 continue
-            held = sum((balances.get(f"{venue} {base}", Decimal(0)) for venue in ("wallet", "kucoin", "funding")),
-                       Decimal(0))  # a token on its way back from Funding is held, not short
+            # a token on its way back from Funding is held, not short; the
+            # owner's own coins there are not the trader's inventory
+            held = (balances.get(f"wallet {base}", Decimal(0)) + balances.get(f"kucoin {base}", Decimal(0))
+                    + self.due_back(base, balances))
             short_usd = entry.token_usd - float(held) * mid
             if short_usd >= self.settings.min_trade_usd:
                 usd = min(short_usd, self.settings.max_trade_usd)
@@ -879,7 +896,7 @@ class MultiTrader:
         if intent is None and targets:
             wallet = {t.currency: balances.get(f"wallet {t.currency}", Decimal(0)) for t in targets}
             kucoin = {t.currency: balances.get(f"kucoin {t.currency}", Decimal(0))
-                      + balances.get(f"funding {t.currency}", Decimal(0)) for t in targets}
+                      + self.due_back(t.currency, balances) for t in targets}
             self.low_since = track_lows(targets, wallet, kucoin, self.low_since, now)
             if self._fresh_allocation:
                 # Patience waits for trading to refill a side for free; just

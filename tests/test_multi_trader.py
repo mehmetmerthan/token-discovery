@@ -501,11 +501,19 @@ def test_a_token_left_in_funding_is_held_and_moved_back(tmp_path):
     trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=120.0,
                                     max_trade_usd=30.0)}
     balances = {"kucoin USDT": Decimal(300), "funding WOD": Decimal(21400)}     # $120 of WOD in Funding
+    # the owner's own coins in Funding are not the trader's inventory: it buys
+    assert asyncio.run(trader.inventory_orders(balances)) is True and len(cex.orders) == 1
+    cex.orders.clear()
+    # a withdrawal's 20,000 waiting there to move back are the trader's: held, not short
+    executor.due = [{"id": "s" * 32, "currency": "WOD", "moved_from_trading": "20000", "funding_before": "1400",
+                     "updated_at": time.time()}]
+    assert trader.due_back("WOD", balances) == Decimal(20000)
     assert asyncio.run(trader.inventory_orders(balances)) is False and cex.orders == [], "held, not short"
     assert asyncio.run(trader.sweep_funding(balances)) is False, "a coin in Funding may be the owner's own"
     # what a withdrawal moved to Funding and did not send goes back, once,
     # and no more than the record says is due (the owner's own stays)
     now = time.time()
+    executor.due = []
     # Funding held 1,400 WOD before (the owner's) and 21,400 now: 20,000 go back
     executor.due = [{"id": "t" * 32, "currency": "WOD", "moved_from_trading": "20000", "funding_before": "1400",
                      "updated_at": now}]
