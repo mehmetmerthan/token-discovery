@@ -506,15 +506,31 @@ def test_a_token_left_in_funding_is_held_and_moved_back(tmp_path):
     # what a withdrawal moved to Funding and did not send goes back, once,
     # and no more than the record says is due (the owner's own stays)
     now = time.time()
-    executor.due = [{"id": "t" * 32, "currency": "WOD", "moved_from_trading": "20000", "updated_at": now}]
+    # Funding held 1,400 WOD before (the owner's) and 21,400 now: 20,000 go back
+    executor.due = [{"id": "t" * 32, "currency": "WOD", "moved_from_trading": "20000", "funding_before": "1400",
+                     "updated_at": now}]
     assert asyncio.run(trader.move_backs(balances, now)) is True
     assert calls == [("WOD", Decimal(20000), "MAIN", "TRADE")]
     assert asyncio.run(trader.move_backs(balances, now)) is False and len(calls) == 1
+    # the move never happened: Funding holds only the owner's, nothing moves
+    executor.due = [{"id": "v" * 32, "currency": "WOD", "moved_from_trading": "50", "funding_before": "21400",
+                     "updated_at": now}]
+    assert asyncio.run(trader.move_backs(balances, now)) is False and len(calls) == 1
+    # a refund holds what was moved for it: 100 due, not 150
+    executor.due = [{"id": "w" * 32, "currency": "USDT", "moved_from_trading": "50", "refund_expected": "100",
+                     "funding_before": "0", "updated_at": now}]
+    asyncio.run(trader.move_backs({"funding USDT": Decimal(500)}, now))
+    assert calls[-1] == ("USDT", Decimal(100), "MAIN", "TRADE")
     # a refund that never arrives is waited for two hours, then closed
-    executor.due = [{"id": "u" * 32, "currency": "USDT", "refund_expected": "50", "updated_at": now}]
+    executor.due = [{"id": "u" * 32, "currency": "USDT", "refund_expected": "50", "funding_before": "0",
+                     "updated_at": now}]
     assert asyncio.run(trader.move_backs({}, now + 60)) is False and not executor.due[0].get("moved_back")
     asyncio.run(trader.move_backs({}, now + 3 * 3600))
     assert executor.due[0]["moved_back"] == "0"
+    # a record without the balance before it is never moved
+    executor.due = [{"id": "x" * 32, "currency": "WOD", "moved_from_trading": "50", "updated_at": now}]
+    asyncio.run(trader.move_backs(balances, now))
+    assert executor.due[0]["moved_back"] == "0" and calls[-1][0] == "USDT"
     store.close()
 
 

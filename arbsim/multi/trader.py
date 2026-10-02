@@ -535,12 +535,23 @@ class MultiTrader:
         touched.  Nothing arrived within two hours: the record is closed."""
         for transfer in self.executor.returns_due():
             currency = transfer["currency"]
-            due = to_decimal(transfer.get("moved_from_trading") or "0") + to_decimal(
-                transfer.get("refund_expected") or "0")
-            amount = min(due, balances.get(f"funding {currency}", Decimal(0)))
+            if transfer.get("funding_before") is None:
+                self.executor.mark_moved_back(transfer, Decimal(0), "no Funding balance was noted before it: "
+                                              "left alone (it may be the owner's)")
+                continue
+            # a refund already holds what was moved for it: one or the other
+            due = to_decimal(transfer.get("refund_expected") or transfer.get("moved_from_trading") or "0")
+            # only what Funding holds above its balance before the withdrawal:
+            # never the owner's own, and nothing twice (a move back done
+            # brings Funding back to that balance)
+            above = balances.get(f"funding {currency}", Decimal(0)) - to_decimal(transfer["funding_before"])
+            amount = min(due, above)
             if amount <= 0:
                 if now - float(transfer.get("updated_at") or now) > MOVE_BACK_WAIT_S:
-                    self.executor.mark_moved_back(transfer, Decimal(0), "nothing arrived in Funding")
+                    self.executor.mark_moved_back(transfer, Decimal(0), "nothing arrived in Funding within two "
+                                                  "hours (a later refund stays there: move it on KuCoin's site)")
+                    self.out(f"  withdrawal {transfer['id'][:8]}: nothing came back to Funding in two hours; a "
+                             f"later refund of {currency} stays there")
                 continue
             try:
                 answer = await self.executor.funds.flex_transfer(currency, amount, "MAIN", "TRADE", new_client_oid())
@@ -884,7 +895,9 @@ class MultiTrader:
             return
         journal.event("transfer_intent", **asdict(intent))
         if intent.kind == "withdraw":
-            transfer = await self.executor.withdraw(intent.currency, intent.amount, intent.usd, intent.purpose)
+            transfer = await self.executor.withdraw(intent.currency, intent.amount, intent.usd, intent.purpose,
+                                                    funding_before=balances.get(f"funding {intent.currency}",
+                                                                                Decimal(0)))
         else:
             transfer = await self.executor.deposit(intent.currency, intent.token, intent.decimals, intent.amount,
                                                    intent.usd, intent.purpose)

@@ -142,14 +142,19 @@ class TransferExecutor:
 
     # -- KuCoin -> wallet ------------------------------------------------------------
 
-    async def withdraw(self, currency: str, amount: Decimal, usd: float, purpose: str) -> dict:
+    async def withdraw(self, currency: str, amount: Decimal, usd: float, purpose: str,
+                       funding_before: Decimal | None = None) -> dict:
         """Withdraw ``amount`` of ``currency`` on BSC to the wallet (KuCoin's
-        fee comes off it)."""
+        fee comes off it).  ``funding_before`` is the Funding account's
+        balance of it now: what the trader may later move back is only what
+        is there above it."""
         now = self.clock()
         quotas = await self.funds.quotas(currency, self.chain)
         precision = int(quotas.get("precision") or 8)
         amount = floor_to(amount, precision)
         transfer = new_transfer(WITHDRAW, currency, amount, usd, purpose, now, address=self.wallet_address)
+        if funding_before is not None:
+            transfer["funding_before"] = format_decimal(funding_before)
         transfer["fee"] = str(quotas.get("withdrawMinFee") or "")
         problem = ""
         if not quotas.get("isWithdrawEnabled", False):
