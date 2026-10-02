@@ -17,11 +17,14 @@ Commands run from `C:\Projects\Finance\token-discovery` in CMD, with
 **Once:**
 
 1. **KuCoin API key.** API Management, create a key with the **General** and
-   **Spot trading** permissions (not Margin or Futures; not yet Transfer,
-   which is withdrawal: the preflight refuses it until the multi-route
-   system's transfer step needs it, and KuCoin then requires an IP whitelist
-   on the key). Note its passphrase and version (new keys are 3). "Pay fees
-   with KCS" may be on: run with `--kcs-discount` (fee step 4 below).
+   **Spot trading** permissions, and **Withdraw** (`Transfer` in the API)
+   for the multi-route system, which moves funds itself (KuCoin asks for an
+   IP whitelist on a key that can withdraw). Not Margin or Futures. Until
+   the multi-route system's transfer step lands, the single-route preflight
+   still refuses a key with Withdraw: use a General and Spot key for
+   `live_run` until then. Note its passphrase and version (new keys are 3).
+   "Pay fees with KCS" may be on: run with `--kcs-discount` (fee step 4
+   below).
 2. **The key file** `%USERPROFILE%\arbsim-keys\.env`, created with empty
    values: `notepad %USERPROFILE%\arbsim-keys\.env`, paste the key, secret
    and passphrase after the `=` signs, save. It lives outside the project so
