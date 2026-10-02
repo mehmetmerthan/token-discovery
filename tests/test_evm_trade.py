@@ -270,6 +270,26 @@ class TestArming:
         assert len(trader.rpc.sent) == 1
 
 
+class TestAddressesTheSignerAccepts:
+    @pytest.mark.asyncio
+    async def test_a_lowercase_token_address_is_signed_in_its_checksummed_form(self):
+        """The multi-route store keeps token addresses in lowercase; the signer
+        refused them, and every approval and deposit failed in the rehearsal
+        of 2026-10-02."""
+        trader = _trader(armed=False, nonce=7)
+        usdt = "0x55d398326f99059ff775485246999027b3197955"
+        result = await trader.transfer_token("bsc", usdt, "0x" + "cd" * 20, 50 * 10**18, 50.0)
+        assert result.reason == "not armed" and result.sent is False
+        assert result.rehearsed[0]["to"] == "0x55d398326f99059fF775485246999027B3197955"
+
+    @pytest.mark.asyncio
+    async def test_a_mistyped_checksum_is_still_refused(self):
+        trader = _trader(armed=False)
+        with pytest.raises(Exception, match="checksum"):
+            await trader.transfer_token("bsc", "0x55d398326f99059FF775485246999027B3197955", "0x" + "cd" * 20,
+                                        10**18, 1.0)
+
+
 class TestRefusalBeforeSending:
     @pytest.mark.asyncio
     async def test_a_reverting_simulation_is_not_sent(self):

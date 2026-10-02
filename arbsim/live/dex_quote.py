@@ -60,6 +60,10 @@ SOLIDLY_ROUTERS: dict[str, str] = {
 # a model of the other produced a -4,032 bps "disagreement" that was
 # entirely an artefact of asking the wrong contract.
 V3_QUOTERS: dict[str, str] = {
+    # Uniswap's QuoterV2 on BNB Chain: factory() 0xdb1d1001...61f7, the
+    # Uniswap V3 factory, asked on 2026-10-02 (PancakeSwap's pools on BSC
+    # use PANCAKE_V3_QUOTERS below).
+    "bsc": "0x78D78E420Da98ad378D7799bE8f4AF69033EB077",
     "ethereum": "0x61fFE014bA17989E743c5F6cB21bF9697530B21e",
     "base": "0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a",
     "arbitrum": "0x61fFE014bA17989E743c5F6cB21bF9697530B21e",

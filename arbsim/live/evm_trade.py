@@ -325,6 +325,7 @@ V3_SWAP_ROUTERS: dict[tuple[str, str], str] = {
     ("arbitrum", "uniswap"): "0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45",
     ("base", "uniswap"): "0x2626664c2603336E57B271c5C0b26F421741e481",
     ("bsc", "pancakeswap"): "0x13f4EA83D0bd40E75C8222255bc855a974568Dd4",
+    ("bsc", "uniswap"): "0xB971eF87ede563556b2ED4b1C0b0019111Dd85d2",
     ("base", "pancakeswap"): "0x1b81D678ffb9C0263b24A97847620C99d213eB14",
 }
 """Addresses are a starting point, never an authority.
@@ -338,6 +339,7 @@ V3_ROUTER_ABI: dict[str, str] = {
     "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45": ROUTER02,
     "0x2626664c2603336e57b271c5c0b26f421741e481": ROUTER02,
     "0x13f4ea83d0bd40e75c8222255bc855a974568dd4": ROUTER02,
+    "0xb971ef87ede563556b2ed4b1c0b0019111dd85d2": ROUTER02,
     "0x1b81d678ffb9c0263b24a97847620c99d213eb14": PERIPHERY,
 }
 """Which swap ABI each V3 router speaks, by address.
@@ -356,6 +358,12 @@ reverts the deadline struct "Transaction too old" when expired and runs it
 when not, and has neither the no-deadline struct nor ``multicall(uint256,
 bytes[])``: both revert without a reason.  A router missing here is refused
 rather than guessed at.
+
+Uniswap's SwapRouter02 on BSC, 0xB971eF87, asked on 2026-10-02 with
+``eth_call`` only: ``factory()`` 0xdb1d1001...61f7, the factory of the SUP
+pool and of every Uniswap V3 pool in the multi-route universe; ``WETH9()``
+WBNB; ``multicall(uint256, bytes[])`` reverts "Transaction too old" with a
+deadline a minute past and runs with one ahead -- the ROUTER02 format.
 """
 
 CHAIN_IDS: dict[str, int] = {
@@ -1421,6 +1429,15 @@ class EvmTrader:
 
         chain_id = await self._chain_id(chain)
         nonce = await self.rpc.nonce(chain, self.wallet.address)
+        # The signer refuses an all-lowercase "to" (the multi-route store keeps
+        # token addresses in lowercase: every approval and deposit failed to
+        # sign in the rehearsal of 2026-10-02).  Lowercase carries no checksum
+        # to lose; a mixed-case address that fails its checksum is still
+        # refused by ``check_transaction``.
+        if isinstance(to, str) and to[2:] == to[2:].lower():
+            from eth_utils import to_checksum_address
+
+            to = to_checksum_address(to)
         transaction: dict = {
             "chainId": chain_id,
             "nonce": nonce,

@@ -47,8 +47,8 @@ logger = logging.getLogger(__name__)
 UNISWAP_V3_QUOTER_BSC = "0x78D78E420Da98ad378D7799bE8f4AF69033EB077"
 """Uniswap's QuoterV2 on BNB Chain.  Its ``factory()`` answered
 0xdb1d10011ad0ff90774d0c6bb92e5c5c8b4461f7 on 2026-10-02, the factory of every
-Uniswap pool in the universe; it prices watched routes, the trader has no
-router for them."""
+Uniswap pool in the universe; the trader swaps through Uniswap's
+SwapRouter02 on BSC, which names the same factory."""
 
 QUOTERS: dict[tuple[str, str], str] = {
     ("bsc", "v3", "pancakeswap"): PANCAKE_V3_QUOTERS["bsc"],

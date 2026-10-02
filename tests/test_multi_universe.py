@@ -16,7 +16,8 @@ from tests.test_multi_multicall import encode_results
 WOD = "0xb994882a1b9bd98a71dd6ea5f61577c42848b0e8"
 TAXED = "0x00000000000000000000000000000000000000aa"
 V2_FACTORY, V3_FACTORY = uni.PANCAKE_V2_FACTORY, uni.PANCAKE_V3_FACTORY
-FACTORIES = {"v2": V2_FACTORY, "v3": V3_FACTORY}
+UNI_FACTORY = "0xdb1d10011ad0ff90774d0c6bb92e5c5c8b4461f7"
+FACTORIES = {"v2": V2_FACTORY, "v3": V3_FACTORY, "uniswap:v3": UNI_FACTORY}
 
 
 def bsc_pool(pair: str, base: str = WOD, quote: str = uni.USDT_BSC, quote_symbol: str = "USDT",
@@ -267,6 +268,8 @@ class FakeRpc:
             return "0x" + word(V2_FACTORY).hex()
         if data == SELECTOR_FACTORY and to == V3_SWAP_ROUTERS[("bsc", "pancakeswap")]:
             return "0x" + word(V3_FACTORY).hex()
+        if data == SELECTOR_FACTORY and to == V3_SWAP_ROUTERS[("bsc", "uniswap")]:
+            return "0x" + word(UNI_FACTORY).hex()
         raise RuntimeError(f"unexpected call to {to}")
 
     async def call_batch(self, chain, to, selectors):
@@ -290,3 +293,14 @@ def test_the_builder_joins_kucoin_dexscreener_and_the_chain():
     assert result.funnel["tradable_on_list"] == 1
     assert result.router_factories == FACTORIES
     assert uni.rules_from_spec(wod).base_increment == uni.rules_from_spec(wod).round_size("0.1")
+
+
+
+def test_a_uniswap_v3_pool_is_tradable_through_its_verified_router():
+    uni_pool = bsc_pool("0x3c3e46d42930ba7334e978102ad459351a5978bf", dex="uniswap")
+    traded = spec_for(pool=uni_pool, chain_facts=facts(fee=100.0, factory=UNI_FACTORY))
+    assert traded["tradable"] and traded["tradable_reason"] == ""
+    stranger = spec_for(pool=uni_pool, chain_facts=facts(fee=100.0, factory="0x" + "77" * 20))
+    assert not stranger["tradable"] and "not the uniswap v3 router's" in stranger["tradable_reason"]
+    v2 = spec_for(pool=uni_pool, chain_facts=facts(kind="v2", fee=30.0, factory=UNI_FACTORY))
+    assert not v2["tradable"] and "uniswap v2 pools on BSC have no verified router" in v2["tradable_reason"]

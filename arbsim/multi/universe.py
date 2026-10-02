@@ -85,6 +85,9 @@ MAX_PRICE_DIVERGENCE = 0.35
 is a few percent; a pool 35% from the market holds a different asset, or one
 of the two is stale.  MEXC publishes contracts without a chain, and on
 2026-10-02 its ESPORTS, BENQI and ZKJ matched BSC pools 50-95% away."""
+TRADED_ELSEWHERE: frozenset[tuple[str, str]] = frozenset({("uniswap", "v3")})
+"""DEX families besides PancakeSwap the trader swaps through on BSC: Uniswap
+V3, by SwapRouter02 (verified on chain 2026-10-02, ``arbsim.live.evm_trade``)."""
 
 BRIDGES = {"kucoin": "BNB-USDT", "mexc": "BNBUSDT", "gate": "BNB_USDT"}
 """Each venue's BNB market: the second hedge of a WBNB-quoted pool."""
@@ -221,12 +224,20 @@ def chain_problem(facts: ChainFacts | None, base_address: str, quote_address: st
     return ""
 
 
+def router_key(dex: str, kind: str) -> str:
+    """``router_factories``' key: PancakeSwap's routers by family ("v2",
+    "v3"), any other DEX's as "dex:family"."""
+    dex = str(dex or "").lower()
+    return kind if dex == "pancakeswap" else f"{dex}:{kind}"
+
+
 def tradable_reason(spec: dict, router_factories: dict[str, str]) -> str:
     """Why version 1's trader cannot carry this route, or "" when it can.
 
-    The trader hedges one IOC on KuCoin against a USDT-quoted PancakeSwap pool,
-    swapping through a router whose own ``factory()`` names the pool's factory
-    (``EvmTrader.verified_router`` refuses anything else at send time)."""
+    The trader hedges one IOC on KuCoin against a USDT-quoted PancakeSwap or
+    Uniswap V3 pool, swapping through a router whose own ``factory()`` names
+    the pool's factory (``EvmTrader.verified_router`` refuses anything else
+    at send time)."""
     if spec.get("venue") != "kucoin":
         return f"{str(spec.get('venue')).upper()} is watched, not traded, in version 1"
     if spec.get("strategy") == Strategy.TRIANGULAR.value:
@@ -239,14 +250,15 @@ def tradable_reason(spec: dict, router_factories: dict[str, str]) -> str:
     kind = spec.get("kind")
     if kind not in ("v2", "v3"):
         return f"pool family {kind or 'unknown'} has no swap path in the trader"
-    if str(spec.get("dex") or "").lower() != "pancakeswap":
-        return f"{spec.get('dex')} pools on BSC have no verified router in the trader"
-    wanted = router_factories.get(kind, "")
+    dex = str(spec.get("dex") or "").lower()
+    if dex != "pancakeswap" and (dex, kind) not in TRADED_ELSEWHERE:
+        return f"{spec.get('dex')} {kind} pools on BSC have no verified router in the trader"
+    wanted = router_factories.get(router_key(dex, kind), "")
     if not wanted:
-        return f"the {kind} router's factory could not be read"
+        return f"the {spec.get('dex')} {kind} router's factory could not be read"
     if str(spec.get("pool_factory") or "").lower() != wanted.lower():
         return (f"the pool was made by factory {spec.get('pool_factory') or 'unknown'}, "
-                f"not the PancakeSwap {kind} router's {wanted}")
+                f"not the {spec.get('dex')} {kind} router's {wanted}")
     return ""
 
 
@@ -655,6 +667,8 @@ class UniverseBuilder:
     async def read_router_factories(self) -> dict[str, str]:
         """``factory()`` of the routers the trader swaps through, read on chain."""
         routers = {"v2": ROUTERS.get((CHAIN, "pancakeswap")), "v3": V3_SWAP_ROUTERS.get((CHAIN, "pancakeswap"))}
+        for dex, kind in TRADED_ELSEWHERE:
+            routers[router_key(dex, kind)] = V3_SWAP_ROUTERS.get((CHAIN, dex))
         out: dict[str, str] = {}
         for kind, router in routers.items():
             if not router:
