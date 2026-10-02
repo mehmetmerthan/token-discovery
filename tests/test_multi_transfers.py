@@ -485,3 +485,14 @@ def test_money_a_withdrawal_may_have_left_in_funding_is_on_its_record(tmp_path):
     assert t["status"] == FAILED and t["moved_from_trading"] == "50"
     assert [d["id"] for d in run.returns_due()] == [t["id"]]
     store.close()
+
+
+
+def test_a_withdrawal_does_not_take_the_owners_own_funding_coins(tmp_path):
+    # Funding holds 400 of the owner's USDT; the trader's 300 are in Trading
+    kucoin = KuCoin(available="400", trading="300")
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float", funding_before=Decimal(400)))
+    assert t["status"] == SENT and t["moved_from_trading"] == "100" and t["funding_before"] == "400"
+    assert kucoin.trading == "200", "the 100 came from the trader's Trading account"
+    store.close()

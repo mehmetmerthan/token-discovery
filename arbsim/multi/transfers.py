@@ -165,7 +165,8 @@ class TransferExecutor:
             problem = f"{format_decimal(amount)} {currency} does not cover the {quotas.get('withdrawMinFee')} fee"
         problem = problem or self._clear(transfer)
         if not problem:
-            problem, moved = await self._make_available(currency, amount, quotas, precision)
+            problem, moved = await self._make_available(currency, amount, quotas, precision,
+                                                        funding_before or Decimal(0))
             if moved:
                 transfer["moved_from_trading"] = format_decimal(moved)
         if problem:
@@ -193,11 +194,13 @@ class TransferExecutor:
         return self.save(transfer, status=SENT, kucoin_id=answer["withdrawalId"], sent_at=self.clock())
 
     async def _make_available(self, currency: str, amount: Decimal, quotas: dict,
-                              precision: int) -> tuple[str, Decimal]:
-        """Make ``amount`` withdrawable: when KuCoin's quota says less is
-        available, move the shortfall from the Trading account to Funding
-        (FlexTransfers) and read the quota again.  Returns (problem, moved)."""
-        available = to_decimal(str(quotas.get("availableAmount") or "0"))
+                              precision: int, owners: Decimal = Decimal(0)) -> tuple[str, Decimal]:
+        """Make ``amount`` withdrawable without the owner's own coins: what
+        Funding already held before (``owners``) is not counted, and the
+        rest is moved from the Trading account to Funding (FlexTransfers),
+        then the quota is read again.  Returns (problem, moved).  (If KuCoin's
+        quota counts Trading too, nothing moves and KuCoin chooses the coins.)"""
+        available = to_decimal(str(quotas.get("availableAmount") or "0")) - owners
         if available >= amount:
             return "", Decimal(0)
         step = Decimal(1).scaleb(-precision)
@@ -215,7 +218,7 @@ class TransferExecutor:
         if answer.get("dry"):
             return "", short  # unarmed: the move is rehearsed with the withdrawal
         again = await self.funds.quotas(currency, self.chain)
-        now_available = to_decimal(str(again.get("availableAmount") or "0"))
+        now_available = to_decimal(str(again.get("availableAmount") or "0")) - owners
         if now_available < amount:
             return (f"KuCoin lets {format_decimal(now_available)} {currency} be withdrawn after moving "
                     f"{format_decimal(short)} from Trading, {format_decimal(amount)} asked"), short
