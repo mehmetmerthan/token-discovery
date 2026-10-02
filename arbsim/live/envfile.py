@@ -55,9 +55,10 @@ NO_FILE = "none"
 TEMPLATE = f"""# arbsim's keys. Paste each value after the = sign; no quotes needed.
 # Never put this file inside the project folder, and never paste a key into a chat.
 #
-# KuCoin API key: permissions General and Spot only (no Transfer/withdrawal),
-# restricted to this computer's IP address. The version is shown on KuCoin's
-# API Management page (new keys are 3).
+# KuCoin API key: permissions General, Spot, Withdraw (Transfer) and Universal
+# Transfer (FlexTransfers), nothing else; restricted to this computer's IP
+# address (KuCoin requires it for a key that can withdraw). The version is
+# shown on KuCoin's API Management page (new keys are 3).
 {KUCOIN_KEY}=
 {KUCOIN_SECRET}=
 {KUCOIN_PASSPHRASE}=

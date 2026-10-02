@@ -82,6 +82,28 @@ CREATE TABLE IF NOT EXISTS scores (
     row TEXT NOT NULL,
     PRIMARY KEY (t, route_id)
 );
+CREATE TABLE IF NOT EXISTS transfers (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    row TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transfers_status ON transfers (status);
+CREATE TABLE IF NOT EXISTS cycles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    route_id TEXT NOT NULL,
+    t REAL NOT NULL,
+    direction TEXT NOT NULL,
+    notional REAL NOT NULL,
+    pnl_usd REAL,
+    complete INTEGER NOT NULL,
+    exposed INTEGER NOT NULL,
+    row TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cycles_route_t ON cycles (route_id, t);
 """
 
 
@@ -278,6 +300,52 @@ class Store:
                 [(float(t), row["route_id"], int(row["rank"]), row.get("score"), _dumps(row)) for row in rows],
             )
         self.set_meta("scores_t", float(t))
+
+    # -- transfers (the trader's) ---------------------------------------------------
+
+    def save_transfer(self, transfer: dict) -> None:
+        """Write a transfer's whole state; called at every change, before the
+        step that follows it, so a crash leaves the last thing known."""
+        self.db.execute(
+            "INSERT INTO transfers (id, kind, currency, status, created_at, updated_at, row) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status = excluded.status, "
+            "updated_at = excluded.updated_at, row = excluded.row",
+            (transfer["id"], transfer["kind"], transfer["currency"], transfer["status"],
+             float(transfer["created_at"]), float(transfer["updated_at"]), _dumps(transfer)),
+        )
+
+    def transfers(self, statuses: Iterable[str] | None = None, since: float = 0.0) -> list[dict]:
+        query = "SELECT row FROM transfers WHERE created_at >= ?"
+        args: list = [since]
+        statuses = list(statuses or [])
+        if statuses:
+            query += f" AND status IN ({','.join('?' * len(statuses))})"
+            args.extend(statuses)
+        return [json.loads(row["row"]) for row in self.db.execute(query + " ORDER BY created_at", args)]
+
+    # -- live cycles (the trader's) -------------------------------------------------------
+
+    def add_cycle(self, route_id: str, t: float, direction: str, notional: float, pnl_usd: float | None,
+                  complete: bool, exposed: bool, row: dict) -> None:
+        self.db.execute(
+            "INSERT INTO cycles (route_id, t, direction, notional, pnl_usd, complete, exposed, row) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (route_id, float(t), direction, float(notional), pnl_usd, 1 if complete else 0, 1 if exposed else 0,
+             _dumps(row)),
+        )
+
+    def cycles(self, route_id: str | None = None, since: float = 0.0) -> list[dict]:
+        query = "SELECT * FROM cycles WHERE t >= ?"
+        args: list = [since]
+        if route_id is not None:
+            query += " AND route_id = ?"
+            args.append(route_id)
+        out = []
+        for row in self.db.execute(query + " ORDER BY t", args):
+            item = dict(row)
+            item["row"] = json.loads(item["row"])
+            out.append(item)
+        return out
 
     def latest_scores(self) -> tuple[float, list[dict]]:
         t = self.meta("scores_t")

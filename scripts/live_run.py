@@ -9,8 +9,9 @@ With ``--arm`` it trades, once all of this holds (``arbsim.live.runner.arming_ga
 
 * the wallet's key and the KuCoin key are set (``--env-file``, default
   ``C:\\Users\\<you>\\arbsim-keys\\.env``, or the environment);
-* KuCoin's preflight finds nothing wrong: General and Spot permissions only,
-  a Classic account on the global site, the clock in step -- read twice,
+* KuCoin's preflight finds nothing wrong: no permission beyond General, Spot,
+  Transfer and FlexTransfers, a Classic account on the global site, the clock
+  in step -- read twice,
   by the probe and by the trader that will place the orders;
 * the chain has a private send route; the audit log is readable and shows
   nothing open; the rails' books show no open position; today's loss is

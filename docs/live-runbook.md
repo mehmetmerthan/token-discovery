@@ -16,15 +16,15 @@ Commands run from `C:\Projects\Finance\token-discovery` in CMD, with
 
 **Once:**
 
-1. **KuCoin API key.** API Management, create a key with the **General** and
-   **Spot trading** permissions, and **Withdraw** (`Transfer` in the API)
-   for the multi-route system, which moves funds itself (KuCoin asks for an
-   IP whitelist on a key that can withdraw). Not Margin or Futures. Until
-   the multi-route system's transfer step lands, the single-route preflight
-   still refuses a key with Withdraw: use a General and Spot key for
-   `live_run` until then. Note its passphrase and version (new keys are 3).
-   "Pay fees with KCS" may be on: run with `--kcs-discount` (fee step 4
-   below).
+1. **KuCoin API key.** API Management, create a key with the **General**,
+   **Spot trading**, **Withdraw** (`Transfer` in the API) and **Universal
+   Transfer** (`FlexTransfers` in the API: moving funds between your own
+   Funding and Trading accounts) permissions. The multi-route system moves
+   funds itself; KuCoin requires an IP whitelist on any key that can
+   withdraw (its change log, 2026-08-12), so the key carries this machine's
+   IP. Not Margin, Futures or Earn: the preflight refuses those. Note its
+   passphrase and version (new keys are 3). "Pay fees with KCS" may be on:
+   run with `--kcs-discount` (fee step 4 below).
 2. **The key file** `%USERPROFILE%\arbsim-keys\.env`, created with empty
    values: `notepad %USERPROFILE%\arbsim-keys\.env`, paste the key, secret
    and passphrase after the `=` signs, save. It lives outside the project so
@@ -34,8 +34,9 @@ Commands run from `C:\Projects\Finance\token-discovery` in CMD, with
 3. **The wallet.** `python -m scripts.new_wallet` writes a new wallet's key
    into the key file and prints the address. The key file *is* the wallet:
    back it up. It never replaces a key already there.
-4. **Funding.** Nothing in the system moves money between the venues (the
-   key cannot withdraw, by design), so fund both once:
+4. **Funding.** The single-route `live_run` moves no money between the
+   venues (the multi-route trader does: `docs/multi-route-plan.md`), so for
+   it fund both once:
    - KuCoin, **Trading** account (deposits land in Funding; move them across
      inside KuCoin): USDT. At start the runner buys the WOD it needs there to
      hedge a buy on chain (about 1.04 × the notional), from this USDT, and
@@ -48,7 +49,8 @@ Commands run from `C:\Projects\Finance\token-discovery` in CMD, with
 **Each session:**
 
 1. `python -m scripts.kucoin_preflight --symbols WOD-USDT`: must end
-   `RESULT: PASS` (Classic account, global site, General and Spot only).
+   `RESULT: PASS` (Classic account, global site, no permission beyond
+   General, Spot, Transfer and FlexTransfers; `can withdraw` says which).
 2. A dry run, a few minutes, sends nothing:
    `python -m scripts.live_run --token WOD --pool 0xCF39e58ed4deCc9ef7Bdb2F9335602DC22BE99b4 --notional 10 --hours 0.1`
 3. Live: the same with `--arm` (the first time also `--max-cycles 1`). Read
@@ -165,16 +167,20 @@ and a tenth of a cent of KCS. It does not test a source of profit.
      anything else is checked (the preflight's refusal then says to set 3).
      When the key's record can be read, the preflight prints its own version
      (`apiVersion`) and refuses a mismatch with the exact value to set.
-2. **The KuCoin key has the General and Spot permissions and nothing else.**
+2. **The KuCoin key has General, Spot, Transfer and FlexTransfers, and
+   nothing else.**
    - KuCoin's API names the withdrawal permission `Transfer` ("Transfer
-     (Withdrawal)" in its change log); `InnerTransfer`, `Margin`, `Futures`,
-     `Unified` and `Earn` are the others. `kucoin_preflight` accepts only
-     `General` and `Spot` and refuses a key with any other permission,
-     including one KuCoin adds later. (Until 2026-09-29 it looked for the
-     word "withdraw" and would have passed a key with `Transfer`.)
-   - An IP whitelist containing only this machine's address. The preflight
-     prints `IP restricted yes`. KuCoin requires one for a key with
-     `Transfer`; a General and Spot key should still have it.
+     (Withdrawal)" in its change log) and the move between your own Funding
+     and Trading accounts `FlexTransfers` (`InnerTransfer` in some key
+     records); `Margin`, `Futures`, `Unified` and `Earn` are the others.
+     Since the owner's decision of 2026-10-02 the system withdraws and
+     deposits by itself, so `kucoin_preflight` accepts `General`, `Spot`,
+     `Transfer` and `FlexTransfers` (or `InnerTransfer`), says `can withdraw
+     yes` when it can, and refuses any other permission, including one
+     KuCoin adds later. (Until 2026-09-29 it looked for the word "withdraw";
+     from then until 2026-10-02 it refused any key that could withdraw.)
+   - An IP whitelist with this machine's address: KuCoin requires one on a
+     key with `Transfer`. The preflight prints `IP restricted yes`.
    - **A Classic account on KuCoin's global site.** The trader places and
      reads orders through KuCoin's current spot order API,
      `/api/v1/hf/orders*` (ported on 2026-09-29; the `/api/v1/orders` family
@@ -260,7 +266,8 @@ full output of each one.
    It must end `RESULT: PASS`. Send back the whole output; the lines that
    matter are `site` (must be `global`), `account mode` (must be
    `CLASSIC`), `account type` (the `hf/accounts/opened` flag and where the
-   balances are), `permissions` (General and Spot only), `key version`, and
+   balances are), `permissions` (General, Spot, Transfer, FlexTransfers at
+   most), `key version`, and
    the `taker fee` line with any WARNING under it. **Run it again on the day
    of the test, immediately before step 5**: KuCoin moves accounts to the
    Unified mode from October 2026, and a migrated account is refused (the
@@ -760,8 +767,10 @@ RPC client (`eth_getLogs`, `eth_getTransactionByHash`).
 
 **This port** (KuCoin's current API, `docs/research/kucoin-port-2026-09-29.md`):
 
-- **Key permissions are an allowlist**: General and Spot only. KuCoin calls
-  withdrawal `Transfer`, which the old check (the word "withdraw") passed.
+- **Key permissions are an allowlist**: General and Spot then; since
+  2026-10-02 also Transfer (withdrawal) and FlexTransfers, for the
+  multi-route system's own transfers. KuCoin calls withdrawal `Transfer`,
+  which the old check (the word "withdraw") passed.
 - **Orders on `/api/v1/hf/orders*`.** The hedge is placed with
   `POST /api/v1/hf/orders/sync` (same body), whose answer says `done` and
   how much matched; the order is read back with

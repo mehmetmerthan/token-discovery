@@ -1,0 +1,320 @@
+"""Step 5, transfers: each one written down before it is sent, followed to the
+end, and never sent twice."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from decimal import Decimal
+
+import pytest
+
+from arbsim.live.credentials import KuCoinCredentials
+from arbsim.live.evm_trade import SwapResult
+from arbsim.live.kucoin_trade import KuCoinTrader
+from arbsim.live.safety import SafetyRails
+from arbsim.multi.funds import KuCoinFunds, find_deposit, find_withdrawal
+from arbsim.multi.store import Store
+from arbsim.multi.transfers import (
+    CONFIRMED,
+    CREDITED,
+    DEPOSIT,
+    FAILED,
+    REHEARSED,
+    SENT,
+    UNCERTAIN,
+    WITHDRAW,
+    CurrencyFacts,
+    SideTarget,
+    TransferExecutor,
+    rotation,
+    track_lows,
+)
+
+CREDS = KuCoinCredentials(key="apikey", secret="apisecret", passphrase="passphrase")
+WALLET = "0x" + "ab" * 20
+KUCOIN_DEPOSIT = "0x" + "cd" * 20
+USDT = "0x55d398326f99059ff775485246999027b3197955"
+
+
+class KuCoin:
+    """KuCoin's funding endpoints as documented; records every request."""
+
+    def __init__(self, *, withdraw_enabled=True, available="500", withdraw_answer="ok", history=None,
+                 deposits=None, addresses=None, withdrawal_status="SUCCESS"):
+        self.withdraw_enabled, self.available = withdraw_enabled, available
+        self.withdraw_answer = withdraw_answer
+        self.history = history if history is not None else []
+        self.deposits = deposits if deposits is not None else []
+        self.addresses = addresses if addresses is not None else [
+            {"address": "0x" + "ee" * 20, "memo": "", "chainId": "bsc", "to": "MAIN", "currency": "USDT"},
+            {"address": KUCOIN_DEPOSIT, "memo": "", "chainId": "bsc", "to": "TRADE", "currency": "USDT"}]
+        self.withdrawal_status = withdrawal_status
+        self.requests: list[tuple[str, str, dict | None]] = []
+
+    def request(self, method, url, data=None, headers=None):
+        endpoint = url.split("api.kucoin.com", 1)[1]
+        body = json.loads(data) if data else None
+        self.requests.append((method, endpoint, body))
+        kucoin = self
+
+        class _Response:
+            def __init__(self, body, status=200):
+                self.body, self.status = body, status
+
+            async def json(self, content_type=None):
+                return self.body
+
+        class _Context:
+            async def __aenter__(self_inner):
+                if method == "POST" and endpoint == "/api/v3/withdrawals" and kucoin.withdraw_answer == "lost":
+                    raise asyncio.TimeoutError("read timed out")
+                return _Response(kucoin.answer(method, endpoint, body))
+
+            async def __aexit__(self_inner, *exc):
+                return False
+
+        return _Context()
+
+    def answer(self, method, endpoint, body):
+        ok = lambda data: {"code": "200000", "data": data}  # noqa: E731
+        path = endpoint.split("?", 1)[0]
+        if path == "/api/v1/withdrawals/quotas":
+            return ok({"currency": "USDT", "availableAmount": self.available, "remainAmount": "100000",
+                       "withdrawMinFee": "1", "innerWithdrawMinFee": "0", "withdrawMinSize": "10",
+                       "isWithdrawEnabled": self.withdraw_enabled, "precision": 6, "chain": "BEP20",
+                       "limitBTCAmount": "0", "usedBTCAmount": "0", "quotaCurrency": "USDT",
+                       "limitQuotaCurrencyAmount": "0", "usedQuotaCurrencyAmount": "0", "lockedAmount": "0"})
+        if method == "POST" and path == "/api/v3/withdrawals":
+            if self.withdraw_answer == "refused":
+                return {"code": "429000", "msg": "Too many requests"}
+            self.history.append({"id": "w1", "currency": body["currency"], "chain": "bsc", "status": "PROCESSING",
+                                 "address": body["toAddress"], "amount": body["amount"], "fee": "1",
+                                 "walletTxId": None, "remark": body["remark"], "createdAt": 0})
+            return ok({"withdrawalId": "w1"})
+        if method == "GET" and path == "/api/v1/withdrawals":
+            return ok({"currentPage": 1, "pageSize": 100, "totalNum": len(self.history), "totalPage": 1,
+                       "items": self.history})
+        if method == "GET" and path.startswith("/api/v1/withdrawals/"):
+            item = dict(self.history[0])
+            item["status"] = self.withdrawal_status
+            item["walletTxId"] = "0x" + "77" * 32 if self.withdrawal_status == "SUCCESS" else None
+            return ok(item)
+        if method == "GET" and path == "/api/v3/deposit-addresses":
+            return ok(self.addresses)
+        if method == "GET" and path == "/api/v1/deposits":
+            return ok({"currentPage": 1, "pageSize": 100, "totalNum": len(self.deposits), "totalPage": 1,
+                       "items": self.deposits})
+        raise AssertionError(f"unexpected {method} {endpoint}")
+
+
+class Wallet:
+    """``EvmTrader.transfer_token`` as a fake: what the chain would say."""
+
+    def __init__(self, result: SwapResult) -> None:
+        self.result, self.calls = result, []
+
+    async def transfer_token(self, chain, token, to, amount_raw, notional_usd):
+        self.calls.append((chain, token, to, amount_raw, notional_usd))
+        return self.result
+
+
+class Rpc:
+    def __init__(self, status="0x1") -> None:
+        self.status = status
+
+    async def receipt(self, chain, tx_hash):
+        return {"status": self.status, "transactionHash": tx_hash}
+
+
+async def no_sleep(seconds):
+    return None
+
+
+def executor(tmp_path, kucoin: KuCoin, armed=True, wallet=None, max_transfer=250.0):
+    rails = SafetyRails(tmp_path / "live", armed=armed, max_transfer_usd=max_transfer)
+    trader = KuCoinTrader(kucoin, CREDS, armed=armed, rails=rails if armed else None)
+    store = Store(tmp_path / "s.db")
+    run = TransferExecutor(store=store, funds=KuCoinFunds(trader), evm=wallet or Wallet(SwapResult()), rpc=Rpc(),
+                           rails=rails, wallet_address=WALLET, sleep=no_sleep)
+    return run, store, rails
+
+
+def test_a_withdrawal_is_written_down_sent_once_and_followed_to_the_wallet(tmp_path):
+    kucoin = KuCoin()
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100.1234567"), 100.12, "float"))
+    assert t["status"] == SENT and t["kucoin_id"] == "w1"
+    posts = [r for r in kucoin.requests if r[0] == "POST"]
+    assert len(posts) == 1
+    body = posts[0][2]
+    assert body == {"currency": "USDT", "toAddress": WALLET, "amount": "100.123456", "withdrawType": "ADDRESS",
+                    "chain": "bsc", "isInner": False, "remark": t["remark"], "feeDeductType": "INTERNAL"}
+    audit = [json.loads(line) for line in rails.audit_path.read_text().splitlines()]
+    assert [a.get("stage") for a in audit if a["event"] == "withdraw"] == ["intent", "sent"]
+    assert [(h["from"], h["to"]) for h in t["history"]] == [("planned", "sending"), ("sending", "sent")]
+    t = asyncio.run(run.advance(t))
+    assert t["status"] == CONFIRMED and t["tx_hash"] == "0x" + "77" * 32
+    t = asyncio.run(run.advance(t))
+    assert t["status"] == CREDITED
+    assert store.transfers([CREDITED])[0]["id"] == t["id"]
+    store.close()
+
+
+@pytest.mark.parametrize("kucoin, amount, why", [
+    (KuCoin(withdraw_enabled=False), "100", "closed"),
+    (KuCoin(), "5", "minimum"),
+    (KuCoin(available="50"), "100", "lets 50"),
+])
+def test_a_withdrawal_kucoin_would_refuse_is_never_sent(tmp_path, kucoin, amount, why):
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal(amount), float(amount), "float"))
+    assert t["status"] == FAILED and why in t["reason"]
+    assert not [r for r in kucoin.requests if r[0] == "POST"]
+    store.close()
+
+
+def test_the_rails_cap_a_transfer(tmp_path):
+    kucoin = KuCoin()
+    run, store, rails = executor(tmp_path, kucoin, max_transfer=50.0)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == FAILED and "per-transfer cap" in t["reason"]
+    assert not [r for r in kucoin.requests if r[0] == "POST"]
+    store.close()
+
+
+def test_a_lost_answer_is_found_by_its_remark_and_not_sent_again(tmp_path):
+    kucoin = KuCoin(withdraw_answer="lost")   # the POST's answer never arrives
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == UNCERTAIN, "nothing in the history: it stays uncertain"
+    assert rails.is_halted()[0] and "never sent again" in rails.is_halted()[1]
+    assert len([r for r in kucoin.requests if r[0] == "POST"]) == 1
+    # had KuCoin listed it, the lookup would have found it
+    kucoin.history.append({"id": "w9", "address": WALLET, "amount": "100", "remark": t["remark"],
+                           "status": "PROCESSING"})
+    found = asyncio.run(run.resolve_withdrawal(t))
+    assert found["status"] == SENT and found["kucoin_id"] == "w9"
+    assert len([r for r in kucoin.requests if r[0] == "POST"]) == 1
+    store.close()
+
+
+def test_a_refusal_that_proves_nothing_was_created_fails_without_a_halt(tmp_path):
+    kucoin = KuCoin(withdraw_answer="refused")
+    run, store, rails = executor(tmp_path, kucoin)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == FAILED and "refused" in t["reason"]
+    assert not rails.is_halted()[0]
+    store.close()
+
+
+def test_unarmed_nothing_is_sent(tmp_path):
+    kucoin = KuCoin()
+    run, store, rails = executor(tmp_path, kucoin, armed=False)
+    t = asyncio.run(run.withdraw("USDT", Decimal("100"), 100.0, "float"))
+    assert t["status"] == REHEARSED and t["request"]["amount"] == "100"
+    assert not [r for r in kucoin.requests if r[0] == "POST"]
+    store.close()
+
+
+def test_a_deposit_goes_to_the_trading_address_and_is_credited_by_its_hash(tmp_path):
+    tx = "0x" + "99" * 32
+    kucoin = KuCoin(deposits=[{"currency": "USDT", "status": "SUCCESS", "walletTxId": tx, "amount": "40",
+                               "fee": "0"}])
+    wallet = Wallet(SwapResult(tx_hash=tx, sent=True, mined=True, succeeded=True, block_number=7))
+    run, store, rails = executor(tmp_path, kucoin, wallet=wallet)
+    t = asyncio.run(run.deposit("USDT", USDT, 18, Decimal("40"), 40.0, "float"))
+    assert t["status"] == CONFIRMED and t["address"] == KUCOIN_DEPOSIT
+    assert wallet.calls == [("bsc", USDT, KUCOIN_DEPOSIT, 40 * 10**18, 40.0)]
+    t = asyncio.run(run.advance(t))
+    assert t["status"] == CREDITED
+    assert store.meta("deposit_addresses") == {"USDT": KUCOIN_DEPOSIT}
+    store.close()
+
+
+@pytest.mark.parametrize("result, status", [
+    (SwapResult(sent=True, unknown=True, tx_hash="0x" + "11" * 32, reason="no receipt"), UNCERTAIN),
+    (SwapResult(sent=True, mined=True, succeeded=False, tx_hash="0x" + "12" * 32, reason="reverted"), FAILED),
+    (SwapResult(sent=False, reason="not armed", rehearsed=[{"tx_hash": "0x" + "13" * 32}]), REHEARSED),
+    (SwapResult(sent=False, reason="deposit reverts on estimate"), FAILED),
+])
+def test_what_the_chain_says_about_a_deposit(tmp_path, result, status):
+    run, store, rails = executor(tmp_path, KuCoin(), wallet=Wallet(result))
+    t = asyncio.run(run.deposit("USDT", USDT, 18, Decimal("40"), 40.0, "float"))
+    assert t["status"] == status
+    store.close()
+
+
+def test_a_deposit_kucoin_holds_back_halts(tmp_path):
+    tx = "0x" + "98" * 32
+    kucoin = KuCoin(deposits=[{"currency": "USDT", "status": "TRM_MGT_REJECTED", "walletTxId": tx}])
+    run, store, rails = executor(tmp_path, kucoin, wallet=Wallet(SwapResult(tx_hash=tx, sent=True, mined=True,
+                                                                            succeeded=True)))
+    t = asyncio.run(run.deposit("USDT", USDT, 18, Decimal("40"), 40.0, "float"))
+    t = asyncio.run(run.advance(t))
+    assert t["status"] == UNCERTAIN and rails.is_halted()[0]
+    store.close()
+
+
+def test_matching_kucoins_records():
+    items = [{"remark": "arbsimx", "address": WALLET.upper().replace("0X", "0x"), "amount": "100.000000"},
+             {"remark": "arbsimx", "address": "0x" + "00" * 20, "amount": "100"}]
+    assert find_withdrawal(items, "arbsimx", WALLET, Decimal("100")) is items[0]
+    assert find_withdrawal(items, "other", WALLET, Decimal("100")) is None
+    assert find_deposit([{"walletTxId": "0xABC@3"}], "0xabc") is not None
+
+
+# -- the rotation -------------------------------------------------------------------
+
+
+FACTS = {"WOD": CurrencyFacts(True, True, Decimal(90), Decimal(180)),
+         "USDT": CurrencyFacts(True, True, Decimal(1), Decimal(10)),
+         "BNB": CurrencyFacts(True, True, Decimal("0.0005"), Decimal("0.002"))}
+WOD_TARGET = SideTarget("WOD", wallet_target=Decimal(6000), kucoin_target=Decimal(6000), floor=Decimal(3000),
+                        price_usd=0.0057, token="0xwod", purpose="kucoin:WOD-USDT:bsc:0xp")
+
+
+def test_a_wallet_side_low_long_enough_is_refilled_from_kucoin():
+    intents = rotation([WOD_TARGET], {"WOD": Decimal(1000)}, {"WOD": Decimal(11000)}, FACTS, set(),
+                       {"wallet:WOD": 0.0}, now=700.0, patience_s=600.0, max_transfer_usd=250.0)
+    assert len(intents) == 1 and intents[0].kind == WITHDRAW
+    assert intents[0].amount == Decimal(5000 + 90)   # to its target, the fee on top
+    early = rotation([WOD_TARGET], {"WOD": Decimal(1000)}, {"WOD": Decimal(11000)}, FACTS, set(),
+                     {"wallet:WOD": 300.0}, now=700.0, patience_s=600.0, max_transfer_usd=250.0)
+    assert early == [], "not low for long enough: a cycle the other way may refill it"
+
+
+def test_a_kucoin_side_low_is_refilled_by_a_deposit():
+    intents = rotation([WOD_TARGET], {"WOD": Decimal(10000)}, {"WOD": Decimal(500)}, FACTS, set(),
+                       {"kucoin:WOD": 0.0}, now=700.0, patience_s=600.0, max_transfer_usd=250.0)
+    assert intents[0].kind == DEPOSIT and intents[0].amount == Decimal(5500)
+
+
+def test_nothing_moves_that_kucoin_would_refuse_or_the_cap_forbids():
+    busy = rotation([WOD_TARGET], {"WOD": Decimal(0)}, {"WOD": Decimal(11000)}, FACTS, {"WOD"},
+                    {"wallet:WOD": 0.0}, now=700.0, patience_s=0.0, max_transfer_usd=250.0)
+    assert busy == []
+    thin = rotation([WOD_TARGET], {"WOD": Decimal(0)}, {"WOD": Decimal(3100)}, FACTS, set(),
+                    {"wallet:WOD": 0.0}, now=700.0, patience_s=0.0, max_transfer_usd=250.0)
+    assert thin == [], "KuCoin can spare 100, under the 180 minimum"
+    capped = rotation([WOD_TARGET], {"WOD": Decimal(0)}, {"WOD": Decimal(50000)}, FACTS, set(),
+                      {"wallet:WOD": 0.0}, now=700.0, patience_s=0.0, max_transfer_usd=10.0)
+    assert capped[0].usd <= 10.0 + 1e-9
+
+
+def test_gas_money_is_only_ever_withdrawn():
+    bnb = SideTarget("BNB", wallet_target=Decimal("0.004"), kucoin_target=Decimal(0), floor=Decimal("0.002"),
+                     price_usd=770.0, deposit=False)
+    intents = rotation([bnb], {"BNB": Decimal("0.001")}, {"BNB": Decimal("0.01")}, FACTS, set(), {}, now=0.0,
+                       patience_s=0.0, max_transfer_usd=250.0)
+    assert intents[0].kind == WITHDRAW and intents[0].amount == Decimal("0.0035")
+    assert rotation([bnb], {"BNB": Decimal("0.01")}, {"BNB": Decimal(0)}, FACTS, set(), {}, now=0.0,
+                    patience_s=0.0, max_transfer_usd=250.0) == []
+
+
+def test_lows_are_tracked_from_when_they_began():
+    lows = track_lows([WOD_TARGET], {"WOD": Decimal(1000)}, {"WOD": Decimal(9000)}, {}, now=5.0)
+    assert lows == {"wallet:WOD": 5.0}
+    lows = track_lows([WOD_TARGET], {"WOD": Decimal(1000)}, {"WOD": Decimal(9000)}, lows, now=9.0)
+    assert lows == {"wallet:WOD": 5.0}
+    assert track_lows([WOD_TARGET], {"WOD": Decimal(4000)}, {"WOD": Decimal(9000)}, lows, now=12.0) == {}

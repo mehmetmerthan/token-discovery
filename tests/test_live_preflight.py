@@ -15,8 +15,10 @@ KuCoin's research of 2026-09-29 (``docs/research/kucoin-api-2026.md``)
 changed three things here.  The permission check was a search for the word
 "withdraw", and KuCoin calls its withdrawal permission ``Transfer``: a key
 that could withdraw passed, and the fixtures used a made-up "Withdrawal".
-It is an allowlist now -- General and Spot, nothing else -- and the fixtures
-use KuCoin's own values.  The high-frequency flag no longer refuses an
+It is an allowlist now, and the fixtures use KuCoin's own values.  Since the
+owner's decision of 2026-10-02 (the system moves its own funds) the list is
+General, Spot, Transfer and FlexTransfers (InnerTransfer, the name the key's
+record has also used); everything else is refused.  The high-frequency flag no longer refuses an
 account: every classic account orders through ``/api/v1/hf/orders``, and the
 flag only says whether its balances are under ``trade_hf`` or ``trade``.  And
 two refusals are new: an account in the Unified (UTA) mode, which orders
@@ -217,36 +219,36 @@ class TestThePreflight:
         assert all(method == "GET" for method, _, _ in account.requests)
 
     @pytest.mark.asyncio
-    async def test_a_key_that_can_withdraw_is_refused_and_no_order_follows(self):
-        """KuCoin reports the withdrawal permission as Transfer."""
-        account = Account(permission="General,Spot,Transfer", accept_orders=True)
+    async def test_a_key_that_can_withdraw_passes_and_says_so(self):
+        """The owner decided on 2026-10-02 that the system moves its own
+        funds: Transfer (KuCoin's name for withdrawal) and FlexTransfers
+        (Funding <-> Trading) pass, and the report says the key can withdraw."""
+        account = Account(permission="General,Spot,Transfer,FlexTransfers", accept_orders=True)
+        trader = KuCoinTrader(account, CREDS, armed=False)
+        report = await trader.preflight(["POP-USDT"])
+        assert report.ok, report.problems
+        assert report.can_withdraw is True
+        assert report.refused_permissions == []
+        assert trader.key_refusal == ""
+
+    @pytest.mark.asyncio
+    async def test_a_margin_key_is_still_refused_and_no_order_follows(self):
+        account = Account(permission="General,Spot,Transfer,Margin", accept_orders=True)
         trader = KuCoinTrader(account, CREDS, armed=True, rails=OpenRails())
         report = await trader.preflight(["POP-USDT"])
         assert report.ok is False
-        assert report.can_withdraw is True
-        assert report.refused_permissions == ["Transfer"]
-        assert "withdraw" in report.problems[0] and "Transfer" in report.problems[0]
+        assert report.refused_permissions == ["Margin"]
+        assert "Margin" in report.problems[0]
         with pytest.raises(OrderRejected, match="preflight"):
             await trader.place_limit_ioc("POP-USDT", "sell", 1000, 0.05, client_id="h1")
         assert all(method == "GET" for method, _, _ in account.requests)
 
     @pytest.mark.asyncio
-    async def test_a_universal_transfer_key_is_refused_though_it_cannot_withdraw(self):
-        """InnerTransfer moves funds between accounts, not off the exchange;
-        the allowlist refuses it all the same."""
-        trader = KuCoinTrader(Account(permission="General,Spot,InnerTransfer"), CREDS, armed=False)
-        report = await trader.preflight(["POP-USDT"])
-        assert report.can_withdraw is False
-        assert report.refused_permissions == ["InnerTransfer"]
-        assert "InnerTransfer" in trader.key_refusal
-        with pytest.raises(OrderRejected, match="preflight"):
-            await trader.place_limit_ioc("POP-USDT", "sell", 1000, 0.05)
-
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("permission, refused", [
-        ("General,Spot,Transfer", ["Transfer"]),
-        ("General,Spot,InnerTransfer", ["InnerTransfer"]),
-        ("General,Spot,FlexTransfers", ["FlexTransfers"]),
+        ("General,Spot,Transfer", []),
+        ("General,Spot,InnerTransfer", []),
+        ("General,Spot,FlexTransfers", []),
+        ("General,Spot,Transfer,FlexTransfers", []),
         ("General,Spot,Margin", ["Margin"]),
         ("General,Spot,Futures", ["Futures"]),
         ("General,Spot,Unified", ["Unified"]),
@@ -254,14 +256,17 @@ class TestThePreflight:
         ("General,Spot,SomethingKuCoinAddsLater", ["SomethingKuCoinAddsLater"]),
         # KuCoin's own example record
         ("General,Futures,Unified,Spot,Earn,InnerTransfer,Margin",
-         ["Futures", "Unified", "Earn", "InnerTransfer", "Margin"]),
+         ["Futures", "Unified", "Earn", "Margin"]),
     ])
-    async def test_any_permission_but_general_and_spot_is_refused(self, permission, refused):
+    async def test_only_the_allowlist_passes(self, permission, refused):
         trader = KuCoinTrader(Account(permission=permission), CREDS, armed=False)
         report = await trader.preflight(["POP-USDT"])
-        assert report.ok is False
         assert report.refused_permissions == refused
-        assert "beyond General and Spot" in trader.key_refusal
+        if refused:
+            assert report.ok is False
+            assert "beyond General, Spot, Transfer and FlexTransfers" in trader.key_refusal
+        else:
+            assert report.ok, report.problems
 
     @pytest.mark.asyncio
     async def test_the_allowlist_ignores_case_and_spacing(self):
@@ -392,7 +397,7 @@ class TestTheCycleHearsTheRefusal:
     async def test_a_refused_key_stops_the_cycle_before_the_swap(self):
         """A hedge that will be refused after the swap is an unhedged
         position; the same refusal before it costs nothing."""
-        account = Account(permission="General,Spot,Transfer")
+        account = Account(permission="General,Spot,Margin")
         cex = KuCoinTrader(account, CREDS, armed=False)
         await cex.preflight(["POP-USDT"])
 
@@ -454,15 +459,24 @@ class TestTheCommand:
         assert "WARNINGS" in text and "holds no KCS" in text
 
     @pytest.mark.asyncio
-    async def test_it_fails_a_key_that_can_withdraw(self):
+    async def test_it_passes_a_key_that_can_withdraw_and_shows_it(self):
         from scripts.kucoin_preflight import run
 
         status, lines = await run(
-            Account(permission="General,Spot,Transfer"), CREDS, ["POP-USDT"], {}
+            Account(permission="General,Spot,Transfer,FlexTransfers"), CREDS, ["POP-USDT"], {}
+        )
+        assert status == 0
+        assert any("can withdraw" in line and "yes" in line for line in lines)
+
+    @pytest.mark.asyncio
+    async def test_it_fails_a_key_with_a_permission_outside_the_allowlist(self):
+        from scripts.kucoin_preflight import run
+
+        status, lines = await run(
+            Account(permission="General,Spot,Transfer,Futures"), CREDS, ["POP-USDT"], {}
         )
         assert status == 1
-        assert any("withdraw" in line for line in lines)
-        assert any("refused: Transfer" in line for line in lines)
+        assert any("refused: Futures" in line for line in lines)
 
     @pytest.mark.asyncio
     async def test_it_fails_a_unified_account_and_a_turkiye_key(self):

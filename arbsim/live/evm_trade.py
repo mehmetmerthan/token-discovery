@@ -67,7 +67,7 @@ from ..exchanges.evm_rpc import (
 )
 from . import journal
 from .dex_quote import ROUTERS, SOLIDLY_ROUTERS, decode_amounts_out
-from .safety import APPROVAL, CANCEL, SWAP, LimitBreached, TradingHalted
+from .safety import APPROVAL, CANCEL, SWAP, TRANSFER, LimitBreached, TradingHalted
 from .wallet import Wallet
 
 logger = logging.getLogger(__name__)
@@ -277,6 +277,7 @@ class PrivateSendRpc(LiveRpc):
 # -- ERC20 ------------------------------------------------------------------
 
 SELECTOR_APPROVE = selector("approve(address,uint256)")
+SELECTOR_TRANSFER = selector("transfer(address,uint256)")
 SELECTOR_ALLOWANCE = selector("allowance(address,address)")
 SELECTOR_BALANCE_OF = selector("balanceOf(address)")
 SELECTOR_DECIMALS = selector("decimals()")
@@ -523,6 +524,11 @@ def _word(value: int) -> str:
 
 def encode_approve(spender: str, amount: int) -> str:
     return SELECTOR_APPROVE + _clean(spender).rjust(64, "0") + _word(amount)
+
+
+def encode_transfer(to: str, amount: int) -> str:
+    """ERC-20 ``transfer(to, amount)``: a deposit of our own tokens."""
+    return SELECTOR_TRANSFER + _clean(to).rjust(64, "0") + _word(amount)
 
 
 def encode_allowance(owner: str, spender: str) -> str:
@@ -1164,6 +1170,23 @@ class EvmTrader:
             notional_usd=0.0,
         )
 
+    async def transfer_token(
+        self, chain: str, token: str, to: str, amount_raw: int, notional_usd: float
+    ) -> SwapResult:
+        """Send ``amount_raw`` of our own ``token`` to ``to``: the deposit leg
+        of a rotation, to an address KuCoin gave for this currency and chain.
+
+        Built, estimated, signed and broadcast exactly as a swap is -- the
+        hash on the audit log before anything leaves, the private relay,
+        the receipt -- and booked by the rails as a transfer, capped on its
+        own.  The estimate runs the transfer against the chain first, so a
+        balance too small is refused before anything is signed."""
+        if amount_raw <= 0:
+            raise UnsafePlan(f"a transfer of {amount_raw} is not a transfer")
+        _clean(to), _clean(token)  # each raises on anything but an address
+        return await self._send(chain, to=token, data=encode_transfer(to, amount_raw), label="deposit",
+                                notional_usd=notional_usd, kind=TRANSFER)
+
     # -- the swap -----------------------------------------------------------
 
     async def simulate(self, plan: SwapPlan, router: str) -> int:
@@ -1376,18 +1399,20 @@ class EvmTrader:
         *,
         wait_until: float | None = None,
         deadline: int | None = None,
+        kind: str | None = None,
     ) -> SwapResult:
         """Build, estimate, sign and -- only if armed -- broadcast.
 
         The unarmed path stops at the last possible moment, after the
         transaction has been fully built, estimated and signed.  Stopping
         earlier would leave the expensive parts untested precisely in the
-        rehearsal meant to test them.
+        rehearsal meant to test them.  ``kind`` is what the rails book it
+        as; by default an approval or a swap, from the label.
         """
         # Read once, before any await, so the decision this send acts on is
         # the one that was true when it started.
         armed = self.armed
-        kind = APPROVAL if label == "approve" else SWAP
+        kind = kind or (APPROVAL if label == "approve" else SWAP)
         await self._check_send_route(chain)
         if self.rails is not None:
             # Unarmed, every cap but arming is still checked, so a rehearsal

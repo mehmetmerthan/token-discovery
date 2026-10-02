@@ -6,13 +6,15 @@ history and in the process list where any other user on the machine can read
 it. The environment is not perfect either, but it is the least bad of the
 three and it is what every exchange SDK expects.
 
-The API key must carry KuCoin's **General and Spot permissions and nothing
-else**. Withdrawal is a separate permission, which KuCoin's API calls
-``Transfer``; ``InnerTransfer``, ``Margin``, ``Futures``, ``Unified`` and
-``Earn`` are others. Leaving them off means a compromised key, or a bug in
-this code, cannot move funds off the exchange. That single setting is worth
-more than everything in ``safety.py``, and ``kucoin_preflight`` refuses a
-key with any permission but those two.
+The API key carries KuCoin's **General, Spot, Transfer and FlexTransfers
+permissions and nothing else**. ``Transfer`` is KuCoin's name for withdrawal
+and ``FlexTransfers`` moves funds between the account's own Funding and
+Trading accounts: since 2026-10-02 the multi-route system moves its funds
+itself (the owner's decision), so both are allowed, and KuCoin requires an
+IP whitelist on a key that can withdraw.  ``Margin``, ``Futures``,
+``Unified`` and ``Earn`` stay off, and ``kucoin_preflight`` refuses a key
+with any of them, or with any permission KuCoin adds later.  Withdrawals go
+only to the configured wallet (``arbsim.multi.transfers``).
 """
 
 from __future__ import annotations
@@ -113,6 +115,6 @@ def require_kucoin(environ: dict | None = None) -> KuCoinCredentials:
     raise MissingCredentials(
         "live trading needs KuCoin credentials in the environment; missing: "
         + ", ".join(missing)
-        + ".\nCreate a key with the General and Spot permissions only -- no Transfer "
-        "(withdrawal) and nothing else."
+        + ".\nCreate a key with the General, Spot, Withdraw (Transfer) and Universal Transfer "
+        "(FlexTransfers) permissions and nothing else."
     )

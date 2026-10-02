@@ -58,7 +58,8 @@ SWAP = "swap"
 APPROVAL = "approval"
 HEDGE = "hedge"
 CANCEL = "cancel"
-KINDS = (SWAP, APPROVAL, HEDGE, CANCEL)
+TRANSFER = "transfer"
+KINDS = (SWAP, APPROVAL, HEDGE, CANCEL, TRANSFER)
 """What a transaction or order does to the books.
 
 A *swap* opens a position and spends notional.  An *approval* spends gas
@@ -71,6 +72,11 @@ closing.  A *cancel* is a zero-value transfer to ourselves at the nonce of
 a transaction that is stuck: once mined, the stuck one never can be.  It
 is how a halted bot takes back a swap whose outcome is unknown, so the halt
 and the limits that exist to stop new risk do not stop it; arming does.
+A *transfer* moves the system's own funds between its own venues -- KuCoin
+to the wallet (a withdrawal) or back (a deposit): it opens no position and
+spends no trading notional, so it is capped on its own (``max_transfer_usd``)
+and counts toward the day's orders; the halt, arming and the loss limit bind
+it like a swap.
 """
 
 HEDGE_CAP_TOLERANCE = 0.05
@@ -248,6 +254,8 @@ class SafetyRails:
     max_open_positions: int = 1
     max_daily_loss_usd: float = 25.0
     max_orders_per_day: int = 100
+    max_transfer_usd: float = 250.0
+    """The largest single movement of our own funds between the venues."""
     exposure: Exposure = field(default_factory=Exposure)
     _halted_reason: str = ""
     audit_path: Path = field(init=False, repr=False, compare=False, default=None)
@@ -428,6 +436,13 @@ class SafetyRails:
 
         if notional_usd <= 0:
             raise LimitBreached(f"non-positive notional {notional_usd}")
+        if kind == TRANSFER:
+            if notional_usd > self.max_transfer_usd:
+                raise LimitBreached(
+                    f"a ${notional_usd:,.2f} transfer exceeds the ${self.max_transfer_usd:,.2f} "
+                    "per-transfer cap"
+                )
+            return
         cap = self.max_trade_usd * (1.0 + HEDGE_CAP_TOLERANCE if kind == HEDGE else 1.0)
         if notional_usd > cap:
             raise LimitBreached(

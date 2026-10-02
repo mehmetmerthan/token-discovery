@@ -128,18 +128,23 @@ matching engine to accept one.  Which of 102421, 200004 and 400100 the
 ``/api/v1/hf/orders`` family actually returns for a short balance is not
 documented per endpoint; all three are here."""
 
-ALLOWED_PERMISSIONS = frozenset({"general", "spot"})
+ALLOWED_PERMISSIONS = frozenset({"general", "spot", "transfer", "flextransfers", "innertransfer"})
 """The only key permissions the preflight accepts, compared without case.
 
 KuCoin states a key's permissions as one comma-separated string whose
 possible values are "General, Spot, Margin, Unified, Futures, InnerTransfer,
 Transfer, Earn" (``GET /api/v1/user/api-key``).  ``Transfer`` is the
 withdrawal permission ("Transfer (Withdrawal)" in KuCoin's change log of
-2026-02-15) and ``InnerTransfer`` the universal transfer between accounts;
-older keys also carried ``FlexTransfers``.  An allowlist, because a denylist
-must know every name KuCoin will ever use: the preflight looked for the word
-"withdraw" and passed a key whose withdrawal permission is called
-``Transfer``."""
+2026-02-15); ``FlexTransfers`` is what KuCoin's Flex Transfer between the
+account's own Funding and Trading accounts requires
+(``POST /api/v3/accounts/universal-transfer``), and ``InnerTransfer`` the
+name the key's record has also used for it.  The owner decided on
+2026-10-02 that the system moves its funds itself, so these three pass
+beside General and Spot, and the report says plainly that the key can
+withdraw.  Margin, Futures, Unified, Earn and anything KuCoin adds later
+are refused.  An allowlist, because a denylist must know every name KuCoin
+will ever use: the preflight once looked for the word "withdraw" and passed
+a key whose withdrawal permission is called ``Transfer``."""
 
 WITHDRAWAL_PERMISSIONS = frozenset({"transfer", "withdraw", "withdrawal"})
 """Permission names that move funds off the exchange, for the report's
@@ -295,7 +300,7 @@ class Preflight:
     key_remark: str = ""
     permissions: list[str] = field(default_factory=list)
     refused_permissions: list[str] = field(default_factory=list)
-    """Every permission outside General and Spot; any one refuses the key."""
+    """Every permission outside ``ALLOWED_PERMISSIONS``; any one refuses the key."""
     can_withdraw: bool | None = None
     ip_restricted: bool | None = None
     balances: dict[str, Decimal] = field(default_factory=dict)
@@ -1006,10 +1011,10 @@ class KuCoinTrader:
 
         The key's own record (``GET /api/v1/user/api-key``): its version,
         its permissions and the KuCoin site it belongs to.  Any permission
-        but General and Spot is refused -- ``Transfer`` is withdrawal, and
-        with it a bug or a leak moves funds off the exchange, which nothing
-        in this package can take back -- and so is any site but the global
-        one this trader sends to.  The account's mode (``GET
+        but General, Spot, Transfer (withdrawal) and FlexTransfers (moving
+        between the account's own Funding and Trading) is refused -- the
+        system moves its own funds since 2026-10-02, and nothing else -- and
+        so is any site but the global one this trader sends to.  The account's mode (``GET
         /api/ua/v2/account/mode``): a Unified Trading Account orders through
         an API this trader does not speak, so only ``CLASSIC`` passes.  The
         account type (``GET /api/v1/hf/accounts/opened``), which says where
@@ -1127,14 +1132,10 @@ class KuCoinTrader:
         problems: list[str] = []
         if report.refused_permissions:
             problems.append(
-                "the key has permissions beyond General and Spot: "
+                "the key has permissions beyond General, Spot, Transfer and FlexTransfers: "
                 + ", ".join(report.refused_permissions)
-                + (
-                    " (it can withdraw -- KuCoin calls withdrawal 'Transfer' -- so a bug or a leak "
-                    "could move funds off the exchange)"
-                    if report.can_withdraw else ""
-                )
-                + ". Create a key with General and Spot only"
+                + ". Create a key with General, Spot, Withdraw (Transfer) and Universal Transfer "
+                "(FlexTransfers) only"
             )
         if "spot" not in lowered:
             problems.append(

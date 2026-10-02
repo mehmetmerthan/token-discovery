@@ -16,7 +16,8 @@ unarmed trader transmits.  It prints no secret: not the key, the secret, the
 passphrase or a signature.
 
 It refuses (exit status 1, each problem listed) a key with any permission but
-General and Spot (Transfer is KuCoin's withdrawal permission), a key without
+General, Spot, Transfer (KuCoin's withdrawal permission) and FlexTransfers
+(moving between the account's own Funding and Trading), a key without
 spot trading, a key whose version differs from the one declared, a key of any
 KuCoin site but the global one (KuCoin Turkiye's API is api.kucoin.tr, which
 this trader does not speak), an account in Unified Trading Account mode (the
