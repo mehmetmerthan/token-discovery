@@ -260,6 +260,8 @@ def score_route(spec: dict, trades: list[dict], observations: list[dict], episod
                        "time: not one asset at two prices")
     row = {
         "route_id": spec["route_id"], "venue": spec.get("venue"), "symbol": spec.get("symbol"),
+        "base": spec.get("base"), "tax_verified": spec.get("tax_verified"),
+        "cex_spread_bps": spec.get("cex_spread_bps"),
         "chain": spec.get("chain"), "pool": spec.get("pool"), "dex": spec.get("dex"), "kind": spec.get("kind"),
         "strategy": spec.get("strategy"), "group": spec.get("group") or spec["route_id"],
         "tradable": bool(spec.get("tradable")), "tradable_reason": spec.get("tradable_reason") or "",
@@ -432,12 +434,37 @@ class ListWriter:
     """Scores the store every ten minutes, writes the list to it and to a
     text file beside it, and prints the top of it."""
 
-    def __init__(self, store, http=None, params: ScoreParams | None = None, out=print, top: int = 30,
-                 allocate=None) -> None:
+    PREVIEW_CAPITAL = 1_000.0
+    """The capital the list's decision column is worked out for until the
+    trader has said how much it may use (``meta['capital']``)."""
+
+    def __init__(self, store, http=None, params: ScoreParams | None = None, out=print, top: int = 30) -> None:
         self.store, self.http, self.out, self.top = store, http, out, top
         self.params = params or ScoreParams()
-        self.allocate = allocate
         self.volatility: dict[str, float] = {}
+
+    def decide(self, rows: list[dict], now: float) -> list[str]:
+        """The allocator's decision on every row, for the capital the trader
+        set (or a preview), kept in the state beside the list."""
+        from .allocator import allocate, plan_lines  # the list does not need it to be scored
+
+        capital = float(self.store.meta("capital") or self.PREVIEW_CAPITAL)
+        current = {k: float(v) for k, v in (self.store.meta("funded") or {}).items()}
+        plan = allocate(rows, capital, current=current)
+        decisions = plan.decisions()
+        for row in rows:
+            row["decision"] = decisions.get(row["route_id"], "")
+        self.store.set_meta("allocation", {
+            "t": now, "capital": capital, "preview": self.store.meta("capital") is None,
+            "note": plan.note, "token_usd": plan.token_usd, "idle_usd": plan.idle_usd,
+            "expected_daily_usd": plan.expected_daily_usd,
+            "funded": {e.route_id: {"token_usd": e.token_usd, "max_trade_usd": e.max_trade_usd,
+                                    "expected_daily_usd": e.expected_daily_usd} for e in plan.funded},
+        })
+        lines = plan_lines(plan)
+        if self.store.meta("capital") is None:
+            lines[0] += f" [a preview at ${capital:,.0f}: the trader has not set its capital]"
+        return lines
 
     async def write(self, now: float | None = None) -> list[dict]:
         now = now or time.time()
@@ -455,13 +482,13 @@ class ListWriter:
                 logger.warning("volatility or fees unread: %r", exc)
         funded = set((self.store.meta("funded") or {}).keys())
         rows = score_all(self.store, now, self.params, self.volatility, funded)
-        if self.allocate is not None:
-            self.allocate(rows)
+        allocation = self.decide(rows, now)
         self.store.write_scores(now, rows)
-        lines = list_lines(rows, self.top, now)
+        lines = list_lines(rows, self.top, now) + [""] + allocation
         path = Path(str(self.store.path)).with_name("list.txt")
         try:
-            path.write_text("\n".join(list_lines(rows, len(rows), now)) + "\n", encoding="utf-8")
+            path.write_text("\n".join(list_lines(rows, len(rows), now) + [""] + allocation) + "\n",
+                            encoding="utf-8")
         except OSError:
             pass
         self.out("\n" + "\n".join(lines) + "\n")
