@@ -178,3 +178,14 @@ def test_score_all_reads_the_store(tmp_path):
     assert len(rows) == 1 and rows[0]["trades"] == 19 and rows[0]["volatility"] == 0.04
     assert rows[0]["volatility_source"] == "KuCoin daily candles"
     store.close()
+
+
+def test_a_fee_the_venue_does_not_publish_is_not_zero():
+    params = ScoreParams()
+    ev = evidence([tr(NOW - 100, 0.1, 30, BUY_CEX), tr(NOW - 30_000, 0.1, 30, BUY_CEX)],
+                  [obs(NOW - DAY_S, DAY_S)], NOW, ScoreParams(half_life_days=1e9))
+    known = costs(spec(), ev, 30.0, 0.10, funded=False, params=params)
+    unknown = costs(spec(withdraw_fee=None), ev, 30.0, 0.10, funded=False, params=params)
+    assert unknown["withdraw_fee_usd"] is None
+    assert unknown["token_cost_usd"] == params.unknown_withdraw_fee_usd and unknown["T"] > 0
+    assert known["token_cost_usd"] == pytest.approx(90.0 * 0.0055)

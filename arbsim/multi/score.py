@@ -204,7 +204,10 @@ def costs(spec: dict, ev: Evidence, size: float, volatility: float, funded: bool
     T-bill rate, at most ``usdt_batch_cap``.  Never less than the working
     stock (``trades_per_side`` trades) or KuCoin's withdrawal minimum."""
     price = float(spec.get("cex_mid") or spec.get("pool_price_usd") or 0.0)
-    withdraw_fee_usd = float(spec.get("withdraw_fee") or 0.0) * price if price > 0 else None
+    # a fee the venue does not publish (MEXC, Gate) is unknown, not zero:
+    # ``unknown_withdraw_fee_usd`` stands in for it
+    fee_units = spec.get("withdraw_fee")
+    withdraw_fee_usd = float(fee_units) * price if fee_units is not None and price > 0 else None
     token_fee = withdraw_fee_usd if withdraw_fee_usd is not None else params.unknown_withdraw_fee_usd
     flow = abs(ev.net_flow_per_day)
     to_wallet = ev.net_flow_per_day >= 0
