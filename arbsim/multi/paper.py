@@ -151,8 +151,18 @@ class HedgeResult:
         return self.unwind_size
 
 
-def hedge(book: OrderBook, side: str, size: Decimal, limit: Decimal) -> HedgeResult:
-    """The IOC at ``limit`` and the cost of closing what it leaves."""
+POOL_EXIT_HAIRCUT = Decimal("0.02")
+"""A remainder no book can take goes back through the pool: at the swap's
+own price, less a round trip of fee and impact."""
+
+
+def hedge(book: OrderBook, side: str, size: Decimal, limit: Decimal,
+          fallback: Decimal = Decimal(0)) -> HedgeResult:
+    """The IOC at ``limit`` and the cost of closing what it leaves: the rest of
+    the book, then ``fallback`` a unit for anything beyond it (the last
+    level's price while the book has one; with that side empty, what the
+    pool would give back -- a book seen empty was once booked as a total
+    loss, $450.37 on ten MEXC WKC trades)."""
     filled, funds, taken = walk(book, side, size, limit)
     rest = size - filled
     unwind_funds = Decimal(0)
@@ -165,7 +175,7 @@ def hedge(book: OrderBook, side: str, size: Decimal, limit: Decimal) -> HedgeRes
         taken = taken + more_taken
         if more < rest:
             levels = book.bids if side == "sell" else book.asks
-            last = to_decimal(levels[-1].price) if levels else Decimal(0)
+            last = to_decimal(levels[-1].price) if levels else fallback
             unwind_funds += (rest - more) * last
     return HedgeResult(filled=filled, funds=funds, unwind_size=rest, unwind_funds=unwind_funds, taken=taken)
 
@@ -257,8 +267,9 @@ def land(trade: PaperTrade, out_raw: int, book: OrderBook, rules: SymbolRules) -
         delivered = units_from_raw(out_raw, trade.base_decimals)
         ceiling = units_from_raw(trade.quoted_out_raw, trade.base_decimals) * (1 + HEDGE_HEADROOM)
         size = rules.round_size(min(delivered, ceiling))
-        result = hedge(book, "sell", size, trade.limit)
         spent = units_from_raw(trade.amount_in_raw, trade.quote_decimals)
+        exit_price = spent / delivered * (1 - POOL_EXIT_HAIRCUT) if delivered > 0 else Decimal(0)
+        result = hedge(book, "sell", size, trade.limit, exit_price)
         received = result.funds + result.unwind_funds
         pnl = received * (1 - fee_rate) - spent
         # base rounded off the hedge, or delivered above its ceiling, stays in
@@ -268,8 +279,10 @@ def land(trade: PaperTrade, out_raw: int, book: OrderBook, rules: SymbolRules) -
         share = float(result.filled / size) if size > 0 else None
     else:
         size = trade.hedge_size
-        result = hedge(book, "buy", size, trade.limit)
         received = units_from_raw(out_raw, trade.quote_decimals)
+        sold = units_from_raw(trade.amount_in_raw, trade.base_decimals)
+        exit_price = received / sold * (1 + POOL_EXIT_HAIRCUT) if sold > 0 else Decimal(0)
+        result = hedge(book, "buy", size, trade.limit, exit_price)
         paid = result.funds + result.unwind_funds
         pnl = received - paid * (1 + fee_rate)
         share = float(result.filled / size) if size > 0 else None

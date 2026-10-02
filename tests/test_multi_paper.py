@@ -78,6 +78,18 @@ def test_a_remainder_the_book_cannot_hold_is_valued_at_its_last_level():
     assert result.filled == 100 and result.unwind_funds == Decimal(200) * Decimal("0.0105")
 
 
+def test_a_book_empty_on_the_hedges_side_sends_the_rest_back_through_the_pool():
+    # bought 1,000 tokens for 10 USDT, and the bids are gone: the tokens are
+    # not worth nothing -- the pool takes them back at the swap's price less 2%
+    bought = land(trade(), 1000 * E18, book(bids=[], asks=[(0.0106, 100)]), loose_rules())
+    assert bought.filled_share == 0.0 and bought.residual_base == 1000
+    assert bought.delivered_usd == pytest.approx(1000 * 0.01 * 0.98 * (1 - 0.0024) - 10 - 0.006)
+    # sold 1,000 on chain for 10 USDT and the asks are gone: bought back from the pool at 2% more
+    sold = land(trade(Direction.BUY_CEX_SELL_DEX, amount_in_raw=1000 * E18, quoted_out_raw=10 * E18,
+                      limit=Decimal("0.0104")), 10 * E18, book(bids=[(0.0098, 100)], asks=[]), loose_rules())
+    assert sold.delivered_usd == pytest.approx(10 - 1000 * 0.01 * 1.02 * (1 + 0.0024) - 0.006)
+
+
 def test_a_buy_on_chain_hedged_in_full_delivers_what_was_decided():
     # spent 10 USDT, got 1000 tokens, sold them at 0.0105 less the fee, less gas
     t = trade()
