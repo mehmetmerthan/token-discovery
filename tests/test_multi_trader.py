@@ -663,9 +663,13 @@ def test_a_trade_must_earn_more_than_the_refill_it_uses_up(tmp_path):
     empty = {"wallet USDT": Decimal(0), "kucoin WOD": Decimal(0)}
 
     class Venues:
-        async def balances(self):
-            return empty
+        def keys(self):
+            return ["wallet USDT", "kucoin WOD"]
 
+    async def read_balances():
+        return empty
+
+    trader.read_balances = read_balances
     trader.loop_for = lambda state, cand: SimpleNamespace(venues=Venues())
     opp = SimpleNamespace(direction=Direction.BUY_DEX_SELL_CEX, priced=SimpleNamespace(pnl_usd=0.10))
     decider.decisions = [(SimpleNamespace(route_id=RID), None, opp, 10.0)]

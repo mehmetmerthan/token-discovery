@@ -304,3 +304,9 @@ def test_a_uniswap_v3_pool_is_tradable_through_its_verified_router():
     assert not stranger["tradable"] and "not the uniswap v3 router's" in stranger["tradable_reason"]
     v2 = spec_for(pool=uni_pool, chain_facts=facts(kind="v2", fee=30.0, factory=UNI_FACTORY))
     assert not v2["tradable"] and "uniswap v2 pools on BSC have no verified router" in v2["tradable_reason"]
+
+
+def test_a_withdrawal_fee_kucoin_does_not_state_is_unknown_not_free():
+    assert uni.transfer_facts(chain_row(withdrawalMinFee=None))["withdraw_fee"] is None
+    assert uni.transfer_facts(chain_row(withdrawalMinFee="0"))["withdraw_fee"] == 0.0
+    assert uni.transfer_facts(chain_row())["withdraw_fee"] == 90.0

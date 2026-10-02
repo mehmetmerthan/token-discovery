@@ -1066,11 +1066,16 @@ class MultiTrader:
         if not caps:
             return False
         decided = await self.decider.decide_routes(list(caps), now, caps)
+        if not decided:
+            return False
         decided.sort(key=lambda d: -(d[2].priced.pnl_usd or 0.0))
+        # one read of both venues for every signal of the second (each route
+        # then takes its own keys); the cycle reads again for itself
+        everything = await self.read_balances()
         for state, cand, opp, notional in decided:
             loop = self.loop_for(state, cand)
             venues = loop.venues
-            balances = await venues.balances()
+            balances = {k: everything.get(k, Decimal(0)) for k in venues.keys()}
             refill = self.refill_share(state.route_id, opp.direction, notional, balances)
             if (opp.priced.pnl_usd or 0.0) - refill < self.settings.min_profit_usd:
                 # it would earn less than the transfer it uses up

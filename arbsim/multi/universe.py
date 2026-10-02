@@ -144,6 +144,16 @@ def _num(value: object) -> float:
         return 0.0
 
 
+def _fee(value: object) -> float | None:
+    """A fee as KuCoin states it; None when it states none (unknown is not free)."""
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def transfer_facts(chain_row: dict | None) -> dict:
     """KuCoin's BEP20 facts for a currency: status, withdrawal fee and minimum,
     confirmations.  Empty when KuCoin does not move the currency on BSC."""
@@ -153,7 +163,8 @@ def transfer_facts(chain_row: dict | None) -> dict:
         "contract": str(chain_row.get("contractAddress") or "").strip().lower(),
         "withdraw_enabled": bool(chain_row.get("isWithdrawEnabled")),
         "deposit_enabled": bool(chain_row.get("isDepositEnabled")),
-        "withdraw_fee": _num(chain_row.get("withdrawalMinFee") or chain_row.get("withdrawMinFee")),
+        "withdraw_fee": _fee(chain_row.get("withdrawalMinFee") if chain_row.get("withdrawalMinFee") not in (None, "")
+                             else chain_row.get("withdrawMinFee")),
         "withdraw_fee_rate": _num(chain_row.get("withdrawFeeRate")),
         "withdraw_min": _num(chain_row.get("withdrawalMinSize") or chain_row.get("withdrawMinSize")),
         "deposit_min": _num(chain_row.get("depositMinSize")),
