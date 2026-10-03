@@ -180,7 +180,8 @@ def test_a_test_route_is_funded_at_its_smallest_whatever_it_expects():
     assert allocate([one_way], 300.0).funded == [], "by its score, nothing"
     plan = allocate([one_way], 300.0, AllocParams(max_transfer_usd=100.0), forced=frozenset({rid}))
     (wod,) = plan.funded
-    assert wod.forced and wod.token_usd == pytest.approx(20.0) and wod.max_trade_usd == pytest.approx(10.0)
+    # one $10 trade each way, 5% for the price, and the $0.50 withdrawal fee that places the wallet's half
+    assert wod.forced and wod.token_usd == pytest.approx(2 * 10.0 * 1.05 + 0.5) and wod.max_trade_usd == 10.0
     assert wod.expected_daily_usd < 0 and wod.usdt_usd == pytest.approx(100.0)
     assert any("TEST ROUTE" in line for line in plan_lines(plan))
     off = dict(one_way, offlist=["KuCoin withdrawals closed on BEP20"])
@@ -214,8 +215,8 @@ def test_three_test_routes_fit_into_200_dollars():
                 net_flow_per_day=900.0, risk_rate=0.01) for i in range(3)]
     plan = allocate(rows, 200.0, AllocParams(max_trade_usd=50.0, max_transfer_usd=100.0),
                     forced=frozenset(r["route_id"] for r in rows))
-    assert len(plan.funded) == 3 and all(e.forced and e.token_usd == 20.0 for e in plan.funded)
-    assert sum(e.usdt_usd for e in plan.funded) <= 200.0 - 8.0 - 60.0 + 1e-9, "the USDT shared, not hogged"
+    assert len(plan.funded) == 3 and all(e.forced and e.token_usd == pytest.approx(21.5) for e in plan.funded)
+    assert sum(e.usdt_usd for e in plan.funded) <= 200.0 - 8.0 - 3 * 21.5 + 1e-9, "the USDT shared, not hogged"
     assert plan.token_usd + plan.usdt_wallet_usd + plan.usdt_kucoin_usd + plan.gas_usd + plan.kcs_usd \
         + plan.idle_usd == pytest.approx(200.0)
 

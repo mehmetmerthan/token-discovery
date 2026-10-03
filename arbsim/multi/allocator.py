@@ -230,6 +230,10 @@ def move_cost(old: dict | None, new: dict, params: AllocParams) -> float:
     return turnover(old) + turnover(new) + withdraw + 2 * params.approval_gas_usd + lost
 
 
+TEST_PRICE_ROOM = 0.05
+"""A test route's side holds one smallest trade and 5% more, for the price to move."""
+
+
 def test_selection(rows: list[dict], n: int, current: set[str] | frozenset[str] = frozenset(),
                    params: AllocParams | None = None, keep_band: int = 2,
                    locked: set[str] | frozenset[str] = frozenset()) -> list[str]:
@@ -301,17 +305,24 @@ def allocate(rows: list[dict], capital: float, params: AllocParams | None = None
             if why:
                 entry.why = f"test route refused: {why}"
                 continue
-            room = min(2 * params.min_trade_usd, token_cap - used)
+            # one smallest trade each way, with room for a price move and the
+            # withdrawal fee that places the wallet's half: a side of exactly
+            # one trade arrives a fee short of it (the rehearsal of
+            # 2026-10-03: $9.60-9.91 of $10).  A test may pass the token cap
+            # by that much.
+            fee = row.get("withdraw_fee_usd")
+            fee = float(fee) if fee is not None else params.unknown_withdraw_fee_usd
+            room = 2 * params.min_trade_usd * (1 + TEST_PRICE_ROOM) + fee
             # several test routes share what the capital leaves after their
             # tokens, so the first does not take every dollar of USDT
-            share = max(0.0, capital - reserve - len(forced) * 2 * params.min_trade_usd) / max(1, len(forced))
+            share = max(0.0, capital - reserve - len(forced) * room) / max(1, len(forced))
             econ = economics(row, room, min(capital - reserve - used - usdt_used - room, share), params,
                              funded=rid in current)
-            if room < 2 * params.min_trade_usd - 1e-9 or not econ["feasible"]:
+            if capital - reserve - used - usdt_used < room or not econ["feasible"]:
                 entry.why = "test route refused: the capital cannot hold one smallest trade each way"
                 continue
             entry.funded = entry.forced = True
-            entry.token_usd, entry.max_trade_usd, entry.expected_daily_usd = room, econ["trade"], econ["net"]
+            entry.token_usd, entry.max_trade_usd, entry.expected_daily_usd = room, params.min_trade_usd, econ["net"]
             entry.capital_usd, entry.usdt_usd, entry.usdt_venue = econ["capital"], econ["usdt_batch"], econ["usdt_venue"]
             used += room
             usdt_used += econ["usdt_batch"]

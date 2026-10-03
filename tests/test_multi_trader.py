@@ -720,3 +720,36 @@ def test_patience_is_skipped_only_when_the_plan_changes(tmp_path):
     trader.allocate(now + 600)
     assert trader._fresh_allocation is False, "the same targets: a low side waits its patience"
     store.close()
+
+
+def test_a_test_routes_wallet_side_holds_a_trade_after_the_withdrawal_fee(tmp_path):
+    from arbsim.multi.allocator import AllocParams, allocate
+    from arbsim.multi.transfers import rotation
+
+    trader, store, rails = trader_for(tmp_path, settings=TraderSettings(capital_usd=200.0))
+    wod = row(withdraw_fee_usd=90 * 0.00561)
+    plan = allocate([wod], 200.0, AllocParams(max_trade_usd=50.0, max_transfer_usd=100.0), forced=frozenset({RID}))
+    trader.plan, trader.funded, trader.specs = plan, {e.route_id: e for e in plan.funded}, {RID: spec()}
+    (target,) = [t for t in trader.side_targets() if t.currency == "WOD"]
+    held = Decimal(str(plan.funded[0].token_usd / 0.00561))            # all on KuCoin, as bought
+    facts = {"WOD": CurrencyFacts(True, True, Decimal(90), Decimal(180), Decimal(1), WOD)}
+    (intent,) = rotation([target], {"WOD": Decimal(0)}, {"WOD": held}, facts, set(), {}, 1e9, 0.0, 100.0)
+    arrives_usd = float(intent.amount - Decimal(90)) * 0.00561
+    left_usd = float(held - intent.amount) * 0.00561
+    assert arrives_usd >= 10.0 and left_usd >= 10.0, (arrives_usd, left_usd)
+    store.close()
+
+
+def test_a_small_shortfall_is_bought_only_when_placing_a_route(tmp_path):
+    cex = Cex(trading={"USDT": Decimal(300)})
+    trader, store, rails = trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)))
+    trader.specs = {RID: spec()}
+    trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=21.53,
+                                    max_trade_usd=10.0, forced=True)}
+    balances = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(3640)}     # $20.42: $1.11 short
+    trader._fresh_allocation = False
+    assert asyncio.run(trader.inventory_orders(balances)) is False and cex.orders == []
+    trader._fresh_allocation = True
+    assert asyncio.run(trader.inventory_orders(balances)) is True
+    assert float(cex.orders[0][2]) * 0.00561 == pytest.approx(1.11, abs=0.02)
+    store.close()

@@ -755,7 +755,11 @@ class MultiTrader:
             held = (balances.get(f"wallet {base}", Decimal(0)) + balances.get(f"kucoin {base}", Decimal(0))
                     + self.due_back(base, balances))
             short_usd = entry.token_usd - float(held) * mid
-            if short_usd >= self.settings.min_trade_usd:
+            # just after new targets, any shortfall a KuCoin order can fill is
+            # bought (placing a route); later only a trade's worth, so a price
+            # wiggle does not buy a dollar at a time
+            least = 1.0 if self._fresh_allocation else self.settings.min_trade_usd
+            if short_usd >= least:
                 usd = min(short_usd, self.settings.max_trade_usd)
                 if float(balances.get("kucoin USDT", Decimal(0))) >= usd * 1.01:
                     return await self.ioc(spec["symbol"], "buy", Decimal(str(usd / mid)),
