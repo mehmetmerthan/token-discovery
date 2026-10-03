@@ -156,7 +156,11 @@ wallet, trades). The trader will not start on a list older than 3 hours.
 
 **Window 1, the scanner -- keep it running:**
 `python -m scripts.multi_scan --hours 0` (until Ctrl+C). The trader stops
-funding new routes once the list is 3 hours old.
+funding new routes once the list is 3 hours old. Windows pauses both
+processes while the computer sleeps: set Settings > System > Power > "put my
+device to sleep after" to Never while they run (on the night of 2026-10-02
+the scanner lost 8.6 of 19 hours to sleep, and the list's dollars a day then
+rest on daytime hours alone, which are the busy ones).
 
 **Window 2, the trader:**
 
