@@ -771,6 +771,30 @@ def test_a_route_set_anew_leaves_the_others_their_ten_dollar_top_up(tmp_path):
     store.close()
 
 
+def test_a_restart_does_not_make_a_held_route_new(tmp_path):
+    # the third review: after a restart every held route counted as added
+    # and bought a $1.24 price wiggle at the spread
+    def armed_trader(cex):
+        return trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)), armed=True,
+                          settings=TraderSettings(capital_usd=200.0, test_routes=(RID,)))
+
+    now = time.time()
+    trader, store, rails = armed_trader(Cex(trading={"USDT": Decimal(300)}))
+    store.write_scores(now, [row()])
+    trader.allocate(now)
+    target = trader.funded[RID].token_usd
+    placed = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(str((target - 0.2) / 0.00561))}
+    assert asyncio.run(trader.inventory_orders(placed)) is False and trader._placing == set()
+    cex = Cex(trading={"USDT": Decimal(300)})
+    again, store2, _ = armed_trader(cex)
+    again.allocate(now + 600)
+    assert again.funded[RID].token_usd == target and again._placing == set() and RID not in again._fresh
+    wiggle = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(str((target - 1.24) / 0.00561))}
+    assert asyncio.run(again.inventory_orders(wiggle)) is False and cex.orders == []
+    store.close()
+    store2.close()
+
+
 def test_a_route_without_a_price_yet_keeps_its_placing_and_its_turn(tmp_path):
     # the second review: a funds round that never acted on a new route (its
     # book had not come) cleared its turn, and a partial fill's $5 stayed unbought

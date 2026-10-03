@@ -308,11 +308,13 @@ class MultiTrader:
         """Targets set anew whose sides the rotation has not yet looked at:
         route ids, "float" (the USDT floats), "gas".  A low side of theirs
         skips the rotation's patience, once."""
-        self._placing: set[str] = set()
+        self._placing: set[str] = set(store.meta("placing") or []) if armed else set()
         """Routes set anew whose inventory is not yet within $1 of its
-        target: topped up from $1, not from a trade's worth."""
+        target: topped up from $1, not from a trade's worth.  Kept (armed)
+        across restarts with ``_last_targets``: after a restart a held route
+        is not new, and a price wiggle waits for a trade's worth."""
         self.first_snapshot: PortfolioSnapshot | None = None
-        self._last_targets: dict[str, float] = {}
+        self._last_targets: dict[str, float] = dict(store.meta("last_targets") or {}) if armed else {}
         self.test_since: dict[str, float] = dict(store.meta("test_since") or {}) if armed else {}
         """Test route -> when it was first funded: held at least TEST_HOLD_S."""
         self.last_snapshot: PortfolioSnapshot | None = None
@@ -534,6 +536,9 @@ class MultiTrader:
             set(self.funded) | {"float", "gas"})
         self._placing = (self._placing | moved) & set(self.funded)
         self._last_targets = {k: targets[k] if k in moved else self._last_targets[k] for k in targets}
+        if self.armed:
+            self.store.set_meta("last_targets", self._last_targets)
+            self.store.set_meta("placing", sorted(self._placing))
         # each test route's first funding, kept (armed) across restarts
         tests_now = {e.route_id for e in plan.funded if e.forced}
         self.test_since = {rid: self.test_since.get(rid, now) for rid in tests_now}
@@ -782,8 +787,10 @@ class MultiTrader:
             # its target (placing it, however many rounds and partial fills
             # that takes); otherwise only a trade's worth, so a price wiggle
             # does not buy a dollar at a time
-            if short_usd < 1.0:
+            if short_usd < 1.0 and rid in self._placing:
                 self._placing.discard(rid)
+                if self.armed:
+                    self.store.set_meta("placing", sorted(self._placing))
             least = 1.0 if rid in self._placing else self.settings.min_trade_usd
             if short_usd >= least:
                 usd = min(short_usd, self.settings.max_trade_usd)
