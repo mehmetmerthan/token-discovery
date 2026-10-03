@@ -109,12 +109,17 @@ class Evidence:
     net_flow_per_day: float = 0.0
     """Token flow a day, signed: positive moves tokens into the wallet
     (buys on chain), negative onto KuCoin."""
-    refill_flow_per_day: float = 0.0
-    """The flow transfers must carry back, a day: each six-hour window's net,
-    whatever its sign.  Runs in opposite directions on different days do not
+    refill_to_wallet_per_day: float = 0.0
+    """Flow transfers must carry back, a day, from runs toward the wallet
+    (buys on chain): what the trades, in order, push past the band the
+    sides absorb.  Runs in opposite directions on different days do not
     cancel -- a side holds a trade or two, so each run is moved back (SUP on
     2026-10-02/03: one way one day, the other way the next, a net near zero
     and $34.68 a day of transfers at $10 trades)."""
+    refill_to_kucoin_per_day: float = 0.0
+    """The same for runs toward KuCoin (sells on chain)."""
+    refill_flow_per_day: float = 0.0
+    """Both together."""
     p_raw: float = 0.0
     p: float = 0.0
     sources: list = field(default_factory=list)
@@ -137,7 +142,6 @@ def evidence(trades: list[dict], observations: list[dict], now: float, params: S
     hours: dict[int, float] = {}
     weighted_count = 0.0
     flow = 0.0
-    window_flow: dict[int, float] = {}
     for t in trades:
         w = decay(t["t"], now, params.half_life_days)
         value = t["delivered"]
@@ -149,8 +153,6 @@ def evidence(trades: list[dict], observations: list[dict], now: float, params: S
         hours[hour] = hours.get(hour, 0.0) + w * value
         sign = 1.0 if t["direction"] == Direction.BUY_DEX_SELL_CEX else -1.0
         flow += w * sign * t["notional"]
-        window = int(t["t"] // params.window_s)
-        window_flow[window] = window_flow.get(window, 0.0) + w * sign * t["notional"]
     ev.best_hour = max(0.0, max(hours.values()))
     surviving = [t["delivered"] for t in trades if t["delivered"] > 0]
     ev.survival_share = ev.surviving / ev.trades
@@ -159,10 +161,27 @@ def evidence(trades: list[dict], observations: list[dict], now: float, params: S
     priced_robust = [t for t in trades if t.get("robust") is not None]
     ev.robust_share = (sum(1 for t in priced_robust if t["robust"] > 0) / len(priced_robust)) if priced_robust else None
     ev.median_size = statistics.median(t["notional"] for t in trades)
+    # The sides hold ``trades_per_side`` trades and are refilled under one:
+    # the trades, in order, swing them within a band of that many trades
+    # less one, and what runs past the band is moved back by transfer, each
+    # way at its own costs (each dollar weighted by its trade's age).
+    band = (params.trades_per_side - 1) * ev.median_size
+    position, to_wallet, to_kucoin = 0.0, 0.0, 0.0
+    for t in sorted(trades, key=lambda t: t["t"]):
+        w = decay(t["t"], now, params.half_life_days)
+        position += t["notional"] if t["direction"] == Direction.BUY_DEX_SELL_CEX else -t["notional"]
+        if position > band:
+            to_wallet += w * (position - band)
+            position = band
+        elif position < -band:
+            to_kucoin += w * (-band - position)
+            position = -band
     if ev.days > 0:
         ev.opportunities_per_day = weighted_count / ev.days
         ev.net_flow_per_day = flow / ev.days
-        ev.refill_flow_per_day = sum(abs(f) for f in window_flow.values()) / ev.days
+        ev.refill_to_wallet_per_day = to_wallet / ev.days
+        ev.refill_to_kucoin_per_day = to_kucoin / ev.days
+        ev.refill_flow_per_day = ev.refill_to_wallet_per_day + ev.refill_to_kucoin_per_day
         ev.p_raw = (ev.weighted_delivered - ev.best_hour) / ev.days
     if ev.p_raw > 0:
         if ev.windows < params.min_windows:
@@ -207,37 +226,53 @@ def costs(spec: dict, ev: Evidence, size: float, volatility: float, funded: bool
     """T, R, S and C for a route trading at ``size``.
 
     One-way flow moves tokens to one venue and USDT to the other, and both
-    must go back: the flow of each six-hour window, whichever way it runs
-    (``refill_flow_per_day``), charged at the costs of the overall
-    direction.  Each is moved in batches chosen to balance the fee of a
+    must go back: what the runs push past the band the sides absorb
+    (``Evidence.refill_to_wallet_per_day``, ``refill_to_kucoin_per_day``;
+    never less than the net), each way at its own costs -- a run toward the
+    wallet (buys on chain) sends its tokens back by deposit (gas) and fetches
+    its USDT by KuCoin's withdrawal (its fee), a run toward KuCoin the other
+    way round.  Each is moved in batches chosen to balance the fees of a
     move against the cost of holding the batch: the token batch against the
-    risk charge on it (``sqrt(flow x fee / (lambda x sigma))``), the USDT
-    batch -- which carries no price risk -- against its idle time at the
-    T-bill rate, at most ``usdt_batch_cap``.  Never less than the working
-    stock (``trades_per_side`` trades) or KuCoin's withdrawal minimum."""
+    risk charge on it (``sqrt(fees x flow / (lambda x sigma))``), the USDT
+    batch -- which carries no price risk, and sits where moving it costs a
+    fee -- against its idle time at the T-bill rate, at most
+    ``usdt_batch_cap``; the other way's USDT goes back by deposit, a working
+    stock at a time.  Never less than the working stock (``trades_per_side``
+    trades) or KuCoin's withdrawal minimum."""
     price = float(spec.get("cex_mid") or spec.get("pool_price_usd") or 0.0)
     # a fee the venue does not publish (MEXC, Gate) is unknown, not zero:
     # ``unknown_withdraw_fee_usd`` stands in for it
     fee_units = spec.get("withdraw_fee")
     withdraw_fee_usd = float(fee_units) * price if fee_units is not None and price > 0 else None
     token_fee = withdraw_fee_usd if withdraw_fee_usd is not None else params.unknown_withdraw_fee_usd
-    flow = max(ev.refill_flow_per_day, abs(ev.net_flow_per_day))
+    # the runs each way, never less than the net they leave
+    to_wallet_flow = max(ev.refill_to_wallet_per_day, ev.net_flow_per_day, 0.0)
+    to_kucoin_flow = max(ev.refill_to_kucoin_per_day, -ev.net_flow_per_day, 0.0)
+    flow = to_wallet_flow + to_kucoin_flow
     to_wallet = ev.net_flow_per_day >= 0
     # tokens piling up in the wallet go back by deposit (gas) and USDT comes
-    # out of KuCoin by withdrawal (its fee); the other way round otherwise
-    token_cost = params.deposit_gas_usd if to_wallet else token_fee
-    usdt_cost = params.usdt_withdraw_fee if to_wallet else params.deposit_gas_usd
+    # out of KuCoin by withdrawal (its fee); the other way round otherwise.
+    # (``token_cost``, ``usdt_cost``: the net direction's, as listed.)
+    gas, usdt_fee = params.deposit_gas_usd, params.usdt_withdraw_fee
+    token_cost = gas if to_wallet else token_fee
+    usdt_cost = usdt_fee if to_wallet else gas
     working = params.trades_per_side * size
     risk_rate = params.risk_lambda * volatility
-    token_floor = working if to_wallet else max(working, float(spec.get("withdraw_min") or 0.0) * price)
+    token_floor = working if to_kucoin_flow <= 0 else max(working, float(spec.get("withdraw_min") or 0.0) * price)
+    token_fees = to_wallet_flow * gas + to_kucoin_flow * token_fee
     token_batch = token_floor
-    if flow > 0 and risk_rate > 0:
-        token_batch = max(token_floor, math.sqrt(flow * token_cost / risk_rate))
+    if token_fees > 0 and risk_rate > 0:
+        token_batch = max(token_floor, math.sqrt(token_fees / risk_rate))
+    if to_wallet_flow > 0 or to_kucoin_flow <= 0:
+        batch_flow, batch_cost, other_flow, other_cost = to_wallet_flow, usdt_fee, to_kucoin_flow, gas
+    else:
+        batch_flow, batch_cost, other_flow, other_cost = to_kucoin_flow, gas, 0.0, 0.0
     usdt_batch = working
-    if flow > 0:
-        usdt_batch = max(working, min(params.usdt_batch_cap, math.sqrt(flow * usdt_cost / params.tbill_daily)))
-    t = (flow / token_batch * token_cost if token_batch > 0 else 0.0) + (
-        flow / usdt_batch * usdt_cost if usdt_batch > 0 else 0.0)
+    if batch_flow > 0:
+        usdt_batch = max(working, min(params.usdt_batch_cap, math.sqrt(batch_flow * batch_cost / params.tbill_daily)))
+    t = (token_fees / token_batch if token_batch > 0 else 0.0) + (
+        batch_flow / usdt_batch * batch_cost if usdt_batch > 0 else 0.0) + (
+        other_flow / working * other_cost if working > 0 else 0.0)
     inventory = 2 * token_batch
     r = risk_rate * inventory
     spread_bps = spec.get("cex_spread_bps") or 0.0

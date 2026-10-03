@@ -77,7 +77,7 @@ def test_net_flow_is_signed_by_where_the_tokens_go():
     ev = evidence([tr(NOW - 10, 0.1, 50, BUY_DEX), tr(NOW - 20, 0.1, 20, BUY_CEX)], day, NOW,
                   ScoreParams(half_life_days=1e9))
     assert ev.net_flow_per_day == pytest.approx(30.0)
-    assert ev.refill_flow_per_day == pytest.approx(30.0), "one window: the trades net out within it"
+    assert ev.refill_flow_per_day == 0.0, "a swing the sides hold is moved back by no transfer"
 
 
 def test_runs_opposite_ways_on_different_days_are_each_moved_back():
@@ -88,11 +88,32 @@ def test_runs_opposite_ways_on_different_days_are_each_moved_back():
     today = [tr(NOW - 3600 + 60 * i, 0.1, 10.0, BUY_CEX) for i in range(5)]
     ev = evidence(yesterday + today, day, NOW, params)
     assert ev.net_flow_per_day == pytest.approx(0.0, abs=1e-6)
-    assert ev.refill_flow_per_day == pytest.approx(100.0 / 2)
+    # the sides hold one trade's swing: four of yesterday's five go back, and
+    # today three (the first two only undo yesterday's last)
+    assert ev.refill_to_wallet_per_day == pytest.approx(40.0 / 2)
+    assert ev.refill_to_kucoin_per_day == pytest.approx(30.0 / 2)
+    assert ev.refill_flow_per_day == pytest.approx(70.0 / 2)
     parts = costs(spec(), ev, 10.0, 0.10, funded=True, params=params)
     assert parts["T"] > 0 and parts["refills_per_day"] > 0
     assert costs(spec(), evidence(yesterday[:1] + today[:1], day, NOW, params), 10.0, 0.10, True, params)["T"] < \
         parts["T"]
+
+
+def test_each_way_pays_its_own_fees_whatever_the_net_says():
+    # the review of 7d821ac: runs that cancel leave the net's sign to chance,
+    # and the sign chose one way's fees for every run
+    from arbsim.multi.score import Evidence
+    params = ScoreParams()
+    def runs(net, to_wallet, to_kucoin):
+        return Evidence(net_flow_per_day=net, refill_to_wallet_per_day=to_wallet, refill_to_kucoin_per_day=to_kucoin)
+
+    up = costs(spec(), runs(0.5, 100.5, 100.0), 30.0, 0.10, True, params)
+    down = costs(spec(), runs(-0.5, 100.0, 100.5), 30.0, 0.10, True, params)
+    assert up["T"] == pytest.approx(down["T"], rel=0.02) and up["C"] == pytest.approx(down["C"], rel=0.02)
+    # the runs toward KuCoin bring their tokens back by withdrawal (90 WOD a batch)
+    one_way = costs(spec(), runs(100.0, 0.0, 0.0), 30.0, 0.10, True, params)     # never less than the net
+    both = costs(spec(), runs(0.0, 100.0, 100.0), 30.0, 0.10, True, params)
+    assert both["T"] - one_way["T"] == pytest.approx(100.0 * 90 * 0.0055 / both["token_batch"], rel=0.05)
 
 
 def spec(**over):

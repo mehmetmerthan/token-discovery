@@ -182,23 +182,41 @@ def economics(row: dict, inventory: float, usdt_room: float, params: AllocParams
     scale = min(1.0, trade / size) if size > 0 else 0.0
     p = float(row.get("P") or 0.0) * scale
     signed = float(row.get("net_flow_per_day") or 0.0)
-    # what transfers carry back: each window's run, not the net of runs that
-    # went opposite ways on different days (``Evidence.refill_flow_per_day``)
-    flow = max(float(row.get("refill_flow_per_day") or 0.0), abs(signed)) * scale
-    to_wallet = signed >= 0
+    # what transfers carry back: the runs each way, not the net of runs that
+    # went opposite ways on different days (``Evidence.refill_to_wallet_per_day``
+    # and ``refill_to_kucoin_per_day``; a row without them has the net), each
+    # way at its own costs
+    to_wallet_flow = max(float(row.get("refill_to_wallet_per_day") or 0.0), signed, 0.0) * scale
+    to_kucoin_flow = max(float(row.get("refill_to_kucoin_per_day") or 0.0), -signed, 0.0) * scale
+    flow = to_wallet_flow + to_kucoin_flow
     fee = row.get("withdraw_fee_usd")
     fee = float(fee) if fee is not None else params.unknown_withdraw_fee_usd
-    token_cost = row.get("token_cost_usd")
-    token_cost = float(token_cost) if token_cost is not None else (params.deposit_gas_usd if to_wallet else fee)
-    usdt_cost = row.get("usdt_cost_usd")
-    usdt_cost = float(usdt_cost) if usdt_cost is not None else (
-        params.usdt_withdraw_fee if to_wallet else params.deposit_gas_usd)
+    # the row's two costs are its net direction's (the score's: the USDT fee
+    # as read when the list was written); the other way's are the defaults
+    net_to_wallet = signed >= 0
+    row_token, row_usdt = row.get("token_cost_usd"), row.get("usdt_cost_usd")
+    wallet_token = float(row_token) if net_to_wallet and row_token is not None else params.deposit_gas_usd
+    wallet_usdt = float(row_usdt) if net_to_wallet and row_usdt is not None else params.usdt_withdraw_fee
+    kucoin_token = float(row_token) if not net_to_wallet and row_token is not None else fee
+    kucoin_usdt = float(row_usdt) if not net_to_wallet and row_usdt is not None else params.deposit_gas_usd
     token_batch = min(inventory / 2, params.max_transfer_usd)
-    t_token = flow / token_batch * token_cost if token_batch > 0 and flow > 0 else 0.0
-    best = math.sqrt(flow * usdt_cost / tbill_daily(params)) if flow > 0 else 0.0
+    t_token = ((to_wallet_flow * wallet_token + to_kucoin_flow * kucoin_token) / token_batch
+               if token_batch > 0 and flow > 0 else 0.0)
+    # the USDT batch sits where moving it costs a fee: in the wallet when runs
+    # go toward it (KuCoin's withdrawal fee brings it back); the other way's
+    # USDT goes back by deposit, a few trades at a time
+    if to_wallet_flow > 0 or to_kucoin_flow <= 0:
+        to_wallet = True
+        batch_flow, batch_cost, other_flow, other_cost = to_wallet_flow, wallet_usdt, to_kucoin_flow, kucoin_usdt
+    else:
+        to_wallet = False
+        batch_flow, batch_cost, other_flow, other_cost = to_kucoin_flow, kucoin_usdt, 0.0, 0.0
+    best = math.sqrt(batch_flow * batch_cost / tbill_daily(params)) if batch_flow > 0 else 0.0
     usdt_batch = min(max(2 * trade, min(params.usdt_batch_cap, best)), params.max_transfer_usd, max(usdt_room, 0.0))
     feasible = usdt_batch >= 2 * trade - 1e-9 and trade > 0
-    t_usdt = flow / usdt_batch * usdt_cost if usdt_batch > 0 and flow > 0 else 0.0
+    t_usdt = batch_flow / usdt_batch * batch_cost if usdt_batch > 0 and batch_flow > 0 else 0.0
+    if other_flow > 0 and trade > 0:
+        t_usdt += other_flow / (2 * trade) * other_cost
     risk_rate = row.get("risk_rate")
     if risk_rate is None:
         risk_rate = params.risk_lambda * float(row.get("volatility") or params.default_volatility)

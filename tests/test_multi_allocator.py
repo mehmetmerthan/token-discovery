@@ -167,13 +167,30 @@ def test_one_way_flow_needs_a_usdt_batch_the_capital_can_hold():
 def test_runs_that_net_out_over_days_still_pay_their_transfers():
     # SUP on 2026-10-03: a net near zero over two days, a run each way
     netted = row("SUP", 0.02, 60.0, 1.0, size=15.0, P=6.31, net_flow_per_day=290.0)
-    runs = dict(netted, refill_flow_per_day=2000.0)
+    runs = dict(netted, refill_to_wallet_per_day=1145.0, refill_to_kucoin_per_day=855.0)
     params = AllocParams(max_transfer_usd=100.0)
     assert economics(runs, 20.0, 100.0, params)["flow"] == pytest.approx(2000.0 * 10.0 / 15.0)
     assert economics(runs, 20.0, 100.0, params)["T"] > economics(netted, 20.0, 100.0, params)["T"]
     assert economics(runs, 20.0, 100.0, params)["net"] < 0 < economics(netted, 20.0, 100.0, params)["net"]
     older = dict(netted, net_flow_per_day=-900.0)                       # a row from before the field
     assert economics(older, 20.0, 100.0, params)["flow"] == pytest.approx(900.0 * 10.0 / 15.0)
+
+
+def test_each_way_pays_its_own_fees_whatever_the_net_says():
+    # the review of 7d821ac: runs that cancel leave the net's sign to chance;
+    # the row's two costs are its net direction's, as the score writes them
+    params = AllocParams(max_transfer_usd=100.0)
+    base = row("SUP", 0.02, 60.0, 1.0, size=15.0, P=6.31, withdraw_fee_usd=0.31)
+    up = economics(dict(base, net_flow_per_day=0.5, refill_to_wallet_per_day=898.75, refill_to_kucoin_per_day=898.25,
+                        token_cost_usd=0.01, usdt_cost_usd=1.0), 20.0, 100.0, params)
+    down = economics(dict(base, net_flow_per_day=-0.5, refill_to_wallet_per_day=898.25,
+                          refill_to_kucoin_per_day=898.75, token_cost_usd=0.31, usdt_cost_usd=0.01), 20.0, 100.0,
+                     params)
+    assert up["T"] == pytest.approx(down["T"], rel=0.01) and up["usdt_venue"] == down["usdt_venue"] == "wallet"
+    # the runs toward KuCoin bring their tokens back by withdrawal: $0.31 a $10 batch
+    toward_kucoin = 1797.0 / 2 * 10.0 / 15.0
+    assert up["T"] > toward_kucoin / 10.0 * 0.31
+    assert up["net"] < 0, "at $10 trades SUP's runs cost more than it earns"
 
 
 def test_a_room_too_small_for_two_trades_of_usdt_is_not_funded():

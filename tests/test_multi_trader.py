@@ -714,11 +714,11 @@ def test_patience_is_skipped_only_when_the_plan_changes(tmp_path):
     now = time.time()
     store.write_scores(now, [row()])
     trader.allocate(now)
-    assert trader._fresh_allocation is True
-    trader._fresh_allocation = False
+    assert {RID, "float", "gas"} <= trader._fresh
+    trader._fresh = set()
     store.write_scores(now + 600, [row()])
     trader.allocate(now + 600)
-    assert trader._fresh_allocation is False, "the same targets: a low side waits its patience"
+    assert trader._fresh == set(), "the same targets: a low side waits its patience"
     store.close()
 
 
@@ -729,16 +729,45 @@ def test_a_target_that_moves_by_cents_is_the_same_plan(tmp_path):
     store.write_scores(now, [row(withdraw_fee_usd=0.50)])
     trader.allocate(now)
     first = trader.funded[RID].token_usd
-    assert trader._fresh_allocation is True
-    trader._fresh_allocation = False
+    assert RID in trader._fresh
+    trader._fresh = set()
     for i, fee in enumerate((0.51, 0.53, 0.70), 1):
         store.write_scores(now + 600 * i, [row(withdraw_fee_usd=fee)])
         trader.allocate(now + 600 * i)
-        assert trader._fresh_allocation is False, (fee, "cents are not a new plan")
+        assert RID not in trader._fresh, (fee, "cents are not a new plan")
     assert trader.funded[RID].token_usd == pytest.approx(first + 0.20)
     store.write_scores(now + 2400, [row(withdraw_fee_usd=1.50)])
     trader.allocate(now + 2400)
-    assert trader._fresh_allocation is True, "a dollar more than the last new targets is"
+    assert RID in trader._fresh, "a dollar more than the last new target is"
+    store.close()
+
+
+def test_a_route_set_anew_leaves_the_others_their_ten_dollar_top_up(tmp_path):
+    # the review of 7d821ac: the next list dropped POP, and WOD -- its target
+    # unchanged -- bought a $1.24 price wiggle at the spread
+    pop_id = "kucoin:POP-USDT:bsc:0xpop"
+    cex = Cex(trading={"USDT": Decimal(300)})
+    trader, store, rails = trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)),
+                                      settings=TraderSettings(capital_usd=200.0, test_routes=(RID, pop_id)))
+    store.upsert_routes([spec(route_id=pop_id, symbol="POP-USDT", base="POP", base_address="0x" + "02" * 20,
+                              pool="0xpop")])
+    trader.books.books["POP-USDT"] = book(0.0100, 0.0101, "POP-USDT")
+    now = time.time()
+    pop = row(route_id=pop_id, symbol="POP-USDT", base="POP", group="book:kucoin:POP-USDT")
+    store.write_scores(now, [row(), pop])
+    trader.allocate(now)
+    target = trader.funded[RID].token_usd
+    trader._fresh = set()                                   # the first funds rounds placed both
+    balances = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(str((target - 1.24) / 0.00561)),
+                "kucoin POP": Decimal(str(trader.funded[pop_id].token_usd / 0.01005))}
+    store.write_scores(now + 600, [row()])                  # POP drops out; WOD's row is unchanged
+    trader.allocate(now + 600)
+    assert trader.funded[RID].token_usd == target and RID not in trader._fresh
+    asyncio.run(trader.inventory_orders(balances))                 # sells the POP no route holds now
+    assert [order for order in cex.orders if order[0] == "WOD-USDT"] == [], "WOD keeps its $10 threshold"
+    trader._fresh = {RID}
+    assert asyncio.run(trader.inventory_orders(balances)) is True
+    assert [order[0] for order in cex.orders][-1:] == ["WOD-USDT"], "set anew, it is topped up from $1"
     store.close()
 
 
@@ -767,9 +796,9 @@ def test_a_small_shortfall_is_bought_only_when_placing_a_route(tmp_path):
     trader.funded = {RID: RoutePlan(route_id=RID, symbol="WOD-USDT", funded=True, token_usd=21.53,
                                     max_trade_usd=10.0, forced=True)}
     balances = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(3640)}     # $20.42: $1.11 short
-    trader._fresh_allocation = False
+    trader._fresh = set()
     assert asyncio.run(trader.inventory_orders(balances)) is False and cex.orders == []
-    trader._fresh_allocation = True
+    trader._fresh = {RID}
     assert asyncio.run(trader.inventory_orders(balances)) is True
     assert float(cex.orders[0][2]) * 0.00561 == pytest.approx(1.11, abs=0.02)
     store.close()

@@ -127,10 +127,10 @@ class TraderSettings:
     every allocation as the list changes (``allocator.test_selection``)."""
 
 
-def targets_moved(new: dict[str, float], old: dict[str, float]) -> bool:
-    """Whether an allocation sets new targets: a route added or dropped, or a
-    target moved by ``TARGET_MOVE_USD`` or more since the last new ones."""
-    return new.keys() != old.keys() or any(abs(new[k] - old[k]) >= TARGET_MOVE_USD for k in new)
+def targets_moved(new: dict[str, float], old: dict[str, float]) -> set[str]:
+    """The targets an allocation sets anew: those added, and those moved by
+    ``TARGET_MOVE_USD`` or more since they were last set."""
+    return {k for k, v in new.items() if k not in old or abs(v - old[k]) >= TARGET_MOVE_USD}
 
 
 def _word(address: str) -> str:
@@ -304,7 +304,10 @@ class MultiTrader:
         self.day_start_value: float | None = None
         self._last_allocation = 0.0
         self._last_funds = 0.0
-        self._fresh_allocation = False
+        self._fresh: set[str] = set()
+        """What the last allocations set anew and no funds round has acted on
+        yet: route ids, "float" (the USDT floats), "gas".  Only their sides
+        are topped up from $1 and skip the rotation's patience."""
         self.first_snapshot: PortfolioSnapshot | None = None
         self._last_targets: dict[str, float] = {}
         self.test_since: dict[str, float] = dict(store.meta("test_since") or {}) if armed else {}
@@ -517,11 +520,15 @@ class MultiTrader:
             self.store.set_meta("funded", {e.route_id: e.token_usd for e in plan.funded})
         self.summary.allocations += 1
         targets = {e.route_id: e.token_usd for e in plan.funded}
-        if targets_moved(targets, self._last_targets):
-            # new targets: a side short of them is funded now, not after the
-            # patience that waits for trading to refill a side for free
-            self._fresh_allocation = True
-            self._last_targets = targets
+        targets.update({"float:wallet": plan.usdt_wallet_usd, "float:kucoin": plan.usdt_kucoin_usd,
+                        "gas": plan.gas_usd})
+        moved = targets_moved(targets, self._last_targets)
+        # new targets: a side short of them is funded now, not after the
+        # patience that waits for trading to refill a side for free -- theirs
+        # only: a route whose target stayed keeps its patience and its $10
+        # top-up whatever another route does
+        self._fresh |= {"float" if k.startswith("float:") else k for k in moved}
+        self._last_targets = {k: targets[k] if k in moved else self._last_targets[k] for k in targets}
         # each test route's first funding, kept (armed) across restarts
         tests_now = {e.route_id for e in plan.funded if e.forced}
         self.test_since = {rid: self.test_since.get(rid, now) for rid in tests_now}
@@ -766,10 +773,10 @@ class MultiTrader:
             held = (balances.get(f"wallet {base}", Decimal(0)) + balances.get(f"kucoin {base}", Decimal(0))
                     + self.due_back(base, balances))
             short_usd = entry.token_usd - float(held) * mid
-            # just after new targets, any shortfall a KuCoin order can fill is
-            # bought (placing a route); later only a trade's worth, so a price
-            # wiggle does not buy a dollar at a time
-            least = 1.0 if self._fresh_allocation else self.settings.min_trade_usd
+            # just after its target is set anew, any shortfall a KuCoin order
+            # can fill is bought (placing a route); otherwise only a trade's
+            # worth, so a price wiggle does not buy a dollar at a time
+            least = 1.0 if rid in self._fresh else self.settings.min_trade_usd
             if short_usd >= least:
                 usd = min(short_usd, self.settings.max_trade_usd)
                 if float(balances.get("kucoin USDT", Decimal(0))) >= usd * 1.01:
@@ -959,12 +966,15 @@ class MultiTrader:
             kucoin = {t.currency: balances.get(f"kucoin {t.currency}", Decimal(0))
                       + self.due_back(t.currency, balances) for t in targets}
             self.low_since = track_lows(targets, wallet, kucoin, self.low_since, now)
-            if self._fresh_allocation:
+            if self._fresh:
                 # Patience waits for trading to refill a side for free; just
-                # after an allocation nothing has traded yet, so a side that
-                # is low now is funded now.
-                self._fresh_allocation = False
-                self.low_since = {k: min(v, now - self.settings.patience_s) for k, v in self.low_since.items()}
+                # after new targets nothing has traded yet, so a side of theirs
+                # that is low now is funded now (``low_since`` keys are
+                # "wallet:SUP", "kucoin:USDT", ...)
+                fresh = {t.currency.upper() for t in targets if t.purpose in self._fresh}
+                self._fresh = set()
+                self.low_since = {k: min(v, now - self.settings.patience_s) if k.split(":", 1)[1] in fresh else v
+                                  for k, v in self.low_since.items()}
             candidates = [t for t in targets if t.currency not in busy]
             intents = rotation(candidates, wallet, kucoin, facts, busy, self.low_since, now,
                                self.settings.patience_s, self.settings.max_transfer_usd)

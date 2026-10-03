@@ -34,7 +34,8 @@ def route_detail(row: dict) -> list[str]:
     keys = ("route_id", "tradable_reason", "offlist", "perp", "transfers", "fee_bps", "taker_bps", "turnover_usd",
             "days", "trades", "scanner_trades", "seed_trades", "surviving", "windows", "opportunities_per_day",
             "survival_share", "per_surviving", "exposed_share", "robust_share", "median_size", "size",
-            "depth_bid_usd", "depth_ask_usd", "net_flow_per_day", "refill_flow_per_day", "weighted_delivered", "best_hour", "p_raw", "P",
+            "depth_bid_usd", "depth_ask_usd", "net_flow_per_day", "refill_to_wallet_per_day", "refill_to_kucoin_per_day",
+            "weighted_delivered", "best_hour", "p_raw", "P",
             "T", "R", "S", "C", "inventory", "setup_usd", "refills_per_day", "withdraw_fee_usd", "volatility",
             "volatility_source", "net_per_day", "score", "per_1000_per_day", "sources", "decision")
     return [f"    {k:<22} {json.dumps(row.get(k), default=str)}" for k in keys if k in row]
