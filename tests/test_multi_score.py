@@ -77,6 +77,22 @@ def test_net_flow_is_signed_by_where_the_tokens_go():
     ev = evidence([tr(NOW - 10, 0.1, 50, BUY_DEX), tr(NOW - 20, 0.1, 20, BUY_CEX)], day, NOW,
                   ScoreParams(half_life_days=1e9))
     assert ev.net_flow_per_day == pytest.approx(30.0)
+    assert ev.refill_flow_per_day == pytest.approx(30.0), "one window: the trades net out within it"
+
+
+def test_runs_opposite_ways_on_different_days_are_each_moved_back():
+    # SUP, 2026-10-02/03: one way one day, the other way the next
+    day = [obs(NOW - 2 * DAY_S, 2 * DAY_S)]
+    params = ScoreParams(half_life_days=1e9)
+    yesterday = [tr(NOW - 30 * 3600 + 60 * i, 0.1, 10.0, BUY_DEX) for i in range(5)]
+    today = [tr(NOW - 3600 + 60 * i, 0.1, 10.0, BUY_CEX) for i in range(5)]
+    ev = evidence(yesterday + today, day, NOW, params)
+    assert ev.net_flow_per_day == pytest.approx(0.0, abs=1e-6)
+    assert ev.refill_flow_per_day == pytest.approx(100.0 / 2)
+    parts = costs(spec(), ev, 10.0, 0.10, funded=True, params=params)
+    assert parts["T"] > 0 and parts["refills_per_day"] > 0
+    assert costs(spec(), evidence(yesterday[:1] + today[:1], day, NOW, params), 10.0, 0.10, True, params)["T"] < \
+        parts["T"]
 
 
 def spec(**over):

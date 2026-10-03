@@ -73,6 +73,7 @@ call as the tokens, so every wallet balance is read at one block."""
 IN_TRANSIT = (SENDING, SENT, CONFIRMED, UNCERTAIN)
 LATENCY_SAMPLES = 20
 TRANSFER_BACKOFF_S = 1800.0
+"""A currency whose transfer failed is tried again after this."""
 USDT_WITHDRAW_FEE = 1.0
 """KuCoin's USDT withdrawal fee on BEP20 (read live on 2026-10-02); the
 trader reads it again from KuCoin's quotas at each allocation when it can."""
@@ -85,7 +86,11 @@ TEST_HOLD_S = 3 * 3600.0
 replace it: a switch costs a sale, a purchase and a withdrawal ($1-3)."""
 MOVE_BACK_WAIT_S = 2 * 3600.0
 """How long a refund or a moved shortfall is waited for in Funding."""
-"""A currency whose transfer failed is tried again after this."""
+TARGET_MOVE_USD = 1.0
+"""A route's target that moves by less is the same target: a test route's
+follows its withdrawal fee's dollar value, cents every list (on 2026-10-03
+a one-cent move counted as a new plan and bought $1.24 of SUP at a 9%
+spread)."""
 UNPRICED_ROUNDS = 10
 """Funds rounds (minutes) a holding in play may go without a price before
 the trader halts: the daily loss limit must not quietly stop counting."""
@@ -114,12 +119,18 @@ class TraderSettings:
     kcs_discount: float = 0.2
     min_trade_usd: float = 10.0
     test_routes: tuple[str, ...] = ()
+    """Route ids funded at their smallest whatever their score (``--test-route``):
+    a test of the machinery with real money."""
     test_top: int = 0
     """``--test-top N``: the N best-ranked tradable routes that made money on
     paper, funded at their smallest whatever their hurdle, re-chosen at
     every allocation as the list changes (``allocator.test_selection``)."""
-    """Route ids funded at their smallest whatever their score (``--test-route``):
-    a test of the machinery with real money."""
+
+
+def targets_moved(new: dict[str, float], old: dict[str, float]) -> bool:
+    """Whether an allocation sets new targets: a route added or dropped, or a
+    target moved by ``TARGET_MOVE_USD`` or more since the last new ones."""
+    return new.keys() != old.keys() or any(abs(new[k] - old[k]) >= TARGET_MOVE_USD for k in new)
 
 
 def _word(address: str) -> str:
@@ -505,8 +516,8 @@ class MultiTrader:
             self.store.set_meta("capital", self.settings.capital_usd)
             self.store.set_meta("funded", {e.route_id: e.token_usd for e in plan.funded})
         self.summary.allocations += 1
-        targets = {e.route_id: round(e.token_usd, 2) for e in plan.funded}
-        if targets != self._last_targets:
+        targets = {e.route_id: e.token_usd for e in plan.funded}
+        if targets_moved(targets, self._last_targets):
             # new targets: a side short of them is funded now, not after the
             # patience that waits for trading to refill a side for free
             self._fresh_allocation = True

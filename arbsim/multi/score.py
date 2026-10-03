@@ -109,6 +109,12 @@ class Evidence:
     net_flow_per_day: float = 0.0
     """Token flow a day, signed: positive moves tokens into the wallet
     (buys on chain), negative onto KuCoin."""
+    refill_flow_per_day: float = 0.0
+    """The flow transfers must carry back, a day: each six-hour window's net,
+    whatever its sign.  Runs in opposite directions on different days do not
+    cancel -- a side holds a trade or two, so each run is moved back (SUP on
+    2026-10-02/03: one way one day, the other way the next, a net near zero
+    and $34.68 a day of transfers at $10 trades)."""
     p_raw: float = 0.0
     p: float = 0.0
     sources: list = field(default_factory=list)
@@ -131,6 +137,7 @@ def evidence(trades: list[dict], observations: list[dict], now: float, params: S
     hours: dict[int, float] = {}
     weighted_count = 0.0
     flow = 0.0
+    window_flow: dict[int, float] = {}
     for t in trades:
         w = decay(t["t"], now, params.half_life_days)
         value = t["delivered"]
@@ -142,6 +149,8 @@ def evidence(trades: list[dict], observations: list[dict], now: float, params: S
         hours[hour] = hours.get(hour, 0.0) + w * value
         sign = 1.0 if t["direction"] == Direction.BUY_DEX_SELL_CEX else -1.0
         flow += w * sign * t["notional"]
+        window = int(t["t"] // params.window_s)
+        window_flow[window] = window_flow.get(window, 0.0) + w * sign * t["notional"]
     ev.best_hour = max(0.0, max(hours.values()))
     surviving = [t["delivered"] for t in trades if t["delivered"] > 0]
     ev.survival_share = ev.surviving / ev.trades
@@ -153,6 +162,7 @@ def evidence(trades: list[dict], observations: list[dict], now: float, params: S
     if ev.days > 0:
         ev.opportunities_per_day = weighted_count / ev.days
         ev.net_flow_per_day = flow / ev.days
+        ev.refill_flow_per_day = sum(abs(f) for f in window_flow.values()) / ev.days
         ev.p_raw = (ev.weighted_delivered - ev.best_hour) / ev.days
     if ev.p_raw > 0:
         if ev.windows < params.min_windows:
@@ -197,7 +207,9 @@ def costs(spec: dict, ev: Evidence, size: float, volatility: float, funded: bool
     """T, R, S and C for a route trading at ``size``.
 
     One-way flow moves tokens to one venue and USDT to the other, and both
-    must go back.  Each is moved in batches chosen to balance the fee of a
+    must go back: the flow of each six-hour window, whichever way it runs
+    (``refill_flow_per_day``), charged at the costs of the overall
+    direction.  Each is moved in batches chosen to balance the fee of a
     move against the cost of holding the batch: the token batch against the
     risk charge on it (``sqrt(flow x fee / (lambda x sigma))``), the USDT
     batch -- which carries no price risk -- against its idle time at the
@@ -209,7 +221,7 @@ def costs(spec: dict, ev: Evidence, size: float, volatility: float, funded: bool
     fee_units = spec.get("withdraw_fee")
     withdraw_fee_usd = float(fee_units) * price if fee_units is not None and price > 0 else None
     token_fee = withdraw_fee_usd if withdraw_fee_usd is not None else params.unknown_withdraw_fee_usd
-    flow = abs(ev.net_flow_per_day)
+    flow = max(ev.refill_flow_per_day, abs(ev.net_flow_per_day))
     to_wallet = ev.net_flow_per_day >= 0
     # tokens piling up in the wallet go back by deposit (gas) and USDT comes
     # out of KuCoin by withdrawal (its fee); the other way round otherwise

@@ -164,6 +164,18 @@ def test_one_way_flow_needs_a_usdt_batch_the_capital_can_hold():
     assert plan.usdt_wallet_usd == pytest.approx(funded[0].usdt_usd), "the wallet's float is the route's batch"
 
 
+def test_runs_that_net_out_over_days_still_pay_their_transfers():
+    # SUP on 2026-10-03: a net near zero over two days, a run each way
+    netted = row("SUP", 0.02, 60.0, 1.0, size=15.0, P=6.31, net_flow_per_day=290.0)
+    runs = dict(netted, refill_flow_per_day=2000.0)
+    params = AllocParams(max_transfer_usd=100.0)
+    assert economics(runs, 20.0, 100.0, params)["flow"] == pytest.approx(2000.0 * 10.0 / 15.0)
+    assert economics(runs, 20.0, 100.0, params)["T"] > economics(netted, 20.0, 100.0, params)["T"]
+    assert economics(runs, 20.0, 100.0, params)["net"] < 0 < economics(netted, 20.0, 100.0, params)["net"]
+    older = dict(netted, net_flow_per_day=-900.0)                       # a row from before the field
+    assert economics(older, 20.0, 100.0, params)["flow"] == pytest.approx(900.0 * 10.0 / 15.0)
+
+
 def test_a_room_too_small_for_two_trades_of_usdt_is_not_funded():
     # tokens may take all the capital here; the first route's tokens and USDT
     # batch leave the second $2.00 of USDT, not two $10 trades

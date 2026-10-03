@@ -182,7 +182,9 @@ def economics(row: dict, inventory: float, usdt_room: float, params: AllocParams
     scale = min(1.0, trade / size) if size > 0 else 0.0
     p = float(row.get("P") or 0.0) * scale
     signed = float(row.get("net_flow_per_day") or 0.0)
-    flow = abs(signed) * scale
+    # what transfers carry back: each window's run, not the net of runs that
+    # went opposite ways on different days (``Evidence.refill_flow_per_day``)
+    flow = max(float(row.get("refill_flow_per_day") or 0.0), abs(signed)) * scale
     to_wallet = signed >= 0
     fee = row.get("withdraw_fee_usd")
     fee = float(fee) if fee is not None else params.unknown_withdraw_fee_usd

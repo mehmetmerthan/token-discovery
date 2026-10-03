@@ -722,6 +722,26 @@ def test_patience_is_skipped_only_when_the_plan_changes(tmp_path):
     store.close()
 
 
+def test_a_target_that_moves_by_cents_is_the_same_plan(tmp_path):
+    # a test route's target follows its withdrawal fee's dollar value
+    trader, store, rails = trader_for(tmp_path, settings=TraderSettings(capital_usd=200.0, test_routes=(RID,)))
+    now = time.time()
+    store.write_scores(now, [row(withdraw_fee_usd=0.50)])
+    trader.allocate(now)
+    first = trader.funded[RID].token_usd
+    assert trader._fresh_allocation is True
+    trader._fresh_allocation = False
+    for i, fee in enumerate((0.51, 0.53, 0.70), 1):
+        store.write_scores(now + 600 * i, [row(withdraw_fee_usd=fee)])
+        trader.allocate(now + 600 * i)
+        assert trader._fresh_allocation is False, (fee, "cents are not a new plan")
+    assert trader.funded[RID].token_usd == pytest.approx(first + 0.20)
+    store.write_scores(now + 2400, [row(withdraw_fee_usd=1.50)])
+    trader.allocate(now + 2400)
+    assert trader._fresh_allocation is True, "a dollar more than the last new targets is"
+    store.close()
+
+
 def test_a_test_routes_wallet_side_holds_a_trade_after_the_withdrawal_fee(tmp_path):
     from arbsim.multi.allocator import AllocParams, allocate
     from arbsim.multi.transfers import rotation
