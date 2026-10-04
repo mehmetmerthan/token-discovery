@@ -603,6 +603,12 @@ class MultiTrader:
         if self.simulated_kucoin is None:
             await self.rotate(balances, now)
             self.note_transfer_blocks()
+        if self.rails.is_halted()[0]:
+            return
+        # what no route funds any more is sold last: a thin book sells it a
+        # little each round, and a funded route's refills and gas must not
+        # wait for it (the review of 671fb50)
+        await self.wind_down(balances)
 
     async def move_backs(self, balances: dict[str, Decimal], now: float) -> bool:
         """Money a withdrawal left in Funding goes back to Trading, where the
@@ -769,12 +775,11 @@ class MultiTrader:
         return True
 
     async def inventory_orders(self, balances: dict[str, Decimal]) -> bool:
-        """Buy a funded route's shortfall on KuCoin; sell what a route no
-        longer funded holds there.  Each order at most one trade's worth.
-        Nothing for a token with a transfer open (what is on its way would
-        be bought again), and nothing sold that a funded route holds."""
+        """Buy a funded route's shortfall on KuCoin, at most one trade's worth
+        an order.  Nothing for a token with a transfer open (what is on its
+        way would be bought again).  What a route no longer funded holds is
+        sold by ``wind_down``, after the round's transfers."""
         busy = {t["currency"] for t in self.executor.open_transfers()}
-        funded_bases = self.funded_bases()
         for rid, entry in self.funded.items():
             spec = self.specs.get(rid)
             if spec is None or spec["base"] in busy:
@@ -805,6 +810,15 @@ class MultiTrader:
                     if self.rails.is_halted()[0]:
                         return False
                     # refused (KuCoin's minimum, no book): the next route's turn
+        return False
+
+    async def wind_down(self, balances: dict[str, Decimal]) -> bool:
+        """Sell what a route no longer funded holds on KuCoin, down to a
+        dollar, one order at most a round and at most one trade's worth.
+        Nothing sold that a funded route holds, nor a token with a transfer
+        open (its sale waits for what is on its way)."""
+        busy = {t["currency"] for t in self.executor.open_transfers()}
+        funded_bases = self.funded_bases()
         for rid, spec in self.specs.items():
             if rid in self.funded or spec["base"] in funded_bases or spec["base"] in busy:
                 continue
@@ -943,7 +957,7 @@ class MultiTrader:
     def returning(self, balances: dict[str, Decimal], busy: set[str],
                   facts: dict[str, CurrencyFacts]) -> Intent | None:
         """A route no longer funded: its wallet tokens go back to KuCoin, to
-        be sold there (``inventory_orders``) -- only when KuCoin will credit
+        be sold there (``wind_down``) -- only when KuCoin will credit
         them (deposits open, its contract, above its minimum), and never a
         token another funded route holds.  When a fresh allocation funds
         nothing, the wallet's USDT goes back too (the owner's choice of

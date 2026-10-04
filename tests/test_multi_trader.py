@@ -437,6 +437,7 @@ def test_a_switch_between_two_pools_of_one_token_does_not_churn(tmp_path):
                                       max_trade_usd=30.0)}
     balances = asyncio.run(trader.read_balances())
     asyncio.run(trader.inventory_orders(balances))
+    asyncio.run(trader.wind_down(balances))
     assert not [o for o in cex.orders if o[1] == "sell"], "the funded pool's tokens are not sold"
     assert trader.returning({"wallet WOD": Decimal(20000)}, set(), FACTS) is None
     store.close()
@@ -763,7 +764,7 @@ def test_a_route_set_anew_leaves_the_others_their_ten_dollar_top_up(tmp_path):
     store.write_scores(now + 600, [row()])                  # POP drops out; WOD's row is unchanged
     trader.allocate(now + 600)
     assert trader.funded[RID].token_usd == target and RID not in trader._fresh | trader._placing
-    asyncio.run(trader.inventory_orders(balances))                 # sells the POP no route holds now
+    asyncio.run(trader.inventory_orders(balances))                 # (POP, no longer held, is wind_down's)
     assert [order for order in cex.orders if order[0] == "WOD-USDT"] == [], "WOD keeps its $10 threshold"
     trader._placing = {RID}
     assert asyncio.run(trader.inventory_orders(balances)) is True
@@ -858,10 +859,67 @@ def test_what_no_route_funds_is_sold_down_to_a_dollar(tmp_path):
     trader, store, rails = trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)))
     trader.specs, trader.funded = {RID: spec()}, {}
     left = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(str(3.0 / 0.00561))}
-    assert asyncio.run(trader.inventory_orders(left)) is True
+    assert asyncio.run(trader.inventory_orders(left)) is False, "buying is for funded routes; selling waits"
+    assert asyncio.run(trader.wind_down(left)) is True
     assert [(order[0], order[1]) for order in cex.orders] == [("WOD-USDT", "sell")]
     dust = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(str(0.5 / 0.00561))}
-    assert asyncio.run(trader.inventory_orders(dust)) is False and len(cex.orders) == 1
+    assert asyncio.run(trader.wind_down(dust)) is False and len(cex.orders) == 1
+    store.close()
+
+
+def test_a_thin_wind_down_does_not_hold_up_the_transfers(tmp_path):
+    # the review of 671fb50: a $9 remainder sold $0.82 a round ended ten
+    # rounds before the funded route's withdrawal could go
+    from types import SimpleNamespace
+
+    pop_id = "kucoin:POP-USDT:bsc:0xpop"
+
+    class ThinCex(Cex):
+        async def place_limit_ioc(self, symbol, side, size, limit, client_id=None, closing=False):
+            self.orders.append((symbol, side, size, limit))
+            return OrderResult(order_id=f"o{len(self.orders)}", symbol=symbol, side=side, size=size, price=limit,
+                               dry=False)
+
+        async def confirm_fill(self, order_id, symbol, checks=5, delay=0.5, matched_size=None):
+            _, side, size, limit = self.orders[-1]
+            base = symbol.split("-")[0]
+            filled = min(size, Decimal("0.82") / limit) if side == "sell" else size
+            sign = -1 if side == "sell" else 1
+            self.trading[base] = self.trading.get(base, Decimal(0)) + sign * filled
+            self.trading["USDT"] = self.trading.get("USDT", Decimal(0)) - sign * filled * limit
+            return SimpleNamespace(size=filled, funds=filled * limit, fee=Decimal(0), fee_currency="USDT")
+
+    class Recording(Executor):
+        def __init__(self):
+            super().__init__()
+            self.sent = []
+
+        async def withdraw(self, currency, amount, usd, purpose, funding_before=None):
+            self.sent.append(("withdraw", currency))
+            return {"status": "failed", "reason": "test"}
+
+        async def deposit(self, currency, token, decimals, amount, usd, purpose):
+            self.sent.append(("deposit", currency))
+            return {"status": "failed", "reason": "test"}
+
+    executor = Recording()
+    executor.funds = Funds()
+    trader, store, rails = trader_for(tmp_path, executor=executor, rpc=WalletRpc(tokens=(0, 0, 0)),
+                                      settings=TraderSettings(capital_usd=200.0, test_routes=(RID,)),
+                                      cex=ThinCex(trading={"USDT": Decimal(150)}))
+    store.upsert_routes([spec(route_id=pop_id, symbol="POP-USDT", base="POP", base_address="0x" + "02" * 20,
+                              pool="0xpop")])
+    trader.books.books["POP-USDT"] = book(0.0100, 0.0101, "POP-USDT")
+    trader.held_routes = {pop_id}                       # funded before; the list dropped it
+    now = time.time()
+    store.write_scores(now, [row()])
+    trader.allocate(now)
+    target = trader.funded[RID].token_usd
+    trader.cex.trading.update({"WOD": Decimal(str(target / 0.00561)),             # all on KuCoin
+                               "POP": Decimal(str(9.0 / 0.01005)), "KCS": Decimal(2)})
+    asyncio.run(trader.manage_funds(now + 60))
+    assert executor.sent[:1] == [("withdraw", "WOD")], "the funded route's side is refilled in the first round"
+    assert [order[0] for order in trader.cex.orders] == ["POP-USDT"], "and the remainder is still sold"
     store.close()
 
 
@@ -880,7 +938,7 @@ def test_a_refused_order_lets_the_next_route_go_but_a_halt_stops_all(tmp_path):
         return symbol == "WOD-USDT"                    # KuCoin refuses POP's order (under its minimum)
 
     trader.ioc = refuse_pop
-    assert asyncio.run(trader.inventory_orders(balances)) is True and tried == ["POP-USDT", "WOD-USDT"]
+    assert asyncio.run(trader.wind_down(balances)) is True and tried == ["POP-USDT", "WOD-USDT"]
     tried.clear()
 
     async def halting(symbol, side, size, why):
@@ -889,7 +947,7 @@ def test_a_refused_order_lets_the_next_route_go_but_a_halt_stops_all(tmp_path):
         return False
 
     trader.ioc = halting
-    assert asyncio.run(trader.inventory_orders(balances)) is False and tried == ["POP-USDT"]
+    assert asyncio.run(trader.wind_down(balances)) is False and tried == ["POP-USDT"]
     store.close()
 
 
