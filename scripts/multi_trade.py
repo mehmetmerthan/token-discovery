@@ -317,6 +317,9 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     if credentials is not None:
         report = await probe_cex.preflight(["BNB-USDT", "KCS-USDT"])
     kucoin_text = "no key: balances not read"
+    if credentials is not None and report is not None and report.problems and not report.balance_account:
+        # the key is set but KuCoin will not read it: say why, not "no key"
+        kucoin_text = "KuCoin refused it: " + "; ".join(report.problems[:2])
     if credentials is not None and report is not None and report.balance_account:
         try:
             trading = await probe_cex.balances(report.balance_account)

@@ -222,6 +222,24 @@ class TestThePreflight:
         assert sent.count("/api/v1/user/api-key") == 2
 
     @pytest.mark.asyncio
+    async def test_a_key_refused_for_its_ip_says_so(self):
+        """The owner's dry run of 2026-10-04: the home connection's address
+        had changed, KuCoin answered 400006 to every signed request, and the
+        start-up said only "no key"."""
+        account = Account(permission="General,Spot,Transfer,FlexTransfers")
+        answer = account._answer
+
+        def wrong_ip(method, endpoint, response):
+            if endpoint == "/api/v1/timestamp":
+                return answer(method, endpoint, response)
+            return response({"code": "400006", "msg": "Invalid request ip, the current clientIp is:1.2.3.4."})
+
+        account._answer = wrong_ip
+        report = await KuCoinTrader(account, CREDS, armed=False).preflight(["POP-USDT"])
+        assert not report.ok
+        assert any("400006" in p and "IP restriction" in p for p in report.problems), report.problems
+
+    @pytest.mark.asyncio
     async def test_an_order_refused_for_its_timestamp_is_not_resent(self):
         account = Account(accept_orders=True)
 

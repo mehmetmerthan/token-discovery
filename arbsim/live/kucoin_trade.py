@@ -205,6 +205,13 @@ FUNDING = "main"
 TRADE_FEE_SYMBOLS = 10
 """Markets per ``GET /api/v1/trade-fees`` request: KuCoin answers ten at most."""
 
+IP_HINT = (
+    ". KuCoin refuses requests from this computer's internet address (400006 names it): add that "
+    "address to the key's IP restriction in API Management, then run again. A home connection's "
+    "address changes from time to time"
+)
+"""What a key refused for its IP needs (the owner's dry run of 2026-10-04:
+the address had changed overnight, and the start-up said only "no key")."""
 MAX_CLOCK_SKEW_MS = 3_000
 """KuCoin refuses a request whose KC-API-TIMESTAMP is too far from its own
 clock (400002).  Its current documentation states no tolerance; five
@@ -1066,7 +1073,7 @@ class KuCoinTrader:
         except (OrderRejected, OrderUncertain) as exc:
             key_problems.append(
                 f"the key's record (permissions, version, site) could not be read: {exc}"
-                + self._version_hint()
+                + (IP_HINT if "400006" in str(exc) else self._version_hint())
             )
         else:
             key_problems.extend(self._key_problems(report, info))
