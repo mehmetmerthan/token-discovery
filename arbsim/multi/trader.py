@@ -86,6 +86,10 @@ TEST_HOLD_S = 3 * 3600.0
 replace it: a switch costs a sale, a purchase and a withdrawal ($1-3)."""
 MOVE_BACK_WAIT_S = 2 * 3600.0
 """How long a refund or a moved shortfall is waited for in Funding."""
+UNWIND_MIN_USD = 1.0
+"""What a route no longer funded still holds is sold on KuCoin, or sent back
+from the wallet, down to this; under it the route is dust and leaves
+(``prune_held``).  A trade's worth ($10) left $1-10 remainders for good."""
 TARGET_MOVE_USD = 1.0
 """A route's target that moves by less is the same target: a test route's
 follows its withdrawal fee's dollar value, cents every list (on 2026-10-03
@@ -795,17 +799,24 @@ class MultiTrader:
             if short_usd >= least:
                 usd = min(short_usd, self.settings.max_trade_usd)
                 if float(balances.get("kucoin USDT", Decimal(0))) >= usd * 1.01:
-                    return await self.ioc(spec["symbol"], "buy", Decimal(str(usd / mid)),
-                                          f"{base} inventory short by ${short_usd:,.2f}")
+                    if await self.ioc(spec["symbol"], "buy", Decimal(str(usd / mid)),
+                                      f"{base} inventory short by ${short_usd:,.2f}"):
+                        return True
+                    if self.rails.is_halted()[0]:
+                        return False
+                    # refused (KuCoin's minimum, no book): the next route's turn
         for rid, spec in self.specs.items():
             if rid in self.funded or spec["base"] in funded_bases or spec["base"] in busy:
                 continue
             base, mid = spec["base"], self.mid(spec["symbol"])
             held = balances.get(f"kucoin {base}", Decimal(0))
-            if mid > 0 and float(held) * mid >= self.settings.min_trade_usd:
+            # down to a dollar: what is left under it is dust (``UNWIND_MIN_USD``)
+            if mid > 0 and float(held) * mid >= UNWIND_MIN_USD:
                 usd = min(float(held) * mid, self.settings.max_trade_usd)
-                return await self.ioc(spec["symbol"], "sell", Decimal(str(usd / mid)),
-                                      f"{base} is no longer funded")
+                if await self.ioc(spec["symbol"], "sell", Decimal(str(usd / mid)), f"{base} is no longer funded"):
+                    return True
+                if self.rails.is_halted()[0]:
+                    return False
         return False
 
     async def floors(self, balances: dict[str, Decimal]) -> bool:
@@ -934,14 +945,17 @@ class MultiTrader:
         """A route no longer funded: its wallet tokens go back to KuCoin, to
         be sold there (``inventory_orders``) -- only when KuCoin will credit
         them (deposits open, its contract, above its minimum), and never a
-        token another funded route holds."""
+        token another funded route holds.  When a fresh allocation funds
+        nothing, the wallet's USDT goes back too (the owner's choice of
+        2026-10-04: everything in one place); its BNB stays, for the gas of
+        any transfer."""
         funded_bases = self.funded_bases()
         for rid, spec in self.specs.items():
             base = spec["base"]
             if rid in self.funded or base in busy or base in funded_bases:
                 continue
             mid, held = self.mid(spec["symbol"]), balances.get(f"wallet {base}", Decimal(0))
-            if mid <= 0 or float(held) * mid < self.settings.min_trade_usd:
+            if mid <= 0 or float(held) * mid < UNWIND_MIN_USD:
                 continue
             why = self.depositable(base, spec["base_address"], facts)
             amount = min(held, Decimal(str(self.settings.max_transfer_usd / mid)))
@@ -955,12 +969,28 @@ class MultiTrader:
                 continue
             return Intent(DEPOSIT, base, amount, min(self.settings.max_transfer_usd, float(amount) * mid), rid,
                           f"{base} is no longer funded", spec["base_address"], int(spec["base_decimals"]))
-        return None
+        held = balances.get("wallet USDT", Decimal(0))
+        if self.plan is None or self.plan.funded or "USDT" in busy or float(held) < UNWIND_MIN_USD:
+            return None
+        why = self.depositable("USDT", USDT_BSC, facts)
+        amount = min(held, Decimal(str(self.settings.max_transfer_usd)))
+        if not why and amount < facts["USDT"].deposit_min:
+            why = f"{format_decimal(amount)} USDT is under KuCoin's deposit minimum {facts['USDT'].deposit_min}"
+        if why:
+            if self.stuck.get("USDT") != why:
+                self.stuck["USDT"] = why
+                journal.event("not_returned", route="", currency="USDT", reason=why)
+                self.out(f"  USDT in the wallet stays there: {why}")
+            return None
+        return Intent(DEPOSIT, "USDT", amount, float(amount), "idle",
+                      "nothing is funded: the wallet's USDT goes back to KuCoin", USDT_BSC, 18)
 
     async def rotate(self, balances: dict[str, Decimal], now: float) -> None:
         targets = self.side_targets()
         busy = {t["currency"] for t in self.executor.open_transfers()}
         returns = {spec["base"] for rid, spec in self.specs.items() if rid not in self.funded}
+        if self.plan is not None and not self.plan.funded:
+            returns.add("USDT")                     # idle in the wallet: back to KuCoin (``returning``)
         wanted = sorted(({t.currency for t in targets} | returns) - busy)
         facts = await self.currency_facts(wanted) if wanted else {}
         for target in targets:

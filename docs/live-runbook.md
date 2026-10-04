@@ -198,6 +198,12 @@ rest on daytime hours alone, which are the busy ones).
   is refilled from the other venue: KuCoin to the wallet by withdrawal (only
   ever to the wallet in the key file), the wallet to KuCoin by a token
   transfer to KuCoin's deposit address;
+- a route it no longer funds is wound down: its wallet tokens go back to
+  KuCoin and everything it holds there is sold, down to $1 (under that is
+  dust); when an allocation funds nothing at all, the wallet's USDT goes
+  back to KuCoin too. Only the BNB for gas stays in the wallet. So a session
+  whose list funds nothing gathers all the money on KuCoin, as USDT (and the
+  KCS for fees);
 - every second: the live decision on every funded route; the best trade that
   earns more than the part of a future transfer it uses up is carried out as
   `live_run`'s cycle (the swap sent privately, then one IOC hedge, then the

@@ -851,6 +851,80 @@ def test_a_test_routes_wallet_side_holds_a_trade_after_the_withdrawal_fee(tmp_pa
     store.close()
 
 
+def test_what_no_route_funds_is_sold_down_to_a_dollar(tmp_path):
+    # the owner's request of 2026-10-04: everything back in one place; a
+    # trade's worth ($10) as the threshold left $1-10 remainders for good
+    cex = Cex(trading={"USDT": Decimal(300)})
+    trader, store, rails = trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)))
+    trader.specs, trader.funded = {RID: spec()}, {}
+    left = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(str(3.0 / 0.00561))}
+    assert asyncio.run(trader.inventory_orders(left)) is True
+    assert [(order[0], order[1]) for order in cex.orders] == [("WOD-USDT", "sell")]
+    dust = {"kucoin USDT": Decimal(300), "kucoin WOD": Decimal(str(0.5 / 0.00561))}
+    assert asyncio.run(trader.inventory_orders(dust)) is False and len(cex.orders) == 1
+    store.close()
+
+
+def test_a_refused_order_lets_the_next_route_go_but_a_halt_stops_all(tmp_path):
+    trader, store, rails = trader_for(tmp_path, rpc=WalletRpc(tokens=(0, 0)))
+    pop_id = "kucoin:POP-USDT:bsc:0xpop"
+    trader.books.books["POP-USDT"] = book(0.0100, 0.0101, "POP-USDT")
+    trader.specs = {pop_id: spec(route_id=pop_id, symbol="POP-USDT", base="POP", base_address="0x" + "02" * 20,
+                                 pool="0xpop"), RID: spec()}
+    trader.funded = {}
+    balances = {"kucoin USDT": Decimal(300), "kucoin POP": Decimal(300), "kucoin WOD": Decimal(str(3.0 / 0.00561))}
+    tried = []
+
+    async def refuse_pop(symbol, side, size, why):
+        tried.append(symbol)
+        return symbol == "WOD-USDT"                    # KuCoin refuses POP's order (under its minimum)
+
+    trader.ioc = refuse_pop
+    assert asyncio.run(trader.inventory_orders(balances)) is True and tried == ["POP-USDT", "WOD-USDT"]
+    tried.clear()
+
+    async def halting(symbol, side, size, why):
+        tried.append(symbol)
+        trader.rails.halt("test: an order with no clear answer")
+        return False
+
+    trader.ioc = halting
+    assert asyncio.run(trader.inventory_orders(balances)) is False and tried == ["POP-USDT"]
+    store.close()
+
+
+def test_a_wallet_remainder_of_a_few_dollars_goes_back(tmp_path):
+    trader, store, rails = trader_for(tmp_path)
+    trader.specs, trader.funded = {RID: spec()}, {}
+    facts = {"WOD": CurrencyFacts(True, True, Decimal(90), Decimal(180), Decimal(1), WOD)}
+    intent = trader.returning({"wallet WOD": Decimal(str(3.0 / 0.00561))}, set(), facts)
+    assert intent.kind == DEPOSIT and intent.currency == "WOD"
+    assert trader.returning({"wallet WOD": Decimal(str(0.5 / 0.00561))}, set(), facts) is None, "dust stays"
+    store.close()
+
+
+def test_with_nothing_funded_the_wallets_usdt_goes_back_to_kucoin(tmp_path):
+    from arbsim.multi.universe import USDT_BSC
+
+    trader, store, rails = trader_for(tmp_path)
+    facts = {"USDT": CurrencyFacts(True, True, Decimal(1), Decimal(10), Decimal(1), USDT_BSC.lower())}
+    wallet = {"wallet USDT": Decimal("18.9985"), "wallet BNB": Decimal("0.0021")}
+    assert trader.returning(wallet, set(), facts) is None, "no allocation yet: nothing is known to be idle"
+    now = time.time()
+    store.write_scores(now, [row(P=0.0, score=-0.01, net_per_day=-1.0)])
+    trader.allocate(now)
+    assert trader.plan is not None and trader.plan.funded == []
+    intent = trader.returning(wallet, set(), facts)
+    assert intent.kind == DEPOSIT and intent.currency == "USDT" and intent.amount == Decimal("18.9985")
+    assert trader.returning(wallet, {"USDT"}, facts) is None, "one transfer of a currency at a time"
+    closed = {"USDT": CurrencyFacts(True, False, Decimal(1), Decimal(10), Decimal(1), USDT_BSC.lower())}
+    assert trader.returning(wallet, set(), closed) is None, "deposits closed: it stays"
+    store.write_scores(now + 600, [row()])
+    trader.allocate(now + 600)
+    assert trader.plan.funded and trader.returning(wallet, set(), facts) is None, "a funded route keeps its float"
+    store.close()
+
+
 def test_a_small_shortfall_is_bought_only_when_placing_a_route(tmp_path):
     cex = Cex(trading={"USDT": Decimal(300)})
     trader, store, rails = trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)))
