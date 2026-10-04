@@ -145,15 +145,25 @@ class KuCoinFunds:
 
     async def deposit_address(self, currency: str, chain: str = CHAIN) -> str:
         """The address a deposit of ``currency`` on ``chain`` is credited to the
-        Trading account from: an existing ``trade`` address, or one created."""
+        Trading account from: an existing ``trade`` address, or one created.
+
+        USDT may come in through an existing Funding (``main``) address:
+        KuCoin keeps one address a currency, so an account that once took
+        USDT in on the site has a ``main`` one and cannot create a ``trade``
+        one (110006, the owner's session of 2026-10-04); the trader moves
+        Funding's USDT to Trading itself (``MultiTrader.sweep_funding``), and
+        counts it there meanwhile.  Any other coin needs a ``trade`` address."""
         payload = await self._get(with_query(DEPOSIT_ADDRESSES, {"currency": currency.upper(), "chain": chain}))
-        for row in payload.get("data") or []:
-            if not isinstance(row, dict):
-                continue
-            if (str(row.get("to") or "").lower() == "trade"
-                    and str(row.get("chainId") or chain).lower() == chain
-                    and not row.get("memo")):
+        usable = [row for row in payload.get("data") or []
+                  if isinstance(row, dict) and str(row.get("chainId") or chain).lower() == chain
+                  and not row.get("memo") and row.get("address")]
+        for row in usable:
+            if str(row.get("to") or "").lower() == "trade":
                 return str(row["address"])
+        if currency.upper() == "USDT":
+            for row in usable:
+                if str(row.get("to") or "").lower() == "main":
+                    return str(row["address"])
         answer = await self._post(DEPOSIT_ADDRESS_CREATE, {"currency": currency.upper(), "chain": chain,
                                                            "to": "trade"}, {"data": {}})
         if answer.get("dry"):

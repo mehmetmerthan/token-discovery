@@ -116,6 +116,9 @@ class KuCoin:
             return ok(item)
         if method == "GET" and path == "/api/v3/deposit-addresses":
             return ok(self.addresses)
+        if method == "POST" and path == "/api/v3/deposit-address/create":
+            # KuCoin keeps one address a coin (the owner's session of 2026-10-04)
+            return {"code": "110006", "msg": "Deposit address already exists."}
         if method == "GET" and path == "/api/v1/deposits":
             return ok({"currentPage": 1, "pageSize": 100, "totalNum": len(self.deposits), "totalPage": 1,
                        "items": self.deposits})
@@ -251,6 +254,29 @@ def test_a_deposit_goes_to_the_trading_address_and_is_credited_by_its_hash(tmp_p
     t = asyncio.run(run.advance(t))
     assert t["status"] == CREDITED
     assert store.meta("deposit_addresses") == {"USDT": KUCOIN_DEPOSIT}
+    store.close()
+
+
+def test_usdt_comes_in_through_the_funding_address_when_there_is_no_trading_one(tmp_path):
+    # the owner's session of 2026-10-04: the account's one USDT address
+    # credits Funding (it once took USDT in on the site), and KuCoin refuses
+    # a Trading one (110006); the trader sweeps Funding's USDT to Trading
+    main = "0x" + "ee" * 20
+    kucoin = KuCoin(addresses=[{"address": main, "memo": "", "chainId": "bsc", "to": "MAIN", "currency": "USDT"}])
+    run, store, rails = executor(tmp_path, kucoin)
+    assert asyncio.run(run.funds.deposit_address("USDT")) == main
+    assert not [r for r in kucoin.requests if r[0] == "POST"], "nothing created"
+    store.close()
+
+
+def test_a_token_never_comes_in_through_a_funding_address(tmp_path):
+    from arbsim.live.kucoin_trade import OrderRejected, OrderUncertain
+
+    main = "0x" + "ee" * 20
+    kucoin = KuCoin(addresses=[{"address": main, "memo": "", "chainId": "bsc", "to": "MAIN", "currency": "WOD"}])
+    run, store, rails = executor(tmp_path, kucoin)
+    with pytest.raises((OrderRejected, OrderUncertain), match="110006"):   # no address: the deposit is not sent
+        asyncio.run(run.funds.deposit_address("WOD"))
     store.close()
 
 
