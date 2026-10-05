@@ -65,6 +65,11 @@ class AllocParams:
     """BNB in the wallet: about 400 swaps at 0.05 gwei, and approvals."""
     kcs_float_usd: float = 5.0
     """KCS on KuCoin for the discounted fees: a floor, raised to a day's fees."""
+    kcs_float_share: float = 0.05
+    """... but never more than this share of the capital above the floor: a
+    day's fees count every gap, while a small account takes only those that
+    pay their share of the transfers (the owner's $205 on 2026-10-05 would
+    have put $28.26 of it in KCS for one route)."""
     switch_horizon_days: float = 3.0
     switch_cost_multiple: float = 2.0
     transit_hours: float = 0.5
@@ -444,7 +449,8 @@ def _floats(plan: Plan, rows: list[dict], params: AllocParams) -> None:
     daily_fees = sum(float(by_id[e.route_id].get("opportunities_per_day") or 0.0) * e.max_trade_usd
                      * float(by_id[e.route_id].get("taker_bps") or 10.0) / 1e4 for e in funded)
     plan.gas_usd = params.gas_float_usd if funded else 0.0
-    plan.kcs_usd = max(params.kcs_float_usd, daily_fees) if funded else 0.0
+    kcs_cap = max(params.kcs_float_usd, params.kcs_float_share * plan.capital_usd)
+    plan.kcs_usd = min(max(params.kcs_float_usd, daily_fees), kcs_cap) if funded else 0.0
     spare = max(0.0, plan.capital_usd - plan.token_usd - plan.gas_usd - plan.kcs_usd)
     # each venue holds the batches of the routes that drain it, and at least
     # a few of the largest trades; the batches were sized within the capital,

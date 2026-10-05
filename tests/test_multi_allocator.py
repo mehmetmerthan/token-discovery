@@ -193,6 +193,19 @@ def test_each_way_pays_its_own_fees_whatever_the_net_says():
     assert up["net"] < 0, "at $10 trades SUP's runs cost more than it earns"
 
 
+def test_the_kcs_for_fees_is_a_small_share_of_a_small_account():
+    # the owner's $205 on 2026-10-05: a day's fees counted every one of LYN's
+    # 400 gaps ($28.26 of KCS); the trader takes only the few that pay
+    busy = row("LYN", 0.02, 136.0, 0.88, size=45.0, P=3.21, opportunities_per_day=400.0, taker_bps=20.0)
+    rid = busy["route_id"]
+    small = allocate([busy], 205.0, AllocParams(max_trade_usd=50.0, min_trade_usd=35.0, max_transfer_usd=100.0),
+                     forced=frozenset({rid}))
+    assert small.kcs_usd == pytest.approx(0.05 * 205.0)
+    large = allocate([busy], 5_000.0, AllocParams(max_trade_usd=50.0, min_trade_usd=35.0), forced=frozenset({rid}))
+    assert large.kcs_usd == pytest.approx(400.0 * 35.0 * 20.0 / 1e4), "a day's fees, under the cap"
+    assert allocate([busy], 50.0, AllocParams(min_trade_usd=10.0), forced=frozenset({rid})).kcs_usd in (0.0, 5.0)
+
+
 def test_a_room_too_small_for_two_trades_of_usdt_is_not_funded():
     # tokens may take all the capital here; the first route's tokens and USDT
     # batch leave the second $2.00 of USDT, not two $10 trades

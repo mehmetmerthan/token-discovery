@@ -723,6 +723,20 @@ def test_patience_is_skipped_only_when_the_plan_changes(tmp_path):
     store.close()
 
 
+def test_a_test_route_trades_the_size_it_is_given(tmp_path):
+    # the owner, 2026-10-05: at $200, take the gaps that pay their share of
+    # the transfers at a size that uses the capital ($35), not the $10 minimum
+    trader, store, rails = trader_for(tmp_path, settings=TraderSettings(capital_usd=205.0, test_routes=(RID,),
+                                                                        min_trade_usd=35.0))
+    store.write_scores(time.time(), [row(withdraw_fee_usd=0.34)])
+    trader.allocate(time.time())
+    entry = trader.funded[RID]
+    assert entry.max_trade_usd == 35.0 and entry.forced
+    assert entry.token_usd == pytest.approx(2 * 35.0 * 1.05 + 0.34), "one trade each way, 5% room, the fee"
+    assert trader.plan.usdt_wallet_usd >= 2 * 35.0 - 1e-6, "the wallet holds two trades of USDT"
+    store.close()
+
+
 def test_a_target_that_moves_by_cents_is_the_same_plan(tmp_path):
     # a test route's target follows its withdrawal fee's dollar value
     trader, store, rails = trader_for(tmp_path, settings=TraderSettings(capital_usd=200.0, test_routes=(RID,)))

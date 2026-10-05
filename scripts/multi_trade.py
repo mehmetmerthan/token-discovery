@@ -131,12 +131,13 @@ def _install_stop(trader: MultiTrader) -> Callable:
 
 
 async def rehearsal_view(rpc, store: Store, rows: list[dict], capital: float, max_trade: float,
-                         max_transfer: float, wallet: str, forced: frozenset[str] = frozenset()):
+                         max_transfer: float, wallet: str, forced: frozenset[str] = frozenset(),
+                         min_trade: float = 10.0):
     """A dry run without a wallet key: the rehearsal address given every funded
     route's token and USDT, their router allowances and gas money, by state
     override -- so the whole swap path runs against the real pools."""
-    plan = allocate(rows, capital, AllocParams(max_trade_usd=max_trade, max_transfer_usd=max_transfer),
-                    forced=forced)
+    plan = allocate(rows, capital, AllocParams(max_trade_usd=max_trade, min_trade_usd=min_trade,
+                                               max_transfer_usd=max_transfer), forced=forced)
     routes = store.routes()
     overrides = [native_override(wallet, 10**18)]
     pricing = EvmTrader(rpc=rpc, wallet=wallet_module.Wallet(address=wallet, _private_key=REHEARSAL_KEY),
@@ -183,6 +184,10 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
     parser.add_argument("--slippage-bps", type=int, default=50)
     parser.add_argument("--patience-minutes", type=float, default=10.0,
                         help="how long a side stays under one trade before it is refilled by a transfer")
+    parser.add_argument("--min-trade", type=float, default=10.0,
+                        help="the smallest trade in dollars, and a test route's trade size (10 to --max-trade): "
+                             "a route funded for a test trades it, and takes only the gaps that pay their share "
+                             "of the transfers they force")
     parser.add_argument("--test-route", action="append", default=[], metavar="SYMBOL",
                         help="fund this KuCoin symbol's route at its smallest whatever its score: a test of the "
                              "machinery with real money (e.g. WOD-USDT)")
@@ -209,6 +214,8 @@ async def main(argv: list[str] | None = None, *, ask: Callable[[str], str | None
         problems.append(f"--max-trade must be above $0 and at most ${RAILS_TRADE_CAP_USD:.0f}")
     if not 0 < args.max_daily_loss <= RAILS_LOSS_CAP_USD:
         problems.append(f"--max-daily-loss must be above $0 and at most ${RAILS_LOSS_CAP_USD:.0f}")
+    if not 10.0 <= args.min_trade <= args.max_trade:
+        problems.append("--min-trade must be at least $10 and at most --max-trade")
     if not 0 < args.max_transfer <= RAILS_TRANSFER_CAP_USD:
         problems.append(f"--max-transfer must be above $0 and at most ${RAILS_TRANSFER_CAP_USD:.0f}")
     if args.hours < 0 or args.max_cycles < 0 or not 0 < args.slippage_bps <= 100 or not 0 <= args.margin_bps <= 100:
@@ -291,7 +298,8 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     if args.test_top:
         # --test-top: the trader re-chooses these at every allocation; the
         # preview shows the first choice
-        top_params = AllocParams(max_trade_usd=args.max_trade, max_transfer_usd=args.max_transfer)
+        top_params = AllocParams(max_trade_usd=args.max_trade, min_trade_usd=args.min_trade,
+                                 max_transfer_usd=args.max_transfer)
         test_routes += [rid for rid in test_selection(rows, args.test_top, frozenset(), top_params)
                         if rid not in test_routes]
     forced = frozenset(test_routes)
@@ -308,8 +316,9 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     preview = None
     if simulated:
         view, preview = await rehearsal_view(rpc, store, rows, args.capital, args.max_trade, args.max_transfer,
-                                             wallet.address, forced)
+                                             wallet.address, forced, min_trade=args.min_trade)
     preview = preview or allocate(rows, args.capital, AllocParams(max_trade_usd=args.max_trade,
+                                                                  min_trade_usd=args.min_trade,
                                                                   max_transfer_usd=args.max_transfer), forced=forced)
 
     probe_cex = KuCoinTrader(session, credentials or PLACEHOLDER_CREDENTIALS, armed=False)
@@ -417,7 +426,8 @@ async def _session(args: argparse.Namespace, ask: Callable[[str], str | None], l
     executor = TransferExecutor(store=store, funds=KuCoinFunds(cex), evm=evm, rpc=view, rails=rails,
                                 wallet_address=wallet.address)
     trader_settings = TraderSettings(
-        capital_usd=args.capital, max_trade_usd=args.max_trade, margin_bps=args.margin_bps,
+        capital_usd=args.capital, max_trade_usd=args.max_trade, min_trade_usd=args.min_trade,
+        margin_bps=args.margin_bps,
         min_profit_usd=args.min_profit, slippage_bps=args.slippage_bps, max_transfer_usd=args.max_transfer,
         max_daily_loss_usd=args.max_daily_loss, max_cycles=args.max_cycles,
         until=time.time() + args.hours * 3600.0 if args.hours else float("inf"),
