@@ -737,6 +737,28 @@ def test_a_test_route_trades_the_size_it_is_given(tmp_path):
     store.close()
 
 
+def test_gas_and_kcs_are_topped_up_by_their_floats_not_by_a_trade(tmp_path):
+    # the review of 9d26bb3: at --min-trade 40 the floors bought $40 of BNB
+    # for a $3 gas float and $40 of KCS for a $10 cap
+    cex = Cex(trading={"USDT": Decimal(300)})
+    trader, store, rails = trader_for(tmp_path, cex=cex, rpc=WalletRpc(tokens=(0, 0)),
+                                      settings=TraderSettings(capital_usd=205.0, test_routes=(RID,),
+                                                              min_trade_usd=40.0))
+    store.write_scores(time.time(), [row()])
+    trader.allocate(time.time())
+    low = {"kucoin USDT": Decimal(300), "wallet BNB": Decimal("0.001"), "kucoin KCS": Decimal("0.1")}
+    assert asyncio.run(trader.floors(low)) is True
+    (symbol, side, size, limit), = cex.orders
+    assert (symbol, side) == ("BNB-USDT", "buy") and float(size) * 770.25 == pytest.approx(5.0, rel=0.05)  # rounded to the size step
+    gassed = dict(low, **{"wallet BNB": Decimal("0.004")})
+    assert asyncio.run(trader.floors(gassed)) is True
+    symbol, side, size, limit = cex.orders[-1]
+    assert (symbol, side) == ("KCS-USDT", "buy")
+    assert float(size) * 7.405 == pytest.approx(max(5.0, trader.plan.kcs_usd - 0.1 * 7.405), rel=0.05)
+    assert float(size) * 7.405 < 10.0, "the KCS float, not a $40 trade"
+    store.close()
+
+
 def test_a_target_that_moves_by_cents_is_the_same_plan(tmp_path):
     # a test route's target follows its withdrawal fee's dollar value
     trader, store, rails = trader_for(tmp_path, settings=TraderSettings(capital_usd=200.0, test_routes=(RID,)))

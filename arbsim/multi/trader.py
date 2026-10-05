@@ -86,6 +86,10 @@ TEST_HOLD_S = 3 * 3600.0
 replace it: a switch costs a sale, a purchase and a withdrawal ($1-3)."""
 MOVE_BACK_WAIT_S = 2 * 3600.0
 """How long a refund or a moved shortfall is waited for in Funding."""
+FLOOR_ORDER_USD = 5.0
+"""The smallest purchase of BNB for gas or KCS for fees: their floats are a
+few dollars, so a trade's worth (``--min-trade``) is the wrong floor -- at
+$40 it bought $40 of BNB for a $3 float (the review of 9d26bb3)."""
 UNWIND_MIN_USD = 1.0
 """What a route no longer funded still holds is sold on KuCoin, or sent back
 from the wallet, down to this; under it the route is dust and leaves
@@ -844,12 +848,12 @@ class MultiTrader:
             wallet_usd = float(balances.get("wallet BNB", Decimal(0))) * bnb
             kucoin_usd = float(balances.get("kucoin BNB", Decimal(0))) * bnb
             if wallet_usd + kucoin_usd < self.plan.gas_usd / 2:
-                need = max(self.settings.min_trade_usd, self.plan.gas_usd - wallet_usd - kucoin_usd)
+                need = max(FLOOR_ORDER_USD, self.plan.gas_usd - wallet_usd - kucoin_usd)
                 return await self.ioc("BNB-USDT", "buy", Decimal(str(need / bnb)), "gas money")
         if kcs > 0:
             held_usd = float(balances.get("kucoin KCS", Decimal(0))) * kcs
             if held_usd < self.plan.kcs_usd / 2:
-                need = max(self.settings.min_trade_usd, self.plan.kcs_usd - held_usd)
+                need = max(FLOOR_ORDER_USD, self.plan.kcs_usd - held_usd)
                 return await self.ioc("KCS-USDT", "buy", Decimal(str(need / kcs)), "KCS for the fees")
         return False
 
